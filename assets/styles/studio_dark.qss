@@ -1,36 +1,39 @@
 /* ===================================================================
    Studio Dark QSS — Linear / Raycast Dark Aesthetic
    Palette:
-     Canvas:      #0B0F17
-     Surface:     #111827
-     Elevated:    #1F2937
-     Border:      #263042
-     Text:        #F9FAFB
-     Muted:       #9CA3AF
-     Cobalt:      #3B82F6
+     Canvas:      #090D16
+     Surface:     #0F1623
+     Elevated:    #161F30
+     Hover:       #1E293B
+     Input:       #060911
+     Border:      #1E293B
+     Text:        #F8FAFC
+     Secondary:   #94A3B8
+     Muted:       #64748B
+     Accent:      #6366F1
      Emerald:     #10B981
      Amber:       #F59E0B
-     Crimson:     #EF4444
+     Crimson:     #F43F5E
    =================================================================== */
 
-QMainWindow, QWidget#centralWidget {
-    background-color: #0B0F17;
-    color: #F9FAFB;
-    font-family: "Segoe UI Variable Display", "Inter", "Segoe UI", sans-serif;
+QMainWindow, QWidget#centralWidget, QWidget#StudioRoot {
+    background-color: #090D16;
+    color: #F8FAFC;
+    font-family: "Inter", "IBM Plex Sans Arabic", "Segoe UI", sans-serif;
     font-size: 13px;
 }
 
 /* ── Left Navigation Rail ─────────────────────────────────────────── */
 QFrame#navRail {
-    background-color: #111827;
-    border-right: 1px solid #263042;
+    background-color: #0F1623;
+    border-right: 1px solid #1E293B;
 }
 
 QPushButton.navBtn {
     background-color: transparent;
-    color: #9CA3AF;
+    color: #94A3B8;
     border: none;
-    border-radius: 8px;
+    border-radius: 6px;
     padding: 10px 14px;
     text-align: left;
     font-size: 13px;
@@ -38,20 +41,20 @@ QPushButton.navBtn {
 }
 
 QPushButton.navBtn:hover {
-    background-color: #1F2937;
-    color: #F9FAFB;
+    background-color: #1E293B;
+    color: #F8FAFC;
 }
 
 QPushButton.navBtn:checked {
-    background-color: rgba(59, 130, 246, 0.15);
-    color: #3B82F6;
+    background-color: rgba(99, 102, 241, 0.15);
+    color: #6366F1;
     font-weight: 600;
-    border-left: 3px solid #3B82F6;
+    border-left: 3px solid #6366F1;
 }
 
 /* ── Content View Canvas ─────────────────────────────────────────── */
 QStackedWidget#viewStack {
-    background-color: #0B0F17;
+    background-color: #090D16;
 }
 
 QScrollArea {
@@ -65,36 +68,57 @@ QScrollArea > QWidget > QWidget {
 
 /* ── Surface Cards ────────────────────────────────────────────────── */
 QFrame.surfaceCard {
-    background-color: #111827;
-    border: 1px solid #263042;
-    border-radius: 10px;
+    background-color: #0F1623;
+    border: 1px solid #1E293B;
+    border-radius: 8px;
 }
 
 QFrame.surfaceCard:hover {
-    border: 1px solid #3B82F6;
+    border: 1px solid #6366F1;
 }
 
 /* ── Metric Cards ─────────────────────────────────────────────────── */
 QFrame.metricCard {
-    background-color: #111827;
-    border: 1px solid #263042;
+    background-color: #0F1623;
+    border: 1px solid #1E293B;
     border-radius: 8px;
     padding: 12px;
 }
 
 QLabel.metricTitle {
-    color: #9CA3AF;
+    color: #94A3B8;
     font-size: 11px;
     font-weight: 600;
-    letter-spacing: 1px;
+    letter-spacing: 0.7px;
     text-transform: uppercase;
 }
 
 QLabel.metricValue {
-    color: #F9FAFB;
-    font-family: "Cascadia Code", "Consolas", monospace;
+    color: #F8FAFC;
+    font-family: "JetBrains Mono", "Consolas", monospace;
     font-size: 22px;
     font-weight: 700;
+}
+
+/* ── Section Headers (All-Caps Telemetry Style) ────────────────────── */
+QLabel[role="section-header"] {
+    color: #64748B;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+    padding-bottom: 4px;
+}
+
+/* ── Telemetry Monospace Badges ────────────────────────────────────── */
+QLabel[role="telemetry-badge"] {
+    font-family: "JetBrains Mono", "Consolas", monospace;
+    font-size: 11px;
+    color: #94A3B8;
+    background-color: #060911;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 4px;
+    padding: 2px 6px;
 }
 
 /* ── Status Pills & Badges ────────────────────────────────────────── */

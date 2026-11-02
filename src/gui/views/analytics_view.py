@@ -2,7 +2,9 @@
 Analytics View — Real-Time Hardware & Inference Telemetry
 ==========================================================
 Displays live GPU VRAM, CPU load, STT latency, and fluency accuracy
-with dynamic scrolling visual charts powered by pyqtgraph.
+with dynamic scrolling visual charts powered by pyqtgraph,
+a 52-week monochrome-to-emerald Fluency Velocity Grid, and
+an L1 Transfer Friction Clustering panel.
 Strictly zero emojis.
 """
 
@@ -17,6 +19,8 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
+    QScrollArea,
     QSplitter,
     QVBoxLayout,
     QWidget,
@@ -27,10 +31,12 @@ from src.contracts import CoachFeedback, SystemTelemetry, TranscriptSegment
 from src.gui.bridge import bridge
 from src.gui.theme import (
     ACCENT_PRIMARY,
+    BG_CANVAS,
     BG_ELEVATED,
     BG_PRIMARY,
     BG_SURFACE,
     BORDER_SUBTLE,
+    FONT_MONO,
     STATUS_ACTIVE,
     STATUS_ERROR,
     STATUS_PAUSED,
@@ -38,12 +44,13 @@ from src.gui.theme import (
     TEXT_SECONDARY,
     get_icon,
 )
+from src.gui.widgets.fluency_grid import FluencyVelocityGrid
+from src.gui.widgets.friction_patterns import L1TransferPatternPanel
 from src.gui.widgets.metric_card import MetricCard
-from PySide6.QtWidgets import QProgressBar
 
 
 class AnalyticsView(QWidget):
-    """View 3: Hardware telemetry and inference latency analytics."""
+    """View 3: Hardware telemetry, 52-week fluency matrix, and L1 friction analytics."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -67,11 +74,24 @@ class AnalyticsView(QWidget):
         self._connect_signals()
 
     def _init_ui(self) -> None:
-        layout = QVBoxLayout(self)
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+
+        # Scroll Area for responsive vertical presentation
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet(f"QScrollArea {{ background-color: {BG_CANVAS}; border: none; }}")
+
+        content = QWidget()
+        content.setStyleSheet(f"background-color: {BG_CANVAS};")
+        layout = QVBoxLayout(content)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(14)
 
-        # --- 1. Metric Cards Grid (2x2 or 1x4) ---
+        # --- 1. Metric Cards Grid (1x4) ---
         cards_grid = QGridLayout()
         cards_grid.setSpacing(12)
 
@@ -113,7 +133,7 @@ class AnalyticsView(QWidget):
 
         layout.addLayout(cards_grid)
 
-        # --- 1b. Language Ratio Bar & Category Summary ---
+        # --- 2. Language Ratio Bar & Category Summary ---
         ratio_card = QFrame()
         ratio_card.setStyleSheet(f"background-color: {BG_SURFACE}; border: 1px solid {BORDER_SUBTLE}; border-radius: 8px; padding: 4px;")
         rc_layout = QHBoxLayout(ratio_card)
@@ -121,7 +141,7 @@ class AnalyticsView(QWidget):
         rc_layout.setSpacing(14)
 
         self.lang_ratio_lbl = QLabel("BILINGUAL RATIO: 100% EN / 0% AR")
-        self.lang_ratio_lbl.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 11px; font-weight: 700; font-family: monospace;")
+        self.lang_ratio_lbl.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 11px; font-weight: 700; font-family: {FONT_MONO};")
         rc_layout.addWidget(self.lang_ratio_lbl)
 
         self.lang_ratio_bar = QProgressBar()
@@ -136,12 +156,20 @@ class AnalyticsView(QWidget):
         rc_layout.addWidget(self.lang_ratio_bar, stretch=1)
 
         self.category_breakdown_lbl = QLabel("MISTAKES: 0 Grammar | 0 Word Choice | 0 Prep | 0 Other")
-        self.category_breakdown_lbl.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 10px; font-weight: 600; font-family: monospace;")
+        self.category_breakdown_lbl.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 10px; font-weight: 600; font-family: {FONT_MONO};")
         rc_layout.addWidget(self.category_breakdown_lbl)
 
         layout.addWidget(ratio_card)
 
-        # --- 2. Live Graphs (PyQtGraph) ---
+        # --- 3. Fluency Velocity Grid (52-Week Matrix) ---
+        self.velocity_grid = FluencyVelocityGrid(self)
+        layout.addWidget(self.velocity_grid)
+
+        # --- 4. L1 Transfer Friction Clustering Panel ---
+        self.friction_panel = L1TransferPatternPanel(self)
+        layout.addWidget(self.friction_panel)
+
+        # --- 5. Live Graphs (PyQtGraph) ---
         pg.setConfigOptions(antialias=True)
 
         graphs_container = QFrame()
@@ -161,7 +189,7 @@ class AnalyticsView(QWidget):
         p1_layout.setContentsMargins(0, 0, 0, 6)
 
         p1_header = QLabel("STT INFERENCE LATENCY STREAM (MILLISECONDS)")
-        p1_header.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 11px; font-weight: 700; letter-spacing: 0.5px;")
+        p1_header.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; font-family: {FONT_MONO};")
         p1_layout.addWidget(p1_header)
 
         self.plot_latency = pg.PlotWidget()
@@ -187,7 +215,7 @@ class AnalyticsView(QWidget):
         p1_layout.addWidget(self.plot_latency)
 
         self.crosshair_hud = QLabel("HOVER OVER GRAPH FOR EXACT LATENCY")
-        self.crosshair_hud.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 10px; font-family: monospace; font-weight: 600;")
+        self.crosshair_hud.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 10px; font-family: {FONT_MONO}; font-weight: 600;")
         p1_layout.addWidget(self.crosshair_hud)
         splitter.addWidget(p1_widget)
 
@@ -197,7 +225,7 @@ class AnalyticsView(QWidget):
         p2_layout.setContentsMargins(0, 6, 0, 0)
 
         p2_header = QLabel("GPU VRAM ALLOCATION (GB) & HOST CPU UTILIZATION (%)")
-        p2_header.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 11px; font-weight: 700; letter-spacing: 0.5px;")
+        p2_header.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; font-family: {FONT_MONO};")
         p2_layout.addWidget(p2_header)
 
         self.plot_hardware = pg.PlotWidget()
@@ -219,7 +247,10 @@ class AnalyticsView(QWidget):
         splitter.addWidget(p2_widget)
 
         graphs_layout.addWidget(splitter)
-        layout.addWidget(graphs_container, stretch=1)
+        layout.addWidget(graphs_container)
+
+        scroll.setWidget(content)
+        root_layout.addWidget(scroll)
 
     def _connect_signals(self) -> None:
         bridge.telemetry_updated.connect(self._on_telemetry_updated)
@@ -238,7 +269,7 @@ class AnalyticsView(QWidget):
                 self.v_line.setVisible(True)
                 self.h_line.setVisible(True)
                 self.crosshair_hud.setText(f"SAMPLE #{x + 1} | LATENCY: {lat_val:.1f} ms")
-                self.crosshair_hud.setStyleSheet(f"color: {ACCENT_PRIMARY}; font-size: 10px; font-family: monospace; font-weight: 700;")
+                self.crosshair_hud.setStyleSheet(f"color: {ACCENT_PRIMARY}; font-size: 10px; font-family: {FONT_MONO}; font-weight: 700;")
                 return
         self.v_line.setVisible(False)
         self.h_line.setVisible(False)
@@ -283,7 +314,10 @@ class AnalyticsView(QWidget):
             self.lang_ratio_bar.setValue(en_pct)
 
     def _on_coaching_received(self, feedback: CoachFeedback) -> None:
-        """Track mistake categories for breakdown statistics."""
+        """Track mistake categories for breakdown statistics and velocity grid."""
+        is_clean = not feedback.has_error
+        self.velocity_grid.record_live_utterance(is_clean=is_clean)
+
         if not feedback.has_error:
             return
 
@@ -297,6 +331,9 @@ class AnalyticsView(QWidget):
             self._category_counts["Preposition"] += 1
         else:
             self._category_counts["Other"] += 1
+
+        # Feed into L1 Transfer Friction clustering panel
+        self.friction_panel.record_coaching_category(cat_str)
 
         g = self._category_counts["Grammar"]
         w = self._category_counts["Word Choice"]

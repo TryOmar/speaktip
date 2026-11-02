@@ -47,6 +47,7 @@ from src.gui.views.journal_view import JournalView
 from src.gui.views.plain_stream_view import PlainStreamView
 from src.gui.views.settings_view import SettingsView
 from src.gui.widgets.cmd_k_modal import CmdKModal
+from src.gui.widgets.compact_hud import CompactHudBar
 from src.gui.widgets.frameless_titlebar import FramelessTitleBar
 
 
@@ -61,6 +62,7 @@ class MainWindow(QMainWindow):
 
         self._setup_window_properties()
         self._init_ui()
+        self.hud = CompactHudBar(main_window=self)
         self._setup_shortcuts()
         self._setup_tray()
         self._connect_signals()
@@ -259,6 +261,7 @@ class MainWindow(QMainWindow):
         self.cmd_k.register_command("Jump to Hardware Metrics", "Navigation", "Ctrl+4", "fa5s.chart-line", lambda: self.switch_view(3))
         self.cmd_k.register_command("Jump to System Settings", "Navigation", "Ctrl+5", "fa5s.cog", lambda: self.switch_view(4))
         self.cmd_k.register_command("Toggle Mute Microphone", "Audio", "Ctrl+Alt+M", "fa5s.microphone-slash", self.toggle_mute)
+        self.cmd_k.register_command("Toggle Compact Floating HUD", "HUD", "Alt+H", "fa5s.window-restore", self.toggle_compact_hud)
         self.cmd_k.register_command("Hot-Swap Whisper: small", "Model", "", "fa5s.bolt", lambda: bridge.model_reload_requested.emit("small"))
         self.cmd_k.register_command("Hot-Swap Whisper: large-v3-turbo", "Model", "", "fa5s.bolt", lambda: bridge.model_reload_requested.emit("large-v3-turbo"))
         self.cmd_k.register_command("Reload Settings Defaults", "System", "", "fa5s.sync-alt", self.view_settings.load_settings)
@@ -269,6 +272,17 @@ class MainWindow(QMainWindow):
         """Display universal command palette centered on screen."""
         self.cmd_k.show_centered(self)
 
+    def toggle_compact_hud(self) -> None:
+        """Toggle always-on-top, screen-share stealth mini-bar."""
+        if self.hud.isVisible():
+            self.hud.hide()
+        else:
+            screen = self.screen() or QApplication.primaryScreen()
+            if screen is not None:
+                geo = screen.availableGeometry()
+                self.hud.move(geo.x() + (geo.width() - self.hud.width()) // 2, geo.y() + 16)
+            self.hud.show()
+
     def _setup_shortcuts(self) -> None:
         self.hotkey_mute = QShortcut(QKeySequence("Ctrl+Alt+M"), self)
         self.hotkey_mute.activated.connect(self.toggle_mute)
@@ -276,9 +290,53 @@ class MainWindow(QMainWindow):
         self.hotkey_cmdk = QShortcut(QKeySequence("Ctrl+K"), self)
         self.hotkey_cmdk.activated.connect(self.open_command_palette)
 
+        self.hotkey_hud = QShortcut(QKeySequence("Alt+H"), self)
+        self.hotkey_hud.activated.connect(self.toggle_compact_hud)
+
+        self.hotkey_j = QShortcut(QKeySequence("J"), self)
+        self.hotkey_j.activated.connect(self._navigate_next_flagged)
+
+        self.hotkey_k = QShortcut(QKeySequence("K"), self)
+        self.hotkey_k.activated.connect(self._navigate_prev_flagged)
+
         for i in range(5):
             sc = QShortcut(QKeySequence(f"Ctrl+{i+1}"), self)
             sc.activated.connect(lambda idx=i: self.switch_view(idx))
+
+    def _get_flagged_cards(self) -> list:
+        cards = list(self.view_dashboard._cards_by_id.values())
+        return [c for c in cards if c.card_state != "fluent"]
+
+    def _navigate_next_flagged(self) -> None:
+        flagged = self._get_flagged_cards()
+        if not flagged:
+            return
+        # Find currently expanded or focused card
+        current_idx = -1
+        for idx, c in enumerate(flagged):
+            if c.is_expanded or c.hasFocus():
+                current_idx = idx
+                break
+        next_idx = (current_idx + 1) % len(flagged)
+        card = flagged[next_idx]
+        card.setFocus()
+        if not card.is_expanded:
+            card.toggle_expand()
+
+    def _navigate_prev_flagged(self) -> None:
+        flagged = self._get_flagged_cards()
+        if not flagged:
+            return
+        current_idx = 0
+        for idx, c in enumerate(flagged):
+            if c.is_expanded or c.hasFocus():
+                current_idx = idx
+                break
+        prev_idx = (current_idx - 1 + len(flagged)) % len(flagged)
+        card = flagged[prev_idx]
+        card.setFocus()
+        if not card.is_expanded:
+            card.toggle_expand()
 
     def _setup_tray(self) -> None:
         self.tray = TrayManager(self)
@@ -326,6 +384,10 @@ class MainWindow(QMainWindow):
     def force_exit(self) -> None:
         """Explicit exit triggered from tray or quit menu."""
         self._force_quit = True
+        try:
+            self.hud.close()
+        except Exception:
+            pass
         self.tray.hide()
         self.close()
 

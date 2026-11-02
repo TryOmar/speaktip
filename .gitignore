@@ -4,4 +4,5 @@ __pycache__/
 .pytest_cache/
 .env
 logs/*.md
+logs/*.json
 !logs/.gitkeep

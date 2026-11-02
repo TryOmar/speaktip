@@ -10,17 +10,31 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-# Exact Design Tokens
-BG_PRIMARY = "#0B0F17"       # Deep Obsidian Canvas
-BG_SURFACE = "#111827"       # Elevated Card Surface
-BG_ELEVATED = "#1F2937"      # Hover / Input Control
-BORDER_SUBTLE = "#263042"    # 1px hairline border
-TEXT_PRIMARY = "#F9FAFB"     # High-contrast Alabaster
-TEXT_SECONDARY = "#9CA3AF"   # Muted Slate
-ACCENT_PRIMARY = "#3B82F6"   # Electric Cobalt
-STATUS_ACTIVE = "#10B981"    # Emerald Listening
-STATUS_PAUSED = "#F59E0B"    # Amber Muted
-STATUS_ERROR = "#EF4444"     # Crimson Error
+# Exact Design System Tokens (Linear & Raycast Benchmark)
+BG_CANVAS = "#090D16"         # Root application background
+BG_SURFACE = "#0F1623"        # Feed cards and sidebars
+BG_ELEVATED = "#161F30"       # Expanded drawers and popovers
+BG_HOVER = "#1E293B"          # Interactive row or button hover
+BG_INPUT = "#060911"          # Deep recessed search and inputs
+BORDER_SUBTLE = "#1E293B"     # 1px hairline card and section dividers (rgba(255,255,255,0.07))
+BORDER_FOCUS = "#38BDF8"      # Active keyboard focus ring
+TEXT_PRIMARY = "#F8FAFC"      # Utterance text and primary headers
+TEXT_SECONDARY = "#94A3B8"    # Secondary explanations and labels
+TEXT_MUTED = "#64748B"        # Timestamps and bypassed Arabic
+ACCENT_PRIMARY = "#6366F1"    # Phrasing upgrades and brand cues (Indigo)
+STATUS_EMERALD = "#10B981"    # Active VAD listening and fluent state
+STATUS_AMBER = "#F59E0B"      # Subtle grammar correction flag
+STATUS_CRIMSON = "#F43F5E"    # Hardware mute or critical fault
+
+# Typography Family Constants
+FONT_UI = '"Inter", "IBM Plex Sans Arabic", "Segoe UI", sans-serif'
+FONT_MONO = '"JetBrains Mono", "Consolas", monospace'
+
+# Backward Compatibility Aliases
+BG_PRIMARY = BG_CANVAS
+STATUS_ACTIVE = STATUS_EMERALD
+STATUS_PAUSED = STATUS_AMBER
+STATUS_ERROR = STATUS_CRIMSON
 
 _STYLES_DIR = Path(__file__).resolve().parent.parent.parent / "assets" / "styles"
 _IMAGES_DIR = Path(__file__).resolve().parent.parent.parent / "assets" / "images"

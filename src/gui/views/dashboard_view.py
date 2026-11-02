@@ -254,7 +254,12 @@ class DashboardView(QWidget):
             card.update_telemetry(record)
 
     def add_coaching(self, feedback: CoachFeedback) -> None:
-        """Insert a new coaching card at the very top (index 0)."""
+        """Insert a new coaching card and update the matching TranscriptCard."""
+        # Update matching TranscriptCard to flagged State 2
+        matching_card = self._cards_by_id.get(feedback.utterance_id) if feedback.utterance_id else self._latest_card
+        if matching_card is not None:
+            matching_card.update_feedback(feedback)
+
         if not feedback.has_error:
             return
 

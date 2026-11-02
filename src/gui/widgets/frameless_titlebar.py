@@ -87,9 +87,40 @@ class FramelessTitleBar(QFrame):
         )
         layout.addWidget(self.status_pill)
 
+        # 3b. Flow State Milestone Pill
+        self.flow_pill = QLabel("FLOW STATE • 100% CLEAN")
+        self.flow_pill.setStyleSheet(
+            "background-color: rgba(16, 185, 129, 0.12); color: #10B981; "
+            "border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 9px; "
+            "padding: 1px 8px; font-size: 9px; font-weight: 700; letter-spacing: 0.5px;"
+        )
+        layout.addWidget(self.flow_pill)
+
         layout.addStretch()
 
-        # 4. Command Palette Hint Button
+        # 4. HUD Mini-Bar Trigger Button
+        self.hud_btn = QPushButton("HUD (ALT+H)")
+        self.hud_btn.setStyleSheet(
+            f"""
+            QPushButton {{
+                background: {BG_SURFACE};
+                color: {TEXT_SECONDARY};
+                border: 1px solid {BORDER_SUBTLE};
+                border-radius: 4px;
+                padding: 2px 8px;
+                font-size: 10px;
+                font-weight: 600;
+            }}
+            QPushButton:hover {{
+                border-color: {ACCENT_PRIMARY};
+                color: {TEXT_PRIMARY};
+            }}
+            """
+        )
+        self.hud_btn.clicked.connect(self.main_window.toggle_compact_hud)
+        layout.addWidget(self.hud_btn)
+
+        # 4b. Command Palette Hint Button
         self.cmd_k_btn = QPushButton("COMMANDS (CTRL+K)")
         self.cmd_k_btn.setStyleSheet(
             f"""
@@ -159,6 +190,15 @@ class FramelessTitleBar(QFrame):
         layout.addWidget(self.btn_close)
 
         bridge.status_changed.connect(self._on_status_changed)
+        bridge.telemetry_updated.connect(self._on_telemetry_updated)
+
+    def _on_telemetry_updated(self, telem: object) -> None:
+        accuracy = getattr(telem, "english_accuracy_percent", 100.0)
+        if accuracy >= 95.0:
+            self.flow_pill.setText(f"FLOW STATE • {accuracy:.1f}% CLEAN")
+            self.flow_pill.show()
+        else:
+            self.flow_pill.hide()
 
     def _on_status_changed(self, is_paused: bool) -> None:
         if is_paused:

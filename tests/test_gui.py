@@ -30,11 +30,15 @@ from src.gui.views.plain_stream_view import PlainStreamView
 from src.gui.views.settings_view import SettingsView
 from src.gui.widgets.ai_inspector import AIInspectorDrawer
 from src.gui.widgets.cmd_k_modal import CmdKModal
+from src.gui.widgets.compact_hud import CompactHudBar
 from src.gui.widgets.correction_card import CorrectionCard
+from src.gui.widgets.fluency_grid import FluencyVelocityGrid
 from src.gui.widgets.frameless_titlebar import FramelessTitleBar
+from src.gui.widgets.friction_patterns import L1TransferPatternPanel
 from src.gui.widgets.metric_card import MetricCard
-from src.gui.widgets.transcript_card import TranscriptCard
+from src.gui.widgets.transcript_card import TranscriptCard, format_bilingual_utterance_html
 from src.gui.widgets.waveform_meter import WaveformMeterWidget
+from src.gui.sound_cue import _MISTAKE_CHIME_PCM, _MILESTONE_CHIME_PCM, _synthesize_soft_tap, _synthesize_milestone_double_tap
 
 
 # ==============================================================================
@@ -518,3 +522,123 @@ def test_analytics_view_ratio_and_breakdown(qtbot, qapp):
     )
     view._on_coaching_received(fb)
     assert "1 Grammar" in view.category_breakdown_lbl.text()
+
+
+def test_compact_hud_lifecycle(qtbot, qapp):
+    """Test CompactHudBar idle state, VAD transitions, and smooth correction expansion."""
+    hud = CompactHudBar()
+    qtbot.addWidget(hud)
+
+    assert hud.height() == 44
+    assert "Listening" in hud.lbl_status.text()
+    assert "Fluency Streak" in hud.lbl_streak.text()
+
+    # VAD Speaking state
+    hud.set_vad_state(True)
+    assert "Speaking" in hud.lbl_status.text()
+
+    hud.set_vad_state(False)
+    assert "Listening" in hud.lbl_status.text()
+
+    # Live correction expansion
+    hud.show_live_correction(
+        wrong_span="I go yesterday",
+        correct_span="I went yesterday",
+        rule_summary="Past simple required for finished past time",
+    )
+    assert hud.height() == 76
+    assert "I go yesterday" in hud.lbl_wrong.text()
+    assert "I went yesterday" in hud.lbl_correct.text()
+    assert not hud.correction_drawer.isHidden()
+
+
+def test_sound_cue_synthesis():
+    """Verify synthesized soft wooden/glass tap and harmonic double-tap cues."""
+    tap = _synthesize_soft_tap()
+    assert len(tap) > 0
+    assert hasattr(tap, "shape")
+    assert _MISTAKE_CHIME_PCM is not None
+
+    milestone = _synthesize_milestone_double_tap()
+    assert len(milestone) > 0
+    assert hasattr(milestone, "shape")
+    assert _MILESTONE_CHIME_PCM is not None
+
+
+def test_bilingual_utterance_html_formatting():
+    """Verify format_bilingual_utterance_html produces BiDi isolation and error styling."""
+    # Monolingual English with flagged error
+    html_en = format_bilingual_utterance_html("I go to school yesterday.", error_span="go")
+    assert "color: #FBBF24" in html_en
+    assert "border-bottom: 1px dotted #F59E0B" in html_en
+    assert "go</span>" in html_en
+
+    # Bilingual English with Egyptian Arabic code-switching
+    html_ar = format_bilingual_utterance_html("I think that بصراحه this is great.", error_span=None)
+    assert "\u2068" in html_ar
+    assert "\u2069" in html_ar
+    assert "بصراحه" in html_ar
+
+
+def test_sentence_card_3_states_and_actions(qtbot, qapp):
+    """Verify TranscriptCard 3-state progressive disclosure, hotkeys, and actions."""
+    seg = TranscriptSegment(
+        text="I have visited Cairo yesterday.",
+        detected_language="en",
+        language_probability=0.99,
+        inference_latency_ms=195.0,
+    )
+    card = TranscriptCard(seg, is_latest=True)
+    qtbot.addWidget(card)
+
+    # State 1: Fluent / Default
+    assert card.property("state") == "fluent"
+    assert card.count_pill.isHidden()
+    assert card.insight_drawer.isHidden()
+
+    # State 2: Flagged with Upgrade
+    fb = CoachFeedback(
+        has_error=True,
+        original="I have visited Cairo yesterday.",
+        corrected="I visited Cairo yesterday.",
+        category="Verb Tense",
+        reason="Specific past time marker 'yesterday' requires Past Simple.",
+        better_native_alternative="I visited Cairo yesterday.",
+    )
+    card.apply_coach_feedback(fb)
+    assert card.property("state") == "grammar-flag"
+    assert not card.count_pill.isHidden()
+    assert "1" in card.count_pill.text()
+
+    # State 3: Expanded with Coach Insight Drawer
+    card.toggle_expand()
+    assert not card.insight_drawer.isHidden()
+    assert "I visited Cairo yesterday." in card.rec_lbl.text()
+    assert "Specific past time marker" in card.rule_lbl.text()
+
+    # Actions: Copy Native phrasing
+    card._copy_native_phrasing()
+    assert QApplication.clipboard().text() == "I visited Cairo yesterday."
+
+    # Actions: Star bookmark
+    assert not card.is_starred
+    card._save_bookmark()
+    assert card.is_starred
+    card._save_bookmark()
+    assert not card.is_starred
+
+
+def test_fluency_velocity_grid_and_friction_panel(qtbot, qapp):
+    """Verify FluencyVelocityGrid and L1TransferPatternPanel updates."""
+    grid = FluencyVelocityGrid()
+    qtbot.addWidget(grid)
+    grid.record_live_utterance(is_clean=True)
+    grid.record_live_utterance(is_clean=False)
+    assert len(grid.canvas._data) > 0
+
+    panel = L1TransferPatternPanel()
+    qtbot.addWidget(panel)
+    initial_prep = panel.row_prep.active_count
+    panel.record_coaching_category("Preposition error with arrive to")
+    assert panel.row_prep.active_count == initial_prep + 1
+
