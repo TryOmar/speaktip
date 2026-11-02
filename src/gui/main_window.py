@@ -284,6 +284,9 @@ class MainWindow(QMainWindow):
             self.btn_theme_toggle.setText("Theme: Obsidian Dark")
             self.btn_theme_toggle.setIcon(get_icon("fa5s.moon", TEXT_SECONDARY))
 
+        if hasattr(self.view_dashboard, "refresh_theme"):
+            self.view_dashboard.refresh_theme()
+
     def _setup_shortcuts(self) -> None:
         self.hotkey_mute = QShortcut(QKeySequence("Ctrl+Alt+M"), self)
         self.hotkey_mute.activated.connect(self.toggle_mute)

@@ -15,12 +15,16 @@ from pathlib import Path
 import re
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QGroupBox
+from PySide6.QtWidgets import QApplication, QGroupBox, QScrollArea
 
 from src.coach_engine import _is_punctuation_only_diff
 from src.contracts import CoachFeedback, TranscriptSegment
+from src.gui.main_window import MainWindow
 from src.gui.theme import DARK_PALETTE, LIGHT_PALETTE, ThemeManager, theme_manager
+from src.gui.views.analytics_view import AnalyticsView
 from src.gui.views.dashboard_view import DashboardView
+from src.gui.views.journal_view import JournalView
+from src.gui.views.settings_view import SettingsView
 from src.gui.widgets.header_metrics_bar import HeaderMetricsBar
 from src.gui.widgets.hero_banner_card import HeroBannerCard
 from src.gui.widgets.stealth_hud import StealthHUDWindow
@@ -186,11 +190,124 @@ def test_no_qgroupbox_clutter(qtbot, qapp):
 
 
 def test_no_horizontal_scrollbars(qtbot, qapp):
-    """Verify timeline and coaching scroll areas strictly disallow horizontal scrollbars."""
+    """Verify timeline scroll area strictly disallows horizontal scrollbars."""
     dash = DashboardView()
     qtbot.addWidget(dash)
     assert dash.t_scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-    assert dash.c_scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+
+
+def test_single_column_dashboard_no_duplicate_panel(qtbot, qapp):
+    """Verify DashboardView has no duplicate pinned panel and filters work directly on main timeline."""
+    dash = DashboardView()
+    qtbot.addWidget(dash)
+
+    # Confirm no secondary pinned corrections scroll area exists
+    assert not hasattr(dash, "c_scroll")
+
+    # Add 2 segments: one clean, one with an error
+    seg_clean = TranscriptSegment(
+        text="Everything is fine.",
+        detected_language="en",
+        language_probability=0.99,
+        inference_latency_ms=100.0,
+        utterance_id="u1",
+    )
+    seg_error = TranscriptSegment(
+        text="I am agree with you.",
+        detected_language="en",
+        language_probability=0.99,
+        inference_latency_ms=120.0,
+        utterance_id="u2",
+    )
+    dash.add_transcript(seg_clean)
+    dash.add_transcript(seg_error)
+
+    fb = CoachFeedback(
+        has_error=True,
+        original="I am agree with you.",
+        corrected="I agree with you.",
+        utterance_id="u2",
+        reason="'Agree' is a verb.",
+        better_native_alternative="I agree with you.",
+    )
+    dash.add_coaching(fb)
+
+    assert len(dash._all_cards) == 2
+
+    # Switch to corrections only
+    dash._set_filter_mode("corrections")
+    visible_cards = [c for c in dash._all_cards if not c.isHidden()]
+    assert len(visible_cards) == 1
+    assert "agree" in visible_cards[0].segment.text
+
+
+def test_all_views_have_scroll_areas(qtbot, qapp):
+    """Verify DashboardView, AnalyticsView, and SettingsView contain active resizable QScrollArea instances."""
+    dash = DashboardView()
+    analytics = AnalyticsView()
+    settings = SettingsView()
+    qtbot.addWidget(dash)
+    qtbot.addWidget(analytics)
+    qtbot.addWidget(settings)
+
+    for view in [dash, analytics, settings]:
+        scrolls = view.findChildren(QScrollArea)
+        assert len(scrolls) >= 1
+        assert any(s.widgetResizable() for s in scrolls)
+
+
+def test_journal_parser_separates_transcripts_from_corrections(tmp_path):
+    """Feeds a sample markdown log containing transcript & correction rows; confirms no cross-contamination."""
+    sample_log = """# English Learning Journal — 2026-11-02
+
+---
+
+## Chronological Transcript
+
+| Time | Language | Confidence | Latency (ms) | Utterance |
+|------|----------|------------|---------------|-----------|
+| 14:33:29 | en | 0.89 | 402 | Oh my god, it's working perfectly now. |
+| 14:34:00 | fi | 0.40 | 1200 | Hallucinated finnish noise |
+
+---
+
+## Coaching Corrections & Native Upgrades
+
+| Time | Original Utterance | Corrected | Native Alternative | Grammar Rule / Reason |
+|------|--------------------|-----------|--------------------|----------------------|
+| 14:35:10 | there is some mistakes | there are some mistakes | there are a few errors | Subject-verb agreement |
+"""
+    log_file = tmp_path / "english_learning_log_2026-11-02.md"
+    log_file.write_text(sample_log, encoding="utf-8")
+
+    jv = JournalView(logs_dir=tmp_path)
+    # Transcripts should have 1 item (the 'en' one; 'fi' was filtered)
+    assert len(jv._transcripts_data) == 1
+    assert "working perfectly" in jv._transcripts_data[0][4]
+
+    # Corrections should have 1 item, and NONE of the transcript columns
+    assert len(jv._corrections_data) == 1
+    assert jv._corrections_data[0][1] == "there is some mistakes"
+    assert "en" not in [row[1] for row in jv._corrections_data]
+
+
+def test_no_hardcoded_dark_backgrounds_in_views():
+    """Scans view files to assert there are no hardcoded #0B0F17 or #0F1623 inline background overrides."""
+    project_root = Path(__file__).resolve().parent.parent
+    files_to_check = [
+        project_root / "src" / "gui" / "views" / "journal_view.py",
+        project_root / "src" / "gui" / "views" / "analytics_view.py",
+        project_root / "src" / "gui" / "views" / "settings_view.py",
+        project_root / "src" / "gui" / "views" / "plain_stream_view.py",
+        project_root / "src" / "gui" / "main_window.py",
+    ]
+
+    for p in files_to_check:
+        content = p.read_text(encoding="utf-8")
+        assert "background-color: #0B0F17" not in content, f"Hardcoded dark background in {p.name}"
+        assert "background: #0B0F17" not in content, f"Hardcoded dark background in {p.name}"
+        assert "background-color: #0F1623" not in content, f"Hardcoded dark background in {p.name}"
+
 
 
 def test_header_pill_uniform_heights(qtbot, qapp):

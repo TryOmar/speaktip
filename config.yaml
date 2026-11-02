@@ -7,7 +7,7 @@ audio:
   pre_roll_ms: 400
   max_segment_sec: 10
 stt:
-  model_size: tiny
+  model_size: small
   device: cuda
   compute_type: float16
   language_mode: en_ar_only

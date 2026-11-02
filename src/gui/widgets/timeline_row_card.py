@@ -36,6 +36,7 @@ from src.gui.theme import (
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     get_icon,
+    theme_manager,
 )
 
 ARABIC_RE = re.compile(r'[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]')
@@ -214,21 +215,40 @@ class TimelineRowCard(QFrame):
         # Apply BiDi wrap
         bidi_text = format_bidi_text(raw_text)
 
+        # Retrieve dynamic theme tokens
+        pal = theme_manager.get_palette()
+        del_bg = pal.get("DIFF_DEL_BG", "#3F1D24")
+        del_text = pal.get("DIFF_DEL_TEXT", "#F87171")
+        txt_col = pal.get("TEXT_PRIMARY", "#F8FAFC")
+
         # If feedback exists with error_span, highlight inline with strikethrough
         if self.feedback and self.feedback.has_error and self.feedback.error_span:
             span = self.feedback.error_span
             if span in bidi_text:
                 styled_span = (
-                    f'<span style="color: #F87171; text-decoration: line-through; '
-                    f'background-color: rgba(239, 68, 68, 0.15); padding: 0 3px; border-radius: 2px;">{span}</span>'
+                    f'<span style="color: {del_text}; text-decoration: line-through; '
+                    f'background-color: {del_bg}; padding: 0 3px; border-radius: 2px;">{span}</span>'
                 )
                 bidi_text = bidi_text.replace(span, styled_span, 1)
 
         html = (
-            f'<div style="font-family: {FONT_UI}; font-size: 14px; line-height: 22px;">'
+            f'<div style="font-family: {FONT_UI}; font-size: 14px; line-height: 22px; color: {txt_col};">'
             f'{bidi_text}</div>'
         )
         self.lbl_text.setText(html)
+
+    def refresh_theme(self) -> None:
+        """Refresh typography, diff colors, and drawer colors upon active theme change."""
+        self._render_text()
+        if self.feedback and self.feedback.has_error:
+            pal = theme_manager.get_palette()
+            active_col = pal.get("STATUS_ACTIVE", "#10B981")
+            corr = self.feedback.corrected
+            self.lbl_corrected.setText(
+                f'<span style="color: {active_col}; font-weight: 600;">{corr}</span>'
+            )
+        self.style().unpolish(self)
+        self.style().polish(self)
 
     def set_latest(self, is_latest: bool) -> None:
         """Toggle [LATEST] status pill badge."""

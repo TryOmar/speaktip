@@ -2,10 +2,8 @@
 Analytics View — Real-Time Hardware & Inference Telemetry
 ==========================================================
 Displays live GPU VRAM, CPU load, STT latency, and fluency accuracy
-with dynamic scrolling visual charts powered by pyqtgraph,
-a 52-week monochrome-to-emerald Fluency Velocity Grid, and
-an L1 Transfer Friction Clustering panel.
-Strictly zero emojis.
+with dynamic scrolling visual charts powered by pyqtgraph.
+Wrapped in a smooth vertical scroll area with zero emoji clutter.
 """
 
 from __future__ import annotations
@@ -16,12 +14,10 @@ from typing import Deque
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QProgressBar,
     QScrollArea,
-    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -31,29 +27,23 @@ from src.contracts import CoachFeedback, SystemTelemetry, TranscriptSegment
 from src.gui.bridge import bridge
 from src.gui.theme import (
     ACCENT_PRIMARY,
-    BG_CANVAS,
-    BG_ELEVATED,
-    BG_PRIMARY,
-    BG_SURFACE,
-    BORDER_SUBTLE,
     FONT_MONO,
     STATUS_ACTIVE,
-    STATUS_ERROR,
     STATUS_PAUSED,
+    TEXT_MUTED,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    get_icon,
+    theme_manager,
 )
-from src.gui.widgets.fluency_grid import FluencyVelocityGrid
-from src.gui.widgets.friction_patterns import L1TransferPatternPanel
 from src.gui.widgets.metric_card import MetricCard
 
 
 class AnalyticsView(QWidget):
-    """View 3: Hardware telemetry, 52-week fluency matrix, and L1 friction analytics."""
+    """View 3: Hardware telemetry and live performance analytics."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setObjectName("AnalyticsView")
 
         # Buffer for plotting (last 60 samples)
         self._max_samples = 60
@@ -78,22 +68,22 @@ class AnalyticsView(QWidget):
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
-        # Scroll Area for responsive vertical presentation
-        scroll = QScrollArea(self)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setStyleSheet(f"QScrollArea {{ background-color: {BG_CANVAS}; border: none; }}")
+        # ── Vertical Scroll Area (Full view is reliably scrollable) ──
+        self.scroll_area = QScrollArea(self)
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
         content = QWidget()
-        content.setStyleSheet(f"background-color: {BG_CANVAS};")
+        content.setObjectName("ScrollViewport")
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setContentsMargins(28, 20, 28, 20)
         layout.setSpacing(14)
 
-        # --- 1. Metric Cards Grid (1x4) ---
-        cards_grid = QGridLayout()
-        cards_grid.setSpacing(12)
+        # ── Row 1: 4 Crisp Metric Cards in a Grid/HBox (Height ~96px) ──
+        cards_layout = QHBoxLayout()
+        cards_layout.setSpacing(12)
 
         self.card_vram = MetricCard(
             title="RTX 5060 VRAM",
@@ -102,7 +92,8 @@ class AnalyticsView(QWidget):
             icon_name="fa5s.microchip",
             icon_color=ACCENT_PRIMARY,
         )
-        cards_grid.addWidget(self.card_vram, 0, 0)
+        self.card_vram.setFixedHeight(96)
+        cards_layout.addWidget(self.card_vram)
 
         self.card_cpu = MetricCard(
             title="HOST CPU LOAD",
@@ -111,7 +102,8 @@ class AnalyticsView(QWidget):
             icon_name="fa5s.server",
             icon_color=STATUS_PAUSED,
         )
-        cards_grid.addWidget(self.card_cpu, 0, 1)
+        self.card_cpu.setFixedHeight(96)
+        cards_layout.addWidget(self.card_cpu)
 
         self.card_latency = MetricCard(
             title="AVG STT LATENCY",
@@ -120,28 +112,31 @@ class AnalyticsView(QWidget):
             icon_name="fa5s.bolt",
             icon_color=STATUS_ACTIVE,
         )
-        cards_grid.addWidget(self.card_latency, 0, 2)
+        self.card_latency.setFixedHeight(96)
+        cards_layout.addWidget(self.card_latency)
 
         self.card_accuracy = MetricCard(
-            title="ENGLISH ACCURACY",
+            title="SESSION ACCURACY",
             initial_value="100.0",
             unit="%",
             icon_name="fa5s.check-circle",
             icon_color="#8B5CF6",
         )
-        cards_grid.addWidget(self.card_accuracy, 0, 3)
+        self.card_accuracy.setFixedHeight(96)
+        cards_layout.addWidget(self.card_accuracy)
 
-        layout.addLayout(cards_grid)
+        layout.addLayout(cards_layout)
 
-        # --- 2. Language Ratio Bar & Category Summary ---
+        # ── Row 2: Language Ratio Bar & Category Summary (64px) ──
         ratio_card = QFrame()
-        ratio_card.setStyleSheet(f"background-color: {BG_SURFACE}; border: 1px solid {BORDER_SUBTLE}; border-radius: 8px; padding: 4px;")
+        ratio_card.setObjectName("TimelineRowCard")
+        ratio_card.setFixedHeight(64)
         rc_layout = QHBoxLayout(ratio_card)
-        rc_layout.setContentsMargins(10, 6, 10, 6)
-        rc_layout.setSpacing(14)
+        rc_layout.setContentsMargins(16, 10, 16, 10)
+        rc_layout.setSpacing(16)
 
         self.lang_ratio_lbl = QLabel("BILINGUAL RATIO: 100% EN / 0% AR")
-        self.lang_ratio_lbl.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 11px; font-weight: 700; font-family: {FONT_MONO};")
+        self.lang_ratio_lbl.setObjectName("SectionHeader")
         rc_layout.addWidget(self.lang_ratio_lbl)
 
         self.lang_ratio_bar = QProgressBar()
@@ -149,90 +144,62 @@ class AnalyticsView(QWidget):
         self.lang_ratio_bar.setValue(100)
         self.lang_ratio_bar.setTextVisible(False)
         self.lang_ratio_bar.setFixedHeight(8)
-        self.lang_ratio_bar.setStyleSheet(
-            f"QProgressBar {{ background-color: #F59E0B; border: 1px solid {BORDER_SUBTLE}; border-radius: 4px; }} "
-            f"QProgressBar::chunk {{ background-color: {ACCENT_PRIMARY}; border-radius: 3px; }}"
-        )
         rc_layout.addWidget(self.lang_ratio_bar, stretch=1)
 
         self.category_breakdown_lbl = QLabel("MISTAKES: 0 Grammar | 0 Word Choice | 0 Prep | 0 Other")
-        self.category_breakdown_lbl.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 10px; font-weight: 600; font-family: {FONT_MONO};")
+        self.category_breakdown_lbl.setObjectName("SecondaryText")
+        self.category_breakdown_lbl.setStyleSheet(f"font-family: {FONT_MONO}; font-size: 11px;")
         rc_layout.addWidget(self.category_breakdown_lbl)
 
         layout.addWidget(ratio_card)
 
-        # --- 3. Fluency Velocity Grid (52-Week Matrix) ---
-        self.velocity_grid = FluencyVelocityGrid(self)
-        layout.addWidget(self.velocity_grid)
-
-        # --- 4. L1 Transfer Friction Clustering Panel ---
-        self.friction_panel = L1TransferPatternPanel(self)
-        layout.addWidget(self.friction_panel)
-
-        # --- 5. Live Graphs (PyQtGraph) ---
+        # ── Row 3: Live STT Latency Chart Card ──
         pg.setConfigOptions(antialias=True)
+        pal = theme_manager.get_palette()
+        chart_bg = pal.get("BG_CARD", "#131B2E")
+        text_col = pal.get("TEXT_SECONDARY", "#94A3B8")
 
-        graphs_container = QFrame()
-        graphs_container.setStyleSheet(
-            f"background-color: {BG_SURFACE}; border: 1px solid {BORDER_SUBTLE}; border-radius: 10px; padding: 12px;"
-        )
-        graphs_layout = QVBoxLayout(graphs_container)
-        graphs_layout.setContentsMargins(12, 10, 12, 10)
-        graphs_layout.setSpacing(14)
+        card_lat = QFrame()
+        card_lat.setObjectName("TimelineRowCard")
+        card_lat.setMinimumHeight(220)
+        clat_layout = QVBoxLayout(card_lat)
+        clat_layout.setContentsMargins(16, 12, 16, 12)
+        clat_layout.setSpacing(8)
 
-        splitter = QSplitter(Qt.Orientation.Vertical)
-        splitter.setStyleSheet("QSplitter::handle { background: #263042; height: 2px; }")
-
-        # Top Plot: STT Latency
-        p1_widget = QWidget()
-        p1_layout = QVBoxLayout(p1_widget)
-        p1_layout.setContentsMargins(0, 0, 0, 6)
-
-        p1_header = QLabel("STT INFERENCE LATENCY STREAM (MILLISECONDS)")
-        p1_header.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; font-family: {FONT_MONO};")
-        p1_layout.addWidget(p1_header)
+        lbl_lat_title = QLabel("STT INFERENCE LATENCY STREAM (MILLISECONDS)")
+        lbl_lat_title.setObjectName("SectionHeader")
+        clat_layout.addWidget(lbl_lat_title)
 
         self.plot_latency = pg.PlotWidget()
-        self.plot_latency.setBackground(BG_PRIMARY)
+        self.plot_latency.setBackground(chart_bg)
         self.plot_latency.showGrid(x=True, y=True, alpha=0.15)
-        self.plot_latency.setLabel("left", "Latency", units="ms", color=TEXT_SECONDARY)
-        self.plot_latency.setLabel("bottom", "Recent Utterances", color=TEXT_SECONDARY)
+        self.plot_latency.setLabel("left", "Latency", units="ms", color=text_col)
+        self.plot_latency.setLabel("bottom", "Recent Utterances", color=text_col)
         self.curve_latency = self.plot_latency.plot(
             pen=pg.mkPen(color=ACCENT_PRIMARY, width=2),
-            brush=pg.mkBrush(color=(59, 130, 246, 50)),
+            brush=pg.mkBrush(color=(79, 70, 229, 45)),
             fillLevel=0.0,
         )
+        clat_layout.addWidget(self.plot_latency)
+        layout.addWidget(card_lat)
 
-        # Crosshairs
-        self.v_line = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen('#6B7280', width=1, style=Qt.PenStyle.DashLine))
-        self.h_line = pg.InfiniteLine(angle=0, movable=False, pen=pg.mkPen('#6B7280', width=1, style=Qt.PenStyle.DashLine))
-        self.v_line.setVisible(False)
-        self.h_line.setVisible(False)
-        self.plot_latency.addItem(self.v_line, ignoreBounds=True)
-        self.plot_latency.addItem(self.h_line, ignoreBounds=True)
-        self.plot_latency.scene().sigMouseMoved.connect(self._on_mouse_moved_latency)
+        # ── Row 4: Live GPU VRAM & CPU Utilization Chart Card ──
+        card_hw = QFrame()
+        card_hw.setObjectName("TimelineRowCard")
+        card_hw.setMinimumHeight(220)
+        chw_layout = QVBoxLayout(card_hw)
+        chw_layout.setContentsMargins(16, 12, 16, 12)
+        chw_layout.setSpacing(8)
 
-        p1_layout.addWidget(self.plot_latency)
-
-        self.crosshair_hud = QLabel("HOVER OVER GRAPH FOR EXACT LATENCY")
-        self.crosshair_hud.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 10px; font-family: {FONT_MONO}; font-weight: 600;")
-        p1_layout.addWidget(self.crosshair_hud)
-        splitter.addWidget(p1_widget)
-
-        # Bottom Plot: VRAM & CPU
-        p2_widget = QWidget()
-        p2_layout = QVBoxLayout(p2_widget)
-        p2_layout.setContentsMargins(0, 6, 0, 0)
-
-        p2_header = QLabel("GPU VRAM ALLOCATION (GB) & HOST CPU UTILIZATION (%)")
-        p2_header.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; font-family: {FONT_MONO};")
-        p2_layout.addWidget(p2_header)
+        lbl_hw_title = QLabel("GPU VRAM ALLOCATION (GB) & HOST CPU UTILIZATION (%)")
+        lbl_hw_title.setObjectName("SectionHeader")
+        chw_layout.addWidget(lbl_hw_title)
 
         self.plot_hardware = pg.PlotWidget()
-        self.plot_hardware.setBackground(BG_PRIMARY)
+        self.plot_hardware.setBackground(chart_bg)
         self.plot_hardware.showGrid(x=True, y=True, alpha=0.15)
-        self.plot_hardware.setLabel("left", "Utilization", color=TEXT_SECONDARY)
-        self.plot_hardware.setLabel("bottom", "Telemetry Timeline", color=TEXT_SECONDARY)
+        self.plot_hardware.setLabel("left", "Utilization", color=text_col)
+        self.plot_hardware.setLabel("bottom", "Telemetry Timeline", color=text_col)
         self.plot_hardware.addLegend(offset=(10, 10))
 
         self.curve_vram = self.plot_hardware.plot(
@@ -243,100 +210,72 @@ class AnalyticsView(QWidget):
             pen=pg.mkPen(color=STATUS_PAUSED, width=2, style=Qt.PenStyle.DashLine),
             name="CPU (%)",
         )
-        p2_layout.addWidget(self.plot_hardware)
-        splitter.addWidget(p2_widget)
+        chw_layout.addWidget(self.plot_hardware)
+        layout.addWidget(card_hw)
 
-        graphs_layout.addWidget(splitter)
-        layout.addWidget(graphs_container)
-
-        scroll.setWidget(content)
-        root_layout.addWidget(scroll)
+        self.scroll_area.setWidget(content)
+        root_layout.addWidget(self.scroll_area)
 
     def _connect_signals(self) -> None:
         bridge.telemetry_updated.connect(self._on_telemetry_updated)
         bridge.transcript_received.connect(self._on_transcript_received)
         bridge.coaching_received.connect(self._on_coaching_received)
 
-    def _on_mouse_moved_latency(self, pos) -> None:
-        """Update crosshairs and HUD label on hover over latency chart."""
-        if self.plot_latency.sceneBoundingRect().contains(pos):
-            mouse_pt = self.plot_latency.plotItem.vb.mapSceneToView(pos)
-            x = int(round(mouse_pt.x()))
-            if 0 <= x < len(self._latency_history):
-                lat_val = list(self._latency_history)[x]
-                self.v_line.setPos(x)
-                self.h_line.setPos(lat_val)
-                self.v_line.setVisible(True)
-                self.h_line.setVisible(True)
-                self.crosshair_hud.setText(f"SAMPLE #{x + 1} | LATENCY: {lat_val:.1f} ms")
-                self.crosshair_hud.setStyleSheet(f"color: {ACCENT_PRIMARY}; font-size: 10px; font-family: {FONT_MONO}; font-weight: 700;")
-                return
-        self.v_line.setVisible(False)
-        self.h_line.setVisible(False)
-
     def _on_telemetry_updated(self, telem: SystemTelemetry) -> None:
-        """Update live readouts and hardware plot."""
-        # 1. Update Card Values
-        self.card_vram.set_value(f"{telem.vram_allocated_gb:.2f}")
+        """Update hardware metric displays."""
+        # 1. Metric Cards
+        vram = getattr(telem, "vram_allocated_gb", getattr(telem, "vram_used_gb", 0.0))
+        self.card_vram.set_value(f"{vram:.2f}")
         self.card_cpu.set_value(f"{telem.cpu_percent:.1f}")
-
+        self.card_accuracy.set_value(f"{telem.english_accuracy_percent:.1f}")
         if telem.average_stt_latency_ms > 0:
             self.card_latency.set_value(f"{telem.average_stt_latency_ms:.0f}")
 
-        if telem.english_accuracy_percent >= 0:
-            self.card_accuracy.set_value(f"{telem.english_accuracy_percent:.1f}")
-
-        # 2. Append to graph histories
-        self._vram_history.append(telem.vram_allocated_gb)
+        # 2. Charts Buffer
+        self._vram_history.append(vram)
         self._cpu_history.append(telem.cpu_percent)
 
-        if len(self._vram_history) > 1:
-            self.curve_vram.setData(list(self._vram_history))
-            self.curve_cpu.setData(list(self._cpu_history))
+        self.curve_vram.setData(list(self._vram_history))
+        self.curve_cpu.setData(list(self._cpu_history))
 
     def _on_transcript_received(self, segment: TranscriptSegment) -> None:
-        """Update latency plot and language ratio whenever a transcript arrives."""
-        lat = segment.inference_latency_ms
-        if lat > 0:
-            self._latency_history.append(lat)
-            self.curve_latency.setData(list(self._latency_history))
+        """Update latency graph and language counts."""
+        self._latency_history.append(segment.inference_latency_ms)
+        self.curve_latency.setData(list(self._latency_history))
 
-        if segment.detected_language == "ar":
+        avg_lat = sum(self._latency_history) / max(1, len(self._latency_history))
+        self.card_latency.set_value(f"{avg_lat:.0f}")
+
+        # Language counting
+        lang = (segment.detected_language or "en").lower()
+        if lang == "ar":
             self._count_ar += 1
         else:
             self._count_en += 1
 
         total = self._count_en + self._count_ar
         if total > 0:
-            en_pct = int(self._count_en / total * 100)
+            en_pct = int((self._count_en / total) * 100)
             ar_pct = 100 - en_pct
             self.lang_ratio_lbl.setText(f"BILINGUAL RATIO: {en_pct}% EN / {ar_pct}% AR")
             self.lang_ratio_bar.setValue(en_pct)
 
     def _on_coaching_received(self, feedback: CoachFeedback) -> None:
-        """Track mistake categories for breakdown statistics and velocity grid."""
-        is_clean = not feedback.has_error
-        self.velocity_grid.record_live_utterance(is_clean=is_clean)
+        """Update category breakdown when an error is flagged."""
+        if feedback.has_error:
+            cat = (feedback.category or "Other").lower()
+            if any(k in cat for k in ("grammar", "verb", "tense", "agreement", "clause", "syntax")):
+                self._category_counts["Grammar"] += 1
+            elif any(k in cat for k in ("choice", "vocab", "word")):
+                self._category_counts["Word Choice"] += 1
+            elif "prep" in cat:
+                self._category_counts["Preposition"] += 1
+            else:
+                self._category_counts["Other"] += 1
 
-        if not feedback.has_error:
-            return
-
-        cat_str = (feedback.category or "") + " " + (feedback.reason or "")
-        rule = cat_str.lower()
-        if "tense" in rule or "verb" in rule or "grammar" in rule:
-            self._category_counts["Grammar"] += 1
-        elif "word" in rule or "phras" in rule or "idiom" in rule or "vocab" in rule:
-            self._category_counts["Word Choice"] += 1
-        elif "preposition" in rule or "in " in rule or "on " in rule or "at " in rule:
-            self._category_counts["Preposition"] += 1
-        else:
-            self._category_counts["Other"] += 1
-
-        # Feed into L1 Transfer Friction clustering panel
-        self.friction_panel.record_coaching_category(cat_str)
-
-        g = self._category_counts["Grammar"]
-        w = self._category_counts["Word Choice"]
-        p = self._category_counts["Preposition"]
-        o = self._category_counts["Other"]
-        self.category_breakdown_lbl.setText(f"MISTAKES: {g} Grammar | {w} Word Choice | {p} Prep | {o} Other")
+            self.category_breakdown_lbl.setText(
+                f"MISTAKES: {self._category_counts['Grammar']} Grammar | "
+                f"{self._category_counts['Word Choice']} Word Choice | "
+                f"{self._category_counts['Preposition']} Prep | "
+                f"{self._category_counts['Other']} Other"
+            )

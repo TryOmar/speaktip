@@ -215,6 +215,155 @@ QFrame#HeroBannerCard {
     min-height: 88px;
 }
 
+/* ── Top Title Bar ── */
+QFrame#TopTitleBar {
+    background-color: {{BG_RAIL}};
+    border-bottom: 1px solid {{BORDER_SUBTLE}};
+    min-height: 38px;
+    max-height: 38px;
+}
+
+QLabel#TopTitleBarTitle {
+    color: {{TEXT_PRIMARY}};
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+}
+
+QPushButton#TopTitleBarButton {
+    background-color: {{BG_CARD}};
+    color: {{TEXT_SECONDARY}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+QPushButton#TopTitleBarButton:hover {
+    border-color: {{ACCENT_PRIMARY}};
+    color: {{TEXT_PRIMARY}};
+}
+
+QPushButton#TitleBarCtrlButton {
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    width: 26px;
+    height: 24px;
+}
+
+QPushButton#TitleBarCtrlButton:hover {
+    background-color: {{BG_CARD_HOVER}};
+}
+
+QPushButton#TitleBarCloseButton {
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    width: 26px;
+    height: 24px;
+}
+
+QPushButton#TitleBarCloseButton:hover {
+    background-color: #EF4444;
+}
+
+/* ── Tables & Headers ── */
+QTableWidget {
+    background-color: {{BG_CARD}};
+    color: {{TEXT_PRIMARY}};
+    gridline-color: {{BORDER_SUBTLE}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 8px;
+    selection-background-color: {{BG_CARD_HOVER}};
+    selection-color: {{TEXT_PRIMARY}};
+}
+
+QTableWidget::item {
+    padding: 6px 10px;
+    border-bottom: 1px solid {{BORDER_SUBTLE}};
+}
+
+QTableWidget::item:selected {
+    background-color: {{BG_CARD_HOVER}};
+}
+
+QHeaderView::section {
+    background-color: {{BG_RAIL}};
+    color: {{TEXT_MUTED}};
+    font-size: 10px;
+    font-weight: 700;
+    padding: 6px 10px;
+    border: none;
+    border-bottom: 1px solid {{BORDER_SUBTLE}};
+    border-right: 1px solid {{BORDER_SUBTLE}};
+}
+
+/* ── Form Controls (Settings & Filter) ── */
+QComboBox, QSpinBox, QDoubleSpinBox {
+    background-color: {{BG_CARD}};
+    color: {{TEXT_PRIMARY}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 12px;
+    min-height: 28px;
+}
+
+QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
+    border-color: {{ACCENT_PRIMARY}};
+}
+
+QComboBox::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 24px;
+    border-left: 1px solid {{BORDER_SUBTLE}};
+}
+
+QComboBox QAbstractItemView {
+    background-color: {{BG_CARD}};
+    color: {{TEXT_PRIMARY}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    selection-background-color: {{BG_CARD_HOVER}};
+    selection-color: {{TEXT_PRIMARY}};
+}
+
+/* ── Tabs ── */
+QTabWidget::pane {
+    border: 1px solid {{BORDER_SUBTLE}};
+    background-color: {{BG_WINDOW}};
+    border-radius: 8px;
+}
+
+QTabBar::tab {
+    background-color: {{BG_RAIL}};
+    color: {{TEXT_MUTED}};
+    padding: 8px 16px;
+    font-size: 11px;
+    font-weight: 600;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    margin-right: 4px;
+}
+
+QTabBar::tab:selected {
+    background-color: {{BG_CARD}};
+    color: {{ACCENT_PRIMARY}};
+    border-bottom: 2px solid {{ACCENT_PRIMARY}};
+}
+
+/* ── Text Editors (Plain Stream) ── */
+QPlainTextEdit, QTextEdit {
+    background-color: {{BG_CARD}};
+    color: {{TEXT_PRIMARY}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 8px;
+    padding: 8px;
+    font-size: 13px;
+}
+
 /* ── Sleek Single-Line Audio Meter Bar ── */
 QFrame#AudioMeterBar {
     background-color: {{BG_CARD}};

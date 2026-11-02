@@ -1,27 +1,27 @@
 """
-Dashboard View — Live Command Center
-=====================================
-Speechify & Whisper Flow inspired activity dashboard:
+Dashboard View — Live Single-Column Command Center
+===================================================
+Speechify & Whisper Flow inspired unified single-column activity dashboard:
 - HeaderMetricsBar with user greeting and live metric capsules (48px).
 - HeroBannerCard highlighting global hotkeys and stealth HUD CTA (88px).
 - Sleek AudioMeterBar with VAD status and 60-FPS waveform (38px).
-- Date-Grouped Timeline Feed ("TODAY") with 2-column BiDi activity rows.
-- Dedicated Pinned Grammar Corrections feed.
+- Single-Column Date-Grouped Timeline Feed ("TODAY") with filter pills
+  ([All Utterances] | [Corrections Only]), search bar, and clear action.
+- Corrections expand inline inside utterance cards with zero duplication.
 Strictly zero emojis.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QScrollArea,
-    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -29,11 +29,9 @@ from PySide6.QtWidgets import (
 from src.contracts import CoachFeedback, TranscriptSegment
 from src.gui.bridge import bridge
 from src.gui.theme import (
-    FONT_UI,
     TEXT_MUTED,
-    get_asset_path,
+    get_icon,
 )
-from src.gui.widgets.correction_card import CorrectionCard
 from src.gui.widgets.header_metrics_bar import HeaderMetricsBar
 from src.gui.widgets.hero_banner_card import HeroBannerCard
 from src.gui.widgets.timeline_row_card import TimelineRowCard
@@ -41,7 +39,7 @@ from src.gui.widgets.waveform_meter import WaveformMeterWidget
 
 
 class DashboardView(QWidget):
-    """View 1: Speechify & Whisper Flow styled live activity dashboard."""
+    """View 1: Speechify & Whisper Flow single-column live activity dashboard."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -51,13 +49,14 @@ class DashboardView(QWidget):
         self._cards_by_id: dict[str, TimelineRowCard] = {}
         self._latest_card: TimelineRowCard | None = None
         self._all_cards: list[TimelineRowCard] = []
+        self._filter_mode: str = "all"  # "all" or "corrections"
 
         self._init_ui()
         self._connect_signals()
 
     def _init_ui(self) -> None:
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(24, 18, 24, 18)
+        main_layout.setContentsMargins(28, 20, 28, 20)
         main_layout.setSpacing(14)
 
         # ── 1. Top Header Metrics Bar (48px) ──
@@ -72,19 +71,9 @@ class DashboardView(QWidget):
         self.waveform = WaveformMeterWidget(self)
         main_layout.addWidget(self.waveform)
 
-        # ── 4. Main Splitter: Timeline Feed (Left) | Pinned Corrections (Right) ──
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setStyleSheet("QSplitter::handle { background-color: #1E293B; width: 1px; }")
-
-        # ── Left Column: Timeline Feed with Header ──
-        left_widget = QWidget()
-        left_layout = QVBoxLayout(left_widget)
-        left_layout.setContentsMargins(0, 0, 8, 0)
-        left_layout.setSpacing(10)
-
-        # Date section header & search bar
+        # ── 4. Timeline Header Row with Filters & Search (34px) ──
         date_bar = QHBoxLayout()
-        date_bar.setContentsMargins(2, 0, 2, 0)
+        date_bar.setContentsMargins(2, 4, 2, 4)
         date_bar.setSpacing(10)
 
         lbl_date_section = QLabel("TODAY — ACTIVITY TIMELINE")
@@ -93,87 +82,62 @@ class DashboardView(QWidget):
 
         date_bar.addStretch()
 
+        # Filter Pills: [All Utterances] | [Corrections Only]
+        self.filter_group = QButtonGroup(self)
+        self.filter_group.setExclusive(True)
+
+        self.btn_filter_all = QPushButton("All Utterances")
+        self.btn_filter_all.setObjectName("SecondaryButton")
+        self.btn_filter_all.setCheckable(True)
+        self.btn_filter_all.setChecked(True)
+        self.btn_filter_all.setFixedHeight(30)
+        self.btn_filter_all.clicked.connect(lambda: self._set_filter_mode("all"))
+        self.filter_group.addButton(self.btn_filter_all)
+        date_bar.addWidget(self.btn_filter_all)
+
+        self.btn_filter_corrections = QPushButton("Corrections Only")
+        self.btn_filter_corrections.setObjectName("SecondaryButton")
+        self.btn_filter_corrections.setCheckable(True)
+        self.btn_filter_corrections.setFixedHeight(30)
+        self.btn_filter_corrections.clicked.connect(lambda: self._set_filter_mode("corrections"))
+        self.filter_group.addButton(self.btn_filter_corrections)
+        date_bar.addWidget(self.btn_filter_corrections)
+
+        # Search box
         self.search_filter = QLineEdit()
         self.search_filter.setObjectName("SearchInput")
         self.search_filter.setPlaceholderText("Filter utterances...")
-        self.search_filter.setFixedWidth(210)
-        self.search_filter.textChanged.connect(self._filter_utterances)
+        self.search_filter.setFixedWidth(220)
+        self.search_filter.setFixedHeight(30)
+        self.search_filter.textChanged.connect(self._apply_filters)
         date_bar.addWidget(self.search_filter)
 
-        left_layout.addLayout(date_bar)
+        # Clear feed button
+        self.btn_clear_feed = QPushButton("Clear")
+        self.btn_clear_feed.setObjectName("SecondaryButton")
+        self.btn_clear_feed.setFixedHeight(30)
+        self.btn_clear_feed.setIcon(get_icon("fa5s.trash-alt", TEXT_MUTED, scale_factor=0.8))
+        self.btn_clear_feed.clicked.connect(self.clear_feed)
+        date_bar.addWidget(self.btn_clear_feed)
 
-        # Timeline scroll area (borderless, no horizontal scroll)
+        main_layout.addLayout(date_bar)
+
+        # ── 5. Full-Width Borderless Scrollable Activity Feed ──
         self.t_scroll = QScrollArea()
         self.t_scroll.setWidgetResizable(True)
         self.t_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.t_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.t_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
         self.t_widget = QWidget()
         self.t_widget.setObjectName("ScrollViewport")
         self.t_items_layout = QVBoxLayout(self.t_widget)
         self.t_items_layout.setContentsMargins(0, 0, 0, 0)
-        self.t_items_layout.setSpacing(8)
-        self.t_items_layout.addStretch()
+        self.t_items_layout.setSpacing(10)
+        self.t_items_layout.addStretch(1)
         self.t_scroll.setWidget(self.t_widget)
 
-        left_layout.addWidget(self.t_scroll, stretch=1)
-        splitter.addWidget(left_widget)
-
-        # ── Right Column: Pinned Grammar Corrections Feed with Header ──
-        right_widget = QWidget()
-        right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(8, 0, 0, 0)
-        right_layout.setSpacing(10)
-
-        c_header = QHBoxLayout()
-        c_header.setContentsMargins(2, 0, 2, 0)
-        lbl_corrections = QLabel("PINNED GRAMMAR CORRECTIONS")
-        lbl_corrections.setObjectName("SectionHeader")
-        c_header.addWidget(lbl_corrections)
-        c_header.addStretch()
-        right_layout.addLayout(c_header)
-
-        # Coaching scroll area (borderless, no horizontal scroll)
-        self.c_scroll = QScrollArea()
-        self.c_scroll.setWidgetResizable(True)
-        self.c_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.c_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-
-        self.c_widget = QWidget()
-        self.c_widget.setObjectName("ScrollViewport")
-        self.c_items_layout = QVBoxLayout(self.c_widget)
-        self.c_items_layout.setContentsMargins(0, 0, 0, 0)
-        self.c_items_layout.setSpacing(10)
-
-        # Empty state placeholder
-        self.empty_state_frame = QFrame()
-        empty_layout = QVBoxLayout(self.empty_state_frame)
-        empty_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        empty_layout.setSpacing(8)
-
-        empty_img_label = QLabel()
-        empty_pix = QPixmap(str(get_asset_path("empty_state_log.png")))
-        if not empty_pix.isNull():
-            empty_img_label.setPixmap(
-                empty_pix.scaled(130, 130, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-            )
-        empty_layout.addWidget(empty_img_label, alignment=Qt.AlignmentFlag.AlignCenter)
-
-        empty_text = QLabel("Listening for spoken English. Grammar corrections and native phrasing upgrades will pin here.")
-        empty_text.setObjectName("MutedText")
-        empty_text.setStyleSheet(f"text-align: center; font-family: {FONT_UI}; font-size: 11px;")
-        empty_text.setWordWrap(True)
-        empty_layout.addWidget(empty_text, alignment=Qt.AlignmentFlag.AlignCenter)
-
-        self.c_items_layout.addWidget(self.empty_state_frame)
-        self.c_items_layout.addStretch()
-        self.c_scroll.setWidget(self.c_widget)
-
-        right_layout.addWidget(self.c_scroll, stretch=1)
-        splitter.addWidget(right_widget)
-
-        splitter.setSizes([640, 360])  # ~65% / 35% ratio
-        main_layout.addWidget(splitter, stretch=1)
+        main_layout.addWidget(self.t_scroll, stretch=1)
 
     def _connect_signals(self) -> None:
         bridge.audio_level_updated.connect(self.waveform.update_level)
@@ -204,29 +168,40 @@ class DashboardView(QWidget):
         # Insert at Index 0 (newest at top)
         self.t_items_layout.insertWidget(0, card)
         self.t_scroll.verticalScrollBar().setValue(0)
+        self._apply_filters()
 
     def add_coaching(self, feedback: CoachFeedback) -> None:
-        """Attach incoming coach feedback to matching timeline row and pinned feed."""
+        """Attach incoming coach feedback to matching timeline row."""
         matching_card = self._cards_by_id.get(feedback.utterance_id) if feedback.utterance_id else self._latest_card
         if matching_card is not None:
             matching_card.attach_feedback(feedback)
+            self._apply_filters()
 
-        if not feedback.has_error:
-            return
+    def _set_filter_mode(self, mode: str) -> None:
+        self._filter_mode = mode
+        self._apply_filters()
 
-        if self.empty_state_frame.isVisible():
-            self.empty_state_frame.hide()
-
-        timestamp_str = datetime.now().strftime("%I:%M %p")
-        card = CorrectionCard(feedback, timestamp_str=timestamp_str)
-        self.c_items_layout.insertWidget(0, card)
-        self.c_scroll.verticalScrollBar().setValue(0)
-
-    def _filter_utterances(self, query: str) -> None:
-        """Filter displayed timeline rows based on user search query."""
-        q = query.strip().lower()
+    def _apply_filters(self) -> None:
+        """Apply active filter pill and search query to all cards."""
+        query = self.search_filter.text().strip().lower()
         for card in self._all_cards:
-            if not q or q in card.segment.text.lower():
-                card.show()
+            match_search = not query or query in card.segment.text.lower()
+            if self._filter_mode == "corrections":
+                has_err = bool(card.feedback and card.feedback.has_error)
+                card.setVisible(match_search and has_err)
             else:
-                card.hide()
+                card.setVisible(match_search)
+
+    def clear_feed(self) -> None:
+        """Remove all timeline cards and reset feed state."""
+        for card in self._all_cards:
+            self.t_items_layout.removeWidget(card)
+            card.deleteLater()
+        self._all_cards.clear()
+        self._cards_by_id.clear()
+        self._latest_card = None
+
+    def refresh_theme(self) -> None:
+        """Re-apply dynamic theme tokens to all active timeline cards."""
+        for card in self._all_cards:
+            card.refresh_theme()

@@ -25,7 +25,7 @@ class MetricCard(QFrame):
         parent: QFrame | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setProperty("class", "metricCard")
+        self.setObjectName("MetricCard")
 
         self._unit = unit
 
@@ -44,7 +44,7 @@ class MetricCard(QFrame):
         header_layout.addWidget(self.icon_label)
 
         self.title_label = QLabel(title.upper())
-        self.title_label.setProperty("class", "metricTitle")
+        self.title_label.setObjectName("CardTitle")
         header_layout.addWidget(self.title_label)
         header_layout.addStretch()
 
@@ -56,12 +56,13 @@ class MetricCard(QFrame):
         value_layout.setSpacing(4)
 
         self.value_label = QLabel(initial_value)
-        self.value_label.setProperty("class", "metricValue")
+        self.value_label.setObjectName("CardValue")
         value_layout.addWidget(self.value_label)
 
         if unit:
             self.unit_label = QLabel(unit)
-            self.unit_label.setStyleSheet("color: #9CA3AF; font-size: 13px; font-weight: 500;")
+            self.unit_label.setObjectName("MutedText")
+            self.unit_label.setStyleSheet("font-size: 13px; font-weight: 500;")
             value_layout.addWidget(self.unit_label)
 
         value_layout.addStretch()

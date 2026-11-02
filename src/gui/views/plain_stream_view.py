@@ -88,42 +88,40 @@ class PlainStreamView(QWidget):
 
         # --- 1. Top Action Toolbar ---
         toolbar = QFrame()
-        toolbar.setStyleSheet(
-            f"background-color: {BG_SURFACE}; border: 1px solid {BORDER_SUBTLE}; border-radius: 8px;"
-        )
+        toolbar.setObjectName("TimelineRowCard")
         t_layout = QHBoxLayout(toolbar)
-        t_layout.setContentsMargins(12, 10, 12, 10)
+        t_layout.setContentsMargins(12, 8, 12, 8)
         t_layout.setSpacing(10)
 
         title_lbl = QLabel("FULL-TEXT STREAM")
-        title_lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #F9FAFB; letter-spacing: 0.5px;")
+        title_lbl.setObjectName("SectionHeader")
         t_layout.addWidget(title_lbl)
         t_layout.addStretch()
 
         # Order Toggle: Newest Top vs Chronological
         self.order_btn = QPushButton("ORDER: CHRONOLOGICAL")
-        self.order_btn.setProperty("class", "btnSecondary")
+        self.order_btn.setObjectName("SecondaryButton")
         self.order_btn.setIcon(get_icon("fa5s.sort-amount-down", color=TEXT_SECONDARY))
         self.order_btn.clicked.connect(self._toggle_order)
         t_layout.addWidget(self.order_btn)
 
         # Copy Button
         self.copy_btn = QPushButton("COPY ALL TEXT")
-        self.copy_btn.setProperty("class", "btnSecondary")
+        self.copy_btn.setObjectName("SecondaryButton")
         self.copy_btn.setIcon(get_icon("fa5s.copy", color=TEXT_SECONDARY))
         self.copy_btn.clicked.connect(self._copy_all)
         t_layout.addWidget(self.copy_btn)
 
         # Export Button
         self.export_btn = QPushButton("EXPORT .TXT")
-        self.export_btn.setProperty("class", "btnPrimary")
+        self.export_btn.setObjectName("PrimaryButton")
         self.export_btn.setIcon(get_icon("fa5s.file-download", color="#FFFFFF"))
         self.export_btn.clicked.connect(self._export_txt)
         t_layout.addWidget(self.export_btn)
 
         # Clear Button
         self.clear_btn = QPushButton("CLEAR")
-        self.clear_btn.setProperty("class", "btnSecondary")
+        self.clear_btn.setObjectName("SecondaryButton")
         self.clear_btn.setIcon(get_icon("fa5s.trash-alt", color=TEXT_SECONDARY))
         self.clear_btn.clicked.connect(self.clear_view)
         t_layout.addWidget(self.clear_btn)
@@ -133,43 +131,28 @@ class PlainStreamView(QWidget):
         # --- 2. High-Contrast Text Stream Editor ---
         self.text_editor = QPlainTextEdit()
         self.text_editor.setReadOnly(True)
-        self.text_editor.setStyleSheet(
-            f"""
-            QPlainTextEdit {{
-                background-color: {BG_SURFACE};
-                color: {TEXT_PRIMARY};
-                border: 1px solid {BORDER_SUBTLE};
-                border-radius: 8px;
-                padding: 16px;
-                font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
-                font-size: 15px;
-                line-height: 1.6;
-                selection-background-color: {BG_ELEVATED};
-                selection-color: {TEXT_PRIMARY};
-            }}
-            """
-        )
         layout.addWidget(self.text_editor, stretch=1)
 
         # --- 3. Bottom Status Bar ---
         status_bar = QFrame()
-        status_bar.setStyleSheet(
-            f"background-color: {BG_PRIMARY}; border: 1px solid {BORDER_SUBTLE}; border-radius: 6px;"
-        )
+        status_bar.setObjectName("TimelineRowCard")
         s_layout = QHBoxLayout(status_bar)
         s_layout.setContentsMargins(14, 8, 14, 8)
         s_layout.setSpacing(24)
 
         self.stat_words = QLabel("WORDS: 0")
-        self.stat_words.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 11px; font-weight: 600;")
+        self.stat_words.setObjectName("MutedText")
+        self.stat_words.setStyleSheet("font-weight: 600;")
         s_layout.addWidget(self.stat_words)
 
         self.stat_sentences = QLabel("SENTENCES: 0")
-        self.stat_sentences.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 11px; font-weight: 600;")
+        self.stat_sentences.setObjectName("MutedText")
+        self.stat_sentences.setStyleSheet("font-weight: 600;")
         s_layout.addWidget(self.stat_sentences)
 
         self.stat_duration = QLabel("SESSION DURATION: 00:00:00")
-        self.stat_duration.setStyleSheet(f"color: {ACCENT_PRIMARY}; font-size: 11px; font-weight: 600;")
+        self.stat_duration.setObjectName("SecondaryText")
+        self.stat_duration.setStyleSheet(f"color: {ACCENT_PRIMARY}; font-weight: 600;")
         s_layout.addWidget(self.stat_duration)
 
         s_layout.addStretch()
