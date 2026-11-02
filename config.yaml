@@ -19,9 +19,9 @@ stt:
     between Egyptian/Spoken Arabic and English technical terms.
 
 coach:
-  backend: "groq"           # Options: "ollama", "groq"
+  backend: "groq"           # Options: "groq", "ollama"
   ollama_model: "llama3.2:3b"
-  groq_model: "llama-3.3-70b-versatile"
+  groq_model: "qwen/qwen3.8-27b"  # High-speed multilingual model on Groq
   min_english_words: 3      # Minimum English words to trigger LLM evaluation
   notification_cooldown_sec: 15
 
