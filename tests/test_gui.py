@@ -18,7 +18,7 @@ import re
 import sys
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from src.contracts import CoachFeedback, SystemTelemetry, TranscriptSegment
 from src.gui.bridge import bridge
@@ -26,6 +26,7 @@ from src.gui.main_window import MainWindow
 from src.gui.views.analytics_view import AnalyticsView
 from src.gui.views.dashboard_view import DashboardView
 from src.gui.views.journal_view import JournalView
+from src.gui.views.plain_stream_view import PlainStreamView
 from src.gui.views.settings_view import SettingsView
 from src.gui.widgets.correction_card import CorrectionCard
 from src.gui.widgets.metric_card import MetricCard
@@ -89,11 +90,12 @@ def test_main_window_init(qtbot, qapp):
     assert "Voice Transcriber & English Coach" in window.windowTitle()
     assert window.minimumWidth() >= 1024
     assert window.minimumHeight() >= 680
-    assert window.stack.count() == 4
+    assert window.stack.count() == 5
     assert isinstance(window.stack.widget(0), DashboardView)
-    assert isinstance(window.stack.widget(1), JournalView)
-    assert isinstance(window.stack.widget(2), AnalyticsView)
-    assert isinstance(window.stack.widget(3), SettingsView)
+    assert isinstance(window.stack.widget(1), PlainStreamView)
+    assert isinstance(window.stack.widget(2), JournalView)
+    assert isinstance(window.stack.widget(3), AnalyticsView)
+    assert isinstance(window.stack.widget(4), SettingsView)
 
 
 def test_main_window_navigation(qtbot, qapp):
@@ -104,20 +106,25 @@ def test_main_window_navigation(qtbot, qapp):
     # Initially view 0
     assert window.stack.currentIndex() == 0
 
-    # Switch to view 1 (Journal)
+    # Switch to view 1 (Plain Stream)
     window.switch_view(1)
     assert window.stack.currentIndex() == 1
     assert window.nav_buttons[1].isChecked()
 
-    # Switch to view 2 (Analytics)
+    # Switch to view 2 (Journal)
     window.switch_view(2)
     assert window.stack.currentIndex() == 2
     assert window.nav_buttons[2].isChecked()
 
-    # Switch to view 3 (Settings)
+    # Switch to view 3 (Analytics)
     window.switch_view(3)
     assert window.stack.currentIndex() == 3
     assert window.nav_buttons[3].isChecked()
+
+    # Switch to view 4 (Settings)
+    window.switch_view(4)
+    assert window.stack.currentIndex() == 4
+    assert window.nav_buttons[4].isChecked()
 
 
 def test_main_window_mute_toggle(qtbot, qapp):
@@ -168,20 +175,87 @@ def test_waveform_meter_level_update(qtbot, qapp):
 
 
 def test_correction_card(qtbot, qapp):
-    """Test CorrectionCard display of original and recommended phrasing."""
+    """Test CorrectionCard display of category, original, and pinpoint highlighting."""
     fb = CoachFeedback(
         has_error=True,
         original="I have go to the office yesterday.",
         corrected="I went to the office yesterday.",
+        error_span="have go",
+        corrected_span="went",
+        category="Verb Tense",
         better_native_alternative="I was at the office yesterday.",
         reason="Use simple past 'went' for finished past events.",
     )
     card = CorrectionCard(fb)
     qtbot.addWidget(card)
 
-    assert "I have go to the office yesterday." in card.orig_val.text()
-    assert "I went to the office yesterday." in card.corr_val.text()
-    assert "I was at the office yesterday." in card.native_val.text()
+    assert "have go" in card.orig_val.text()
+    assert "went" in card.corr_val.text()
+    assert "[VERB TENSE]" in card.badge_cat.text()
+    assert "background-color: #3F1D24" in card.orig_val.text()
+    assert "background-color: #133829" in card.corr_val.text()
+
+
+def test_top_down_feed_order(qtbot, qapp):
+    """Test DashboardView inserts newest items at index 0 with LATEST badge."""
+    dash = DashboardView()
+    qtbot.addWidget(dash)
+
+    seg1 = TranscriptSegment(
+        text="First sentence.",
+        detected_language="en",
+        language_probability=0.99,
+        inference_latency_ms=250.0,
+    )
+    seg2 = TranscriptSegment(
+        text="Second sentence.",
+        detected_language="en",
+        language_probability=0.98,
+        inference_latency_ms=180.0,
+    )
+
+    dash.add_transcript(seg1)
+    dash.add_transcript(seg2)
+
+    # First widget in t_items_layout should be seg2 (newest)
+    top_widget = dash.t_items_layout.itemAt(0).widget()
+    assert "Second sentence." in top_widget.findChildren(QLabel)[-1].text()
+
+
+def test_plain_stream_view(qtbot, qapp):
+    """Test PlainStreamView accumulates text and toggles ordering."""
+    stream = PlainStreamView()
+    qtbot.addWidget(stream)
+
+    seg1 = TranscriptSegment(
+        text="First continuous thought.",
+        detected_language="en",
+        language_probability=0.99,
+        inference_latency_ms=150.0,
+    )
+    seg2 = TranscriptSegment(
+        text="Second thought following immediately.",
+        detected_language="en",
+        language_probability=0.99,
+        inference_latency_ms=160.0,
+    )
+
+    stream.add_transcript(seg1)
+    stream.add_transcript(seg2)
+
+    full_text = stream.text_editor.toPlainText()
+    assert "First continuous thought." in full_text
+    assert "Second thought following immediately." in full_text
+    assert stream._total_sentences == 2
+
+    # Toggle order
+    stream._toggle_order()
+    assert stream._newest_first is True
+
+    # Clear
+    stream.clear_view()
+    assert stream.text_editor.toPlainText() == ""
+    assert stream._total_sentences == 0
 
 
 def test_journal_view_markdown_parsing(qtbot, tmp_path):

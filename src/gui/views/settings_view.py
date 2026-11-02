@@ -143,8 +143,13 @@ class SettingsView(QWidget):
         form_stt.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
 
         self.stt_model_combo = QComboBox()
-        self.stt_model_combo.addItems(["base", "small", "large-v3-turbo", "medium", "tiny"])
+        self.stt_model_combo.addItems(["small", "large-v3-turbo", "base", "medium", "tiny"])
         form_stt.addRow(self._make_label("Whisper Model:"), self.stt_model_combo)
+
+        self.lang_mode_combo = QComboBox()
+        self.lang_mode_combo.addItem("English + Arabic (Bilingual Lock)", userData="en_ar_only")
+        self.lang_mode_combo.addItem("English Only (Strict)", userData="en_only")
+        form_stt.addRow(self._make_label("Language Filter:"), self.lang_mode_combo)
 
         self.compute_combo = QComboBox()
         self.compute_combo.addItems(["float16", "int8_float16", "float32"])
@@ -188,6 +193,12 @@ class SettingsView(QWidget):
         self.min_words_spin.setValue(3)
         self.min_words_spin.setSuffix(" words")
         form_coach.addRow(self._make_label("Min English Words:"), self.min_words_spin)
+
+        self.max_sentence_spin = QSpinBox()
+        self.max_sentence_spin.setRange(8, 30)
+        self.max_sentence_spin.setValue(18)
+        self.max_sentence_spin.setSuffix(" words/clause")
+        form_coach.addRow(self._make_label("Max Clause Words:"), self.max_sentence_spin)
 
         sec_coach.layout().addLayout(form_coach)
         container_layout.addWidget(sec_coach)
@@ -311,6 +322,12 @@ class SettingsView(QWidget):
                 if idx >= 0:
                     self.stt_model_combo.setCurrentIndex(idx)
 
+                lang_mode = stt.get("language_mode", "en_ar_only")
+                for i in range(self.lang_mode_combo.count()):
+                    if self.lang_mode_combo.itemData(i) == lang_mode:
+                        self.lang_mode_combo.setCurrentIndex(i)
+                        break
+
                 compute = stt.get("compute_type", "float16")
                 idx_c = self.compute_combo.findText(compute)
                 if idx_c >= 0:
@@ -330,6 +347,7 @@ class SettingsView(QWidget):
 
                 self.groq_model_edit.setText(coach.get("groq_model", "qwen/qwen3.8-27b"))
                 self.min_words_spin.setValue(int(coach.get("min_english_words", 3)))
+                self.max_sentence_spin.setValue(int(coach.get("max_sentence_words", 18)))
                 self.cooldown_spin.setValue(int(coach.get("notification_cooldown_sec", 15)))
 
                 # UI
@@ -352,22 +370,28 @@ class SettingsView(QWidget):
 
     def save_settings(self) -> None:
         """Write current settings to config.yaml and .env."""
+        selected_lang_mode = self.lang_mode_combo.currentData() or "en_ar_only"
         cfg: Dict[str, Any] = {
             "audio": {
                 "sample_rate": 16000,
                 "chunk_ms": 30,
                 "vad_threshold": self.vad_slider.value() / 100.0,
                 "silence_duration_ms": self.silence_spin.value(),
+                "soft_cut_sec": 7.0,
                 "pre_roll_ms": self.preroll_spin.value(),
-                "max_segment_sec": 30,
+                "max_segment_sec": 10,
             },
             "stt": {
                 "model_size": self.stt_model_combo.currentText(),
                 "device": self.device_type_combo.currentText(),
                 "compute_type": self.compute_combo.currentText(),
+                "language_mode": selected_lang_mode,
+                "beam_size": 1,
+                "temperature": 0.0,
+                "repetition_penalty": 1.15,
+                "no_repeat_ngram_size": 3,
                 "initial_prompt": (
-                    "Transcription of an informal bilingual conversation switching "
-                    "between Egyptian/Spoken Arabic and English technical terms."
+                    "Clear conversation in English and Egyptian Arabic."
                 ),
             },
             "coach": {
@@ -375,11 +399,13 @@ class SettingsView(QWidget):
                 "ollama_model": "llama3.2:3b",
                 "groq_model": self.groq_model_edit.text().strip(),
                 "min_english_words": self.min_words_spin.value(),
+                "max_sentence_words": self.max_sentence_spin.value(),
                 "notification_cooldown_sec": self.cooldown_spin.value(),
             },
             "ui": {
                 "toggle_hotkey": self.hotkey_edit.text().strip(),
                 "enable_toasts": self.toast_check.isChecked(),
+                "newest_first": True,
             },
         }
 

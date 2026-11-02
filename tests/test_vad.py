@@ -319,3 +319,40 @@ class TestMaxSegmentLength:
             assert seg.duration_sec <= max_allowed, (
                 f"Segment too long: {seg.duration_sec:.3f}s > {max_allowed:.3f}s"
             )
+
+
+class TestSoftCut:
+    """When speech exceeds soft_cut_sec, a shorter pause (240ms) should trigger finalization."""
+
+    @pytest.mark.usefixtures("_patch_sounddevice")
+    def test_soft_cut_triggers_on_micro_pause(self):
+        cfg = _default_cfg(
+            soft_cut_sec=1.0,           # Lowered for fast testing
+            silence_duration_ms=1000,    # Normal silence is 1.0s
+            max_segment_sec=10,
+        )
+        chunk_samples = int(cfg.sample_rate * cfg.chunk_ms / 1000)
+
+        # 1.2s of speech + 300ms micro-pause + 500ms speech + 1.2s silence
+        speech1 = _make_sine_chunks(440, 1.2, cfg.sample_rate, chunk_samples)
+        micro_pause = _make_silence_chunks(0.30, cfg.sample_rate, chunk_samples)
+        speech2 = _make_sine_chunks(440, 0.5, cfg.sample_rate, chunk_samples)
+        final_silence = _make_silence_chunks(1.2, cfg.sample_rate, chunk_samples)
+
+        all_chunks = speech1 + micro_pause + speech2 + final_silence
+
+        out_q: queue.Queue[AudioSegment] = queue.Queue()
+        stop = threading.Event()
+        pause = threading.Event()
+
+        worker = AudioCaptureWorker(out_q, stop, pause, cfg)
+        worker._load_vad_model = MagicMock()
+        worker._vad_model = _build_fake_vad_model()
+
+        segments = _feed_and_collect(worker, all_chunks, out_q, settle_time=0.4)
+
+        # Because speech1 > 1.0s, micro_pause (0.3s >= 0.24s) should trigger finalization of segment 1!
+        # Then speech2 is finalized by final_silence -> 2 segments total!
+        assert len(segments) == 2, (
+            f"Expected 2 segments via soft-cut micro-pause, got {len(segments)}"
+        )

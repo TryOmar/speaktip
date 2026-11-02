@@ -51,9 +51,18 @@ class CorrectionCard(QFrame):
         layout.setContentsMargins(10, 8, 10, 8)
         layout.setSpacing(8)
 
-        # Header bar: Rule reason badge + optional timestamp
+        # Header bar: Category badge + Rule reason badge + optional timestamp
         header_layout = QHBoxLayout()
         header_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout.setSpacing(8)
+
+        category_text = getattr(feedback, "category", "Grammar").upper()
+        self.badge_cat = QLabel(f"[{category_text}]")
+        self.badge_cat.setStyleSheet(
+            "background-color: rgba(139, 92, 246, 0.2); color: #A78BFA; "
+            "border-radius: 4px; padding: 2px 8px; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;"
+        )
+        header_layout.addWidget(self.badge_cat)
 
         badge_reason = QLabel(f"RULE: {feedback.reason.upper()}")
         badge_reason.setStyleSheet(
@@ -70,7 +79,7 @@ class CorrectionCard(QFrame):
 
         layout.addLayout(header_layout)
 
-        # Row 1: Original (Crimson border)
+        # Row 1: Original (Crimson border + Red highlight on error_span)
         orig_box = QFrame()
         orig_box.setStyleSheet(
             f"border-left: 3px solid {STATUS_ERROR}; background: #1F2937; border-radius: 4px; padding: 6px 10px;"
@@ -79,15 +88,27 @@ class CorrectionCard(QFrame):
         orig_layout.setContentsMargins(4, 2, 4, 2)
         orig_lbl_title = QLabel("ORIGINAL")
         orig_lbl_title.setStyleSheet(f"color: {STATUS_ERROR}; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;")
-        orig_val = QLabel(feedback.original)
+
+        orig_val = QLabel()
         orig_val.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 13px;")
         orig_val.setWordWrap(True)
+        if feedback.error_span and feedback.error_span in feedback.original:
+            span_html = (
+                f'<span style="background-color: #3F1D24; color: #F87171; '
+                f'text-decoration: line-through; padding: 1px 4px; border-radius: 3px;">'
+                f'{feedback.error_span}</span>'
+            )
+            orig_val.setTextFormat(Qt.TextFormat.RichText)
+            orig_val.setText(feedback.original.replace(feedback.error_span, span_html, 1))
+        else:
+            orig_val.setText(feedback.original)
+
         self.orig_val = orig_val
         orig_layout.addWidget(orig_lbl_title)
         orig_layout.addWidget(orig_val)
         layout.addWidget(orig_box)
 
-        # Row 2: Grammatical Correction (Emerald border)
+        # Row 2: Grammatical Correction (Emerald border + Green highlight on corrected_span)
         corr_box = QFrame()
         corr_box.setStyleSheet(
             f"border-left: 3px solid {STATUS_ACTIVE}; background: #1F2937; border-radius: 4px; padding: 6px 10px;"
@@ -99,9 +120,21 @@ class CorrectionCard(QFrame):
         corr_inner.setContentsMargins(0, 0, 0, 0)
         corr_lbl_title = QLabel("RECOMMENDED")
         corr_lbl_title.setStyleSheet(f"color: {STATUS_ACTIVE}; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;")
-        corr_val = QLabel(feedback.corrected)
+
+        corr_val = QLabel()
         corr_val.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 13px; font-weight: 600;")
         corr_val.setWordWrap(True)
+        if feedback.corrected_span and feedback.corrected_span in feedback.corrected:
+            span_html = (
+                f'<span style="background-color: #133829; color: #34D399; '
+                f'font-weight: 700; padding: 1px 4px; border-radius: 3px;">'
+                f'{feedback.corrected_span}</span>'
+            )
+            corr_val.setTextFormat(Qt.TextFormat.RichText)
+            corr_val.setText(feedback.corrected.replace(feedback.corrected_span, span_html, 1))
+        else:
+            corr_val.setText(feedback.corrected)
+
         self.corr_val = corr_val
         corr_inner.addWidget(corr_lbl_title)
         corr_inner.addWidget(corr_val)

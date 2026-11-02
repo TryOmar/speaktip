@@ -2,6 +2,8 @@
 Configuration Loader
 ====================
 Loads config.yaml with Pydantic-validated typed access and .env overrides.
+Phase 3 Ultra-Low-Latency STT & Pinpoint Coaching configuration.
+Strictly zero emojis.
 """
 
 from __future__ import annotations
@@ -23,32 +25,39 @@ class AudioConfig(BaseModel):
     sample_rate: int = 16000
     chunk_ms: int = 30
     vad_threshold: float = 0.5
-    silence_duration_ms: int = 1200
-    pre_roll_ms: int = 450
-    max_segment_sec: int = 30
+    silence_duration_ms: int = 550
+    soft_cut_sec: float = 7.0
+    pre_roll_ms: int = 400
+    max_segment_sec: int = 10
 
 
 class STTConfig(BaseModel):
     model_size: str = "small"
     device: str = "cuda"
     compute_type: str = "float16"
+    language_mode: str = "en_ar_only"
+    beam_size: int = 1
+    temperature: float = 0.0
+    repetition_penalty: float = 1.15
+    no_repeat_ngram_size: int = 3
     initial_prompt: str = (
-        "Transcription of an informal bilingual conversation switching "
-        "between Egyptian/Spoken Arabic and English technical terms."
+        "Clear conversation in English and Egyptian Arabic."
     )
 
 
 class CoachConfig(BaseModel):
     backend: str = "groq"
     ollama_model: str = "llama3.2:3b"
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "qwen/qwen3.8-27b"
     min_english_words: int = 3
+    max_sentence_words: int = 18
     notification_cooldown_sec: int = 15
 
 
 class UIConfig(BaseModel):
     toggle_hotkey: str = "ctrl+alt+m"
     enable_toasts: bool = True
+    newest_first: bool = True
 
 
 class AppConfig(BaseModel):

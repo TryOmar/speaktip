@@ -24,6 +24,8 @@ from src.transcriber import (
     HALLUCINATION_STRINGS,
     TranscriberWorker,
     is_hallucination,
+    is_repetition_loop,
+    strip_repetition_loop,
 )
 
 
@@ -70,7 +72,7 @@ class TestCUDA:
             "torch+cu126 are installed correctly."
         )
         gpu_name = torch.cuda.get_device_name(0)
-        print(f"\n✓ CUDA GPU detected: {gpu_name}")
+        print(f"\n[OK] CUDA GPU detected: {gpu_name}")
         print(f"  CUDA version: {torch.version.cuda}")
         print(f"  PyTorch version: {torch.__version__}")
 
@@ -92,7 +94,7 @@ class TestModelLoading:
             compute_type=stt_cfg.compute_type,
         )
         assert model is not None
-        print(f"\n✓ WhisperModel '{stt_cfg.model_size}' loaded on {stt_cfg.device}")
+        print(f"\n[OK] WhisperModel '{stt_cfg.model_size}' loaded on {stt_cfg.device}")
 
 
 # ---------------------------------------------------------------------------
@@ -183,3 +185,20 @@ class TestHallucinationFilter:
         """Ensure every string in HALLUCINATION_STRINGS is caught."""
         for h in HALLUCINATION_STRINGS:
             assert is_hallucination(h) is True, f"Missed hallucination: {h!r}"
+
+
+class TestRepetitionLoop:
+    """Verify repetition loop detection and stripping."""
+
+    def test_detects_consecutive_phrase_loop(self) -> None:
+        loop_text = "että se on tärkeää että se on tärkeää että se on tärkeää"
+        assert is_repetition_loop(loop_text) is True
+
+    def test_does_not_flag_normal_sentences(self) -> None:
+        normal_text = "I think that this approach is very important for the team."
+        assert is_repetition_loop(normal_text) is False
+
+    def test_strips_repetition_loop_tail(self) -> None:
+        repeated = "I need to discuss this issue I need to discuss this issue I need to discuss this issue"
+        cleaned = strip_repetition_loop(repeated)
+        assert cleaned == "I need to discuss this issue"

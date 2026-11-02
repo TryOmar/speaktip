@@ -29,16 +29,53 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 SYSTEM_PROMPT: str = (
-    "You are an elite, concise Real-Time English Communication Coach "
-    "for a bilingual Arabic/English speaker. Analyze the English portions "
-    "of the spoken transcript. Ignore Arabic words, STT punctuation quirks, "
-    "and natural spoken fillers ('um', 'uh', 'like'). Set has_error to true "
-    "ONLY if there is a genuine grammatical mistake (verb tense, preposition, "
-    "subject-verb agreement, wrong word form) or unnatural non-native phrasing. "
-    "Keep reason under 18 words. Output strictly valid JSON matching this "
-    'schema: {"has_error": bool, "original": str, "corrected": str, '
-    '"reason": str, "better_native_alternative": str}'
+    "You are an elite, concise Real-Time English Coach. You receive a single short spoken sentence or clause.\n"
+    "1. Ignore STT punctuation quirks, capitalization, Arabic words, and harmless spoken fillers ('um', 'uh', 'like', 'you know').\n"
+    "2. Set has_error to true ONLY if there is a clear grammar, tense, preposition, article, or awkward phrasing error.\n"
+    "3. Keep original and corrected focused strictly on the short clause (under 15 words).\n"
+    "4. Populate error_span with the exact 1-5 wrong words from original, and corrected_span with the exact 1-5 fixed words in corrected.\n"
+    "5. Set category to one of: 'Grammar', 'Verb Tense', 'Preposition', 'Word Choice', 'Phrasing'.\n"
+    "6. Keep reason under 15 words. Output strictly valid JSON matching this schema: "
+    '{"has_error": bool, "original": str, "corrected": str, "error_span": str, "corrected_span": str, '
+    '"category": str, "reason": str, "better_native_alternative": str}'
 )
+
+
+def split_into_atomic_sentences(text: str, max_words: int = 18) -> list[str]:
+    """Split a paragraph or long thought into individual atomic sentences/clauses.
+
+    1. Splits on sentence-ending punctuation [.!?]+.
+    2. If any resulting sentence exceeds max_words, splits on spoken discourse markers
+       and conjunctions (e.g. ', and ', ', but ', ', so ', ' because ', ' which ', ' and then ', ' so basically ').
+    """
+    stripped = text.strip()
+    if not stripped:
+        return []
+
+    # First pass: split on punctuation
+    raw_sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', stripped) if s.strip()]
+
+    conjunction_pattern = re.compile(
+        r'(?i)\s*(?:,\s*(?:and|but|so|however|because|or)|'
+        r'\s+\b(?:and then|so basically|because of that|which means|however|therefore)\b)\s*'
+    )
+
+    atomic_sentences: list[str] = []
+    for sentence in raw_sentences:
+        words = sentence.split()
+        if len(words) <= max_words:
+            atomic_sentences.append(sentence)
+        else:
+            # Split by discourse markers/conjunctions
+            clauses = [c.strip() for c in conjunction_pattern.split(sentence) if c.strip()]
+            if not clauses:
+                atomic_sentences.append(sentence)
+            else:
+                for clause in clauses:
+                    if clause:
+                        atomic_sentences.append(clause)
+
+    return atomic_sentences
 
 # ---------------------------------------------------------------------------
 # Notifier protocol
@@ -199,52 +236,57 @@ class CoachWorker(threading.Thread):
             except queue.Empty:
                 continue
 
-            # 1. Always log to journal
+            # 1. Always log whole segment to journal
             try:
                 self.journal.log_transcript(segment)
             except Exception:
                 logger.exception("Failed to log transcript to journal")
 
-            # 2. Gate — skip if not enough English
-            if not self._should_evaluate(
-                segment.text, self.cfg.min_english_words
-            ):
-                logger.debug(
-                    "Skipping evaluation (insufficient English): %s",
-                    segment.text[:60],
-                )
-                continue
+            # 2. Split into atomic sentences
+            max_words = getattr(self.cfg, "max_sentence_words", 18)
+            atomic_sentences = split_into_atomic_sentences(segment.text, max_words=max_words)
+            if not atomic_sentences:
+                atomic_sentences = [segment.text]
 
-            # 3. Evaluate
-            try:
-                feedback = self.evaluate(segment.text)
-            except Exception:
-                logger.exception("LLM evaluation failed for: %s", segment.text)
-                continue
+            for sentence in atomic_sentences:
+                # Gate — skip if not enough English
+                if not self._should_evaluate(sentence, self.cfg.min_english_words):
+                    logger.debug(
+                        "Skipping evaluation (insufficient English): %s",
+                        sentence[:60],
+                    )
+                    continue
 
-            if self.on_feedback is not None:
+                # 3. Evaluate atomic sentence
                 try:
-                    self.on_feedback(feedback)
+                    feedback = self.evaluate(sentence)
                 except Exception:
-                    logger.exception("on_feedback callback failed")
+                    logger.exception("LLM evaluation failed for: %s", sentence)
+                    continue
 
-            # 4. Log correction if the LLM found an error
-            if feedback.has_error:
-                try:
-                    self.journal.log_correction(segment, feedback)
-                except Exception:
-                    logger.exception("Failed to log correction to journal")
-
-                # 5. Notify (with cooldown)
-                now = time.time()
-                if (
-                    now - self._last_notification_time
-                    >= self.cfg.notification_cooldown_sec
-                ):
+                if self.on_feedback is not None:
                     try:
-                        self.notifier.notify(feedback)
-                        self._last_notification_time = now
+                        self.on_feedback(feedback)
                     except Exception:
-                        logger.exception("Notifier failed")
+                        logger.exception("on_feedback callback failed")
+
+                # 4. Log correction if the LLM found an error
+                if feedback.has_error:
+                    try:
+                        self.journal.log_correction(segment, feedback)
+                    except Exception:
+                        logger.exception("Failed to log correction to journal")
+
+                    # 5. Notify (with cooldown)
+                    now = time.time()
+                    if (
+                        now - self._last_notification_time
+                        >= self.cfg.notification_cooldown_sec
+                    ):
+                        try:
+                            self.notifier.notify(feedback)
+                            self._last_notification_time = now
+                        except Exception:
+                            logger.exception("Notifier failed")
 
         logger.info("CoachWorker stopped")

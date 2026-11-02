@@ -91,22 +91,28 @@ class TrayManager(QSystemTrayIcon):
 
         self.menu.addSeparator()
 
-        # 3. Quick Navigate: Journal
+        # 3. Quick Navigate: Full Text Stream
+        self.act_stream = QAction("FULL TEXT STREAM", self)
+        self.act_stream.setIcon(get_icon("fa5s.align-left", color=TEXT_PRIMARY))
+        self.act_stream.triggered.connect(lambda: self._navigate_to(1))
+        self.menu.addAction(self.act_stream)
+
+        # 4. Quick Navigate: Journal
         self.act_journal = QAction("LEARNING JOURNAL", self)
         self.act_journal.setIcon(get_icon("fa5s.book-open", color=TEXT_PRIMARY))
-        self.act_journal.triggered.connect(lambda: self._navigate_to(1))
+        self.act_journal.triggered.connect(lambda: self._navigate_to(2))
         self.menu.addAction(self.act_journal)
 
-        # 4. Quick Navigate: Telemetry
+        # 5. Quick Navigate: Telemetry
         self.act_telemetry = QAction("HARDWARE TELEMETRY", self)
         self.act_telemetry.setIcon(get_icon("fa5s.chart-line", color=TEXT_PRIMARY))
-        self.act_telemetry.triggered.connect(lambda: self._navigate_to(2))
+        self.act_telemetry.triggered.connect(lambda: self._navigate_to(3))
         self.menu.addAction(self.act_telemetry)
 
-        # 5. Quick Navigate: Settings
+        # 6. Quick Navigate: Settings
         self.act_settings = QAction("SYSTEM SETTINGS", self)
         self.act_settings.setIcon(get_icon("fa5s.cog", color=TEXT_PRIMARY))
-        self.act_settings.triggered.connect(lambda: self._navigate_to(3))
+        self.act_settings.triggered.connect(lambda: self._navigate_to(4))
         self.menu.addAction(self.act_settings)
 
         self.menu.addSeparator()

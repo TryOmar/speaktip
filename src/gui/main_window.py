@@ -44,6 +44,7 @@ from src.gui.tray_manager import TrayManager
 from src.gui.views.analytics_view import AnalyticsView
 from src.gui.views.dashboard_view import DashboardView
 from src.gui.views.journal_view import JournalView
+from src.gui.views.plain_stream_view import PlainStreamView
 from src.gui.views.settings_view import SettingsView
 
 
@@ -133,9 +134,10 @@ class MainWindow(QMainWindow):
 
         nav_items = [
             ("LIVE MONITOR", "fa5s.broadcast-tower", 0),
-            ("LEARNING JOURNAL", "fa5s.book-open", 1),
-            ("HARDWARE METRICS", "fa5s.chart-line", 2),
-            ("SYSTEM SETTINGS", "fa5s.cog", 3),
+            ("FULL TEXT STREAM", "fa5s.align-left", 1),
+            ("LEARNING JOURNAL", "fa5s.book-open", 2),
+            ("HARDWARE METRICS", "fa5s.chart-line", 3),
+            ("SYSTEM SETTINGS", "fa5s.cog", 4),
         ]
 
         self.nav_buttons = []
@@ -213,14 +215,16 @@ class MainWindow(QMainWindow):
         self.stack.setStyleSheet(f"background-color: {BG_PRIMARY};")
 
         self.view_dashboard = DashboardView(self)
+        self.view_plain = PlainStreamView(self)
         self.view_journal = JournalView(parent=self)
         self.view_analytics = AnalyticsView(self)
         self.view_settings = SettingsView(parent=self)
 
         self.stack.addWidget(self.view_dashboard)   # Index 0
-        self.stack.addWidget(self.view_journal)     # Index 1
-        self.stack.addWidget(self.view_analytics)   # Index 2
-        self.stack.addWidget(self.view_settings)    # Index 3
+        self.stack.addWidget(self.view_plain)       # Index 1
+        self.stack.addWidget(self.view_journal)     # Index 2
+        self.stack.addWidget(self.view_analytics)   # Index 3
+        self.stack.addWidget(self.view_settings)    # Index 4
 
         root_layout.addWidget(self.stack, stretch=1)
 
@@ -241,7 +245,7 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentIndex(index)
             if index < len(self.nav_buttons):
                 self.nav_buttons[index].setChecked(True)
-            if index == 1:
+            if index == 2:
                 # Refresh journal entries whenever user navigates to journal
                 self.view_journal.refresh_log_files()
 

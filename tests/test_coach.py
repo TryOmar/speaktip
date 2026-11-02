@@ -16,7 +16,7 @@ import pytest
 from pydantic import ValidationError
 
 from src.contracts import CoachFeedback, TranscriptSegment
-from src.coach_engine import CoachWorker
+from src.coach_engine import CoachWorker, split_into_atomic_sentences
 from src.journal import JournalWriter
 
 
@@ -230,3 +230,49 @@ class TestCoachFeedbackParsing:
         )
         assert fb.has_error is False
         assert fb.original == fb.corrected
+
+
+class TestAtomicSentenceSplitting:
+    """Verify split_into_atomic_sentences splits paragraphs and discourse markers."""
+
+    def test_splits_on_punctuation(self):
+        paragraph = "I was speaking with the client today. They were very happy with our progress! What do you think?"
+        sentences = split_into_atomic_sentences(paragraph)
+        assert len(sentences) == 3
+        assert sentences[0] == "I was speaking with the client today."
+        assert sentences[1] == "They were very happy with our progress!"
+        assert sentences[2] == "What do you think?"
+
+    def test_splits_long_run_on_sentence(self):
+        long_run_on = (
+            "We have completed the database migration yesterday, "
+            "and then we started to test the backend API endpoints, "
+            "so basically everything is running smoothly."
+        )
+        atomic = split_into_atomic_sentences(long_run_on, max_words=10)
+        assert len(atomic) >= 2
+
+    def test_short_sentence_intact(self):
+        short = "This is a clean sentence."
+        atomic = split_into_atomic_sentences(short, max_words=18)
+        assert len(atomic) == 1
+        assert atomic[0] == "This is a clean sentence."
+
+
+class TestPinpointFeedback:
+    """Verify CoachFeedback supports error_span, corrected_span, and category."""
+
+    def test_pinpoint_fields_populated(self):
+        fb = CoachFeedback(
+            has_error=True,
+            original="I am agree with your proposal",
+            corrected="I agree with your proposal",
+            error_span="am agree",
+            corrected_span="agree",
+            category="Grammar",
+            reason="Do not use 'am' before 'agree'",
+            better_native_alternative="I am on board with your proposal",
+        )
+        assert fb.error_span == "am agree"
+        assert fb.corrected_span == "agree"
+        assert fb.category == "Grammar"

@@ -60,6 +60,9 @@ class AudioCaptureWorker(threading.Thread):
         self.chunk_samples: int = int(cfg.sample_rate * cfg.chunk_ms / 1000)
         self.pre_roll_frames: int = int(cfg.pre_roll_ms / cfg.chunk_ms)
         self.silence_frames_needed: int = int(cfg.silence_duration_ms / cfg.chunk_ms)
+        self.soft_cut_sec: float = getattr(cfg, "soft_cut_sec", 7.0)
+        self.soft_silence_frames: int = max(2, int(240 / cfg.chunk_ms))
+        self.overlap_frames: int = max(1, int(150 / cfg.chunk_ms))
         self.max_frames: int = int(cfg.max_segment_sec * 1000 / cfg.chunk_ms)
 
         # Internal thread-safe channel from sounddevice callback → run loop
@@ -209,7 +212,16 @@ class AudioCaptureWorker(threading.Thread):
                     # Currently in speech
                     speech_frames.append(chunk)
 
-                    if prob < self.cfg.vad_threshold:
+                    current_duration_sec = len(speech_frames) * self.cfg.chunk_ms / 1000.0
+                    in_soft_cut_zone = current_duration_sec >= self.soft_cut_sec
+                    effective_vad_threshold = (
+                        self.cfg.vad_threshold * 0.85 if in_soft_cut_zone else self.cfg.vad_threshold
+                    )
+                    required_silence = (
+                        self.soft_silence_frames if in_soft_cut_zone else self.silence_frames_needed
+                    )
+
+                    if prob < effective_vad_threshold:
                         silence_counter += 1
                     else:
                         silence_counter = 0
@@ -217,23 +229,29 @@ class AudioCaptureWorker(threading.Thread):
                     # Check finalization conditions
                     total_frames = len(speech_frames)
                     if (
-                        silence_counter >= self.silence_frames_needed
+                        silence_counter >= required_silence
                         or total_frames >= self.max_frames
                     ):
+                        is_max_length = total_frames >= self.max_frames
                         reason = (
-                            "silence timeout"
-                            if silence_counter >= self.silence_frames_needed
-                            else "max length"
+                            "max length"
+                            if is_max_length
+                            else ("soft cut pause" if in_soft_cut_zone else "silence timeout")
                         )
                         logger.debug(
                             "Finalizing segment (%s, %d frames)", reason, total_frames
                         )
                         self._finalize_segment(pre_roll_buffer, speech_frames)
 
+                        # If ending due to hard max-length cut, preserve tail overlap in pre-roll
+                        tail_overlap = speech_frames[-self.overlap_frames:] if is_max_length else []
+
                         # Reset state
                         speech_frames = []
                         is_speaking = False
                         silence_counter = 0
                         pre_roll_buffer.clear()
+                        if tail_overlap:
+                            pre_roll_buffer.extend(tail_overlap)
 
         logger.info("AudioCaptureWorker stopped.")

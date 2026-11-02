@@ -57,6 +57,39 @@ def is_hallucination(text: str) -> bool:
     return False
 
 
+def is_repetition_loop(text: str) -> bool:
+    """Return True if text contains repeating n-gram loops (e.g. 3+ words repeated 3+ times)."""
+    words = text.strip().split()
+    n = len(words)
+    if n < 6:
+        return False
+    for k in range(2, min(9, n // 3 + 1)):
+        for i in range(n - 3 * k + 1):
+            chunk1 = words[i : i + k]
+            chunk2 = words[i + k : i + 2 * k]
+            chunk3 = words[i + 2 * k : i + 3 * k]
+            if chunk1 == chunk2 == chunk3:
+                return True
+    return False
+
+
+def strip_repetition_loop(text: str) -> str:
+    """Remove trailing repetition loops from text."""
+    words = text.strip().split()
+    n = len(words)
+    if n < 6:
+        return text
+    for k in range(2, min(9, n // 3 + 1)):
+        for i in range(n - 3 * k + 1):
+            chunk1 = words[i : i + k]
+            chunk2 = words[i + k : i + 2 * k]
+            chunk3 = words[i + 2 * k : i + 3 * k]
+            if chunk1 == chunk2 == chunk3:
+                # Keep first occurrence, drop subsequent repeats
+                return " ".join(words[: i + k])
+    return text
+
+
 # ---------------------------------------------------------------------------
 # TranscriberWorker
 # ---------------------------------------------------------------------------
@@ -138,15 +171,48 @@ class TranscriberWorker(threading.Thread):
         """
         t0 = time.perf_counter()
 
+        lang_mode = getattr(self.cfg, "language_mode", "en_ar_only")
+        forced_lang = "en" if lang_mode == "en_only" else None
+
+        beam_size = getattr(self.cfg, "beam_size", 1)
+        best_of = 1
+        temperature = float(getattr(self.cfg, "temperature", 0.0))
+        repetition_penalty = float(getattr(self.cfg, "repetition_penalty", 1.15))
+        no_repeat_ngram_size = int(getattr(self.cfg, "no_repeat_ngram_size", 3))
+
         with self._model_lock:
             segments, info = self._model.transcribe(
                 audio_segment.pcm_data,
-                language=None,  # enables bilingual auto-detection
+                language=forced_lang,
                 initial_prompt=self.cfg.initial_prompt,
-                beam_size=5,
+                beam_size=beam_size,
+                best_of=best_of,
+                temperature=temperature,
+                repetition_penalty=repetition_penalty,
+                no_repeat_ngram_size=no_repeat_ngram_size,
                 vad_filter=False,  # Silero VAD already handled upstream
-                condition_on_previous_text=False,  # CRITICAL: prevents hallucination loops in 24/7 operation
+                condition_on_previous_text=False,  # Prevents hallucination loops in 24/7 operation
             )
+
+            # Strict Language Whitelist: If en_ar_only and language is foreign, force re-decode to English
+            if lang_mode == "en_ar_only" and info.language not in ("en", "ar"):
+                logger.warning(
+                    "Detected non-target language '%s' (prob=%.2f). Enforcing re-decode to English...",
+                    info.language,
+                    info.language_probability,
+                )
+                segments, info = self._model.transcribe(
+                    audio_segment.pcm_data,
+                    language="en",
+                    initial_prompt=self.cfg.initial_prompt,
+                    beam_size=beam_size,
+                    best_of=best_of,
+                    temperature=temperature,
+                    repetition_penalty=repetition_penalty,
+                    no_repeat_ngram_size=no_repeat_ngram_size,
+                    vad_filter=False,
+                    condition_on_previous_text=False,
+                )
 
             # Materialise the generator while we hold the lock
             valid_texts: list[str] = []
@@ -169,7 +235,8 @@ class TranscriberWorker(threading.Thread):
 
         latency_ms = (time.perf_counter() - t0) * 1000.0
 
-        joined = " ".join(valid_texts).strip()
+        raw_joined = " ".join(valid_texts).strip()
+        joined = strip_repetition_loop(raw_joined).strip()
         if not joined:
             logger.debug(
                 "No valid speech in %.1f s audio (latency %.0f ms).",

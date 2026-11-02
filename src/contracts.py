@@ -74,6 +74,9 @@ class CoachFeedback(BaseModel):
     has_error: bool
     original: str
     corrected: str
+    error_span: str = ""
+    corrected_span: str = ""
+    category: str = "Grammar"
     reason: str
     better_native_alternative: str
 

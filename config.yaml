@@ -1,30 +1,36 @@
 ###############################################################################
-# Voice Coach — Runtime Configuration
+# Voice Coach — Runtime Configuration (Phase 3 Ultra-Low-Latency Architecture)
 ###############################################################################
 
 audio:
   sample_rate: 16000        # Hz — Whisper native sample rate
   chunk_ms: 30              # Duration of each audio frame in milliseconds
   vad_threshold: 0.5        # Silero VAD speech probability threshold
-  silence_duration_ms: 1200 # Silence gap before segment is finalized
-  pre_roll_ms: 450          # Pre-roll ring buffer length (captures onset syllables)
-  max_segment_sec: 30       # Hard cap on any single speech segment
+  silence_duration_ms: 550  # Fast sentence-by-sentence cut on natural breath pauses
+  soft_cut_sec: 7.0         # Look for micro-pauses (240ms) after 7 seconds of continuous talk
+  pre_roll_ms: 400          # Pre-roll ring buffer length (captures onset syllables)
+  max_segment_sec: 10       # Hard cap so chunks never stall GPU
 
 stt:
-  model_size: "small"       # Options: "base", "small", "large-v3-turbo"
+  model_size: "small"       # Options: "base", "small", "large-v3-turbo", "distil-large-v3"
   device: "cuda"
   compute_type: "float16"
-  initial_prompt: >-
-    Transcription of an informal bilingual conversation switching
-    between Egyptian/Spoken Arabic and English technical terms.
+  language_mode: "en_ar_only" # Options: "en_only", "en_ar_only" (BLOCKS [FI] and other random languages)
+  beam_size: 1              # Fast greedy decoding (no beam search stalls)
+  temperature: 0.0          # Single temperature (disables multi-pass fallback stalls)
+  repetition_penalty: 1.15  # Prevents repetitive looping
+  no_repeat_ngram_size: 3   # Physical guard against n-gram repetition
+  initial_prompt: "Clear conversation in English and Egyptian Arabic."
 
 coach:
   backend: "groq"           # Options: "groq", "ollama"
   ollama_model: "llama3.2:3b"
-  groq_model: "qwen/qwen3.8-27b"  # High-speed multilingual model on Groq
+  groq_model: "qwen/qwen3.8-27b"
   min_english_words: 3      # Minimum English words to trigger LLM evaluation
+  max_sentence_words: 18    # Split long paragraphs into clauses of <= 18 words before coaching
   notification_cooldown_sec: 15
 
 ui:
   toggle_hotkey: "ctrl+alt+m"
   enable_toasts: true
+  newest_first: true        # Always insert newest sentence at top (index 0)

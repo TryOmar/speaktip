@@ -47,6 +47,7 @@ class DashboardView(QWidget):
         super().__init__(parent)
 
         self._is_paused = False
+        self._prev_latest_badge: QLabel | None = None
 
         # Main Layout
         main_layout = QVBoxLayout(self)
@@ -231,15 +232,16 @@ class DashboardView(QWidget):
             self.mute_btn.setIcon(get_icon("fa5s.microphone-slash", color=STATUS_PAUSED))
 
     def add_transcript(self, segment: TranscriptSegment) -> None:
-        """Append a new transcript row."""
+        """Insert a new transcript card at the very top (index 0)."""
         row_frame = QFrame()
         row_frame.setStyleSheet("background: #1F2937; border: 1px solid #263042; border-radius: 6px; padding: 6px 10px;")
         r_layout = QVBoxLayout(row_frame)
         r_layout.setContentsMargins(6, 4, 6, 4)
         r_layout.setSpacing(4)
 
-        # Meta row: Time + [EN]/[AR] + Latency
+        # Meta row: Time + [EN]/[AR] + Latency (Color-coded) + [LATEST]
         meta_row = QHBoxLayout()
+        meta_row.setSpacing(8)
         time_str = segment.timestamp.strftime("%H:%M:%S")
         time_lbl = QLabel(time_str)
         time_lbl.setStyleSheet("color: #9CA3AF; font-size: 11px; font-family: monospace;")
@@ -250,11 +252,34 @@ class DashboardView(QWidget):
         lang_lbl.setStyleSheet(f"color: {ACCENT_PRIMARY}; font-size: 11px; font-weight: 700; font-family: monospace;")
         meta_row.addWidget(lang_lbl)
 
-        lat_lbl = QLabel(f"{segment.inference_latency_ms:.0f} ms")
-        lat_lbl.setStyleSheet("color: #9CA3AF; font-size: 11px; font-family: monospace;")
+        # Color-code latency: < 400ms Emerald, 400-900ms Amber, > 900ms Crimson
+        lat = segment.inference_latency_ms
+        if lat < 400:
+            lat_color = STATUS_ACTIVE  # #10B981
+        elif lat <= 900:
+            lat_color = STATUS_PAUSED  # #F59E0B
+        else:
+            lat_color = "#EF4444"      # Crimson
+        lat_lbl = QLabel(f"{lat:.0f} ms")
+        lat_lbl.setStyleSheet(f"color: {lat_color}; font-size: 11px; font-weight: 700; font-family: monospace;")
         meta_row.addWidget(lat_lbl)
-        meta_row.addStretch()
 
+        # Hide LATEST badge on previous card
+        if self._prev_latest_badge is not None:
+            try:
+                self._prev_latest_badge.hide()
+            except Exception:
+                pass
+
+        latest_badge = QLabel("LATEST")
+        latest_badge.setStyleSheet(
+            "background-color: #3B82F6; color: #FFFFFF; font-size: 9px; font-weight: 800; "
+            "padding: 1px 6px; border-radius: 3px; letter-spacing: 0.5px;"
+        )
+        meta_row.addWidget(latest_badge)
+        self._prev_latest_badge = latest_badge
+
+        meta_row.addStretch()
         r_layout.addLayout(meta_row)
 
         text_lbl = QLabel(segment.text)
@@ -262,12 +287,12 @@ class DashboardView(QWidget):
         text_lbl.setWordWrap(True)
         r_layout.addWidget(text_lbl)
 
-        # Insert above the stretch
-        idx = max(0, self.t_items_layout.count() - 1)
-        self.t_items_layout.insertWidget(idx, row_frame)
+        # Insert at the very top (index 0)
+        self.t_items_layout.insertWidget(0, row_frame)
+        self.t_scroll.verticalScrollBar().setValue(0)
 
     def add_coaching(self, feedback: CoachFeedback) -> None:
-        """Append a new coaching card."""
+        """Insert a new coaching card at the very top (index 0)."""
         if not feedback.has_error:
             return
 
@@ -277,5 +302,7 @@ class DashboardView(QWidget):
 
         timestamp_str = datetime.now().strftime("%H:%M:%S")
         card = CorrectionCard(feedback, timestamp_str=timestamp_str)
-        idx = max(0, self.c_items_layout.count() - 1)
-        self.c_items_layout.insertWidget(idx, card)
+
+        # Insert at the very top (index 0)
+        self.c_items_layout.insertWidget(0, card)
+        self.c_scroll.verticalScrollBar().setValue(0)
