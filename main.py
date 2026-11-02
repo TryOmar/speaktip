@@ -39,6 +39,7 @@ from src.config_loader import load_config
 from src.contracts import AudioSegment, CoachFeedback, SystemTelemetry, TranscriptSegment
 from src.gui.bridge import bridge
 from src.gui.main_window import MainWindow
+from src.gui.sound_cue import play_mistake_chime
 from src.journal import JournalWriter
 from src.notifier import Notifier
 from src.transcriber import TranscriberWorker
@@ -173,6 +174,11 @@ def main() -> int:
     def on_feedback(fb: CoachFeedback) -> None:
         telemetry.record_feedback(fb)
         bridge.coaching_received.emit(fb)
+        if fb.has_error:
+            try:
+                play_mistake_chime()
+            except Exception:
+                pass
 
     def on_status_changed(is_paused: bool) -> None:
         if is_paused:
@@ -212,7 +218,18 @@ def main() -> int:
         journal=journal,
         groq_api_key=cfg.groq_api_key,
         on_feedback=on_feedback,
+        on_telemetry_record=bridge.telemetry_record_emitted.emit,
     )
+
+    # Connect worker control signals
+    bridge.model_reload_requested.connect(transcriber_worker.reload_model)
+
+    def on_vad_update(thresh: float, silence_ms: int) -> None:
+        cfg.audio.vad_threshold = thresh
+        cfg.audio.silence_duration_ms = silence_ms
+        audio_worker.update_config(cfg.audio)
+
+    bridge.vad_update_requested.connect(on_vad_update)
 
     # Start worker threads
     logger.info("Starting AudioCaptureWorker...")

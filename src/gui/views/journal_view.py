@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import csv
 from datetime import date, datetime
+import json
 from pathlib import Path
 import re
-from typing import List, Tuple
+from typing import Any, Dict, List, Tuple
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -24,6 +26,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
     QSplitter,
     QTabWidget,
@@ -63,6 +66,9 @@ class JournalView(QWidget):
         self._corrections_data: List[Tuple[str, str, str, str, str]] = []
         # Raw transcripts: (time, lang, conf, lat, text)
         self._transcripts_data: List[Tuple[str, str, str, str, str]] = []
+        # Starred / bookmarked items
+        self._starred_data: List[Dict[str, Any]] = []
+        self._active_filter_pill: str = "ALL"
 
         self._init_ui()
         self.refresh_log_files()
@@ -106,7 +112,11 @@ class JournalView(QWidget):
 
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText("Filter records by keyword or phrasing...")
-        self.search_input.textChanged.connect(self._apply_filter)
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(150)
+        self._search_timer.timeout.connect(self._apply_filter)
+        self.search_input.textChanged.connect(lambda: self._search_timer.start())
         top_layout.addWidget(self.search_input, stretch=1)
 
         # Export Button
@@ -142,7 +152,28 @@ class JournalView(QWidget):
         stats_layout.addStretch()
         layout.addWidget(self.stats_bar)
 
-        # --- 3. Tabs: Corrections vs Transcripts ---
+        # --- 2b. Quick Filter Pills ---
+        filter_pills_row = QHBoxLayout()
+        filter_pills_row.setSpacing(8)
+
+        pills_lbl = QLabel("FILTER CATEGORY:")
+        pills_lbl.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;")
+        filter_pills_row.addWidget(pills_lbl)
+
+        self._filter_pills: Dict[str, QPushButton] = {}
+        for pill_name in ["ALL", "GRAMMAR", "STARRED"]:
+            p_btn = QPushButton(f"[{pill_name}]")
+            p_btn.setCheckable(True)
+            p_btn.setChecked(pill_name == "ALL")
+            p_btn.clicked.connect(lambda checked, name=pill_name: self._set_filter_pill(name))
+            self._update_pill_style(p_btn, pill_name == "ALL")
+            filter_pills_row.addWidget(p_btn)
+            self._filter_pills[pill_name] = p_btn
+
+        filter_pills_row.addStretch()
+        layout.addLayout(filter_pills_row)
+
+        # --- 3. Tabs: Corrections vs Transcripts vs Starred ---
         self.tab_widget = QTabWidget()
         self.tab_widget.setStyleSheet(
             f"""
@@ -179,6 +210,8 @@ class JournalView(QWidget):
             ("NATIVE UPGRADE", 200),
             ("GRAMMAR RULE / REASON", 240),
         ])
+        self.corrections_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.corrections_table.customContextMenuRequested.connect(self._show_corrections_menu)
         self.tab_widget.addTab(self.corrections_table, "COACHING CORRECTIONS")
 
         # Tab 2: Chronological Transcripts Table
@@ -189,7 +222,20 @@ class JournalView(QWidget):
             ("LATENCY (MS)", 110),
             ("UTTERANCE", 450),
         ])
+        self.transcripts_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.transcripts_table.customContextMenuRequested.connect(self._show_transcripts_menu)
         self.tab_widget.addTab(self.transcripts_table, "RAW TRANSCRIPTS")
+
+        # Tab 3: Starred Bookmarks Table
+        self.starred_table = self._build_table([
+            ("TIME", 140),
+            ("LANGUAGE", 90),
+            ("SAVED UTTERANCE", 450),
+            ("AI STATUS", 120),
+        ])
+        self.starred_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.starred_table.customContextMenuRequested.connect(self._show_starred_menu)
+        self.tab_widget.addTab(self.starred_table, "STARRED BOOKMARKS")
 
         layout.addWidget(self.tab_widget, stretch=1)
 
@@ -320,9 +366,158 @@ class JournalView(QWidget):
                 elif section == "corrections" and len(parts) >= 5:
                     self._corrections_data.append((parts[0], parts[1], parts[2], parts[3], parts[4]))
 
+    def _set_filter_pill(self, name: str) -> None:
+        """Switch active filter category pill and jump to matching tab."""
+        self._active_filter_pill = name
+        for pill_name, btn in self._filter_pills.items():
+            is_active = (pill_name == name)
+            btn.setChecked(is_active)
+            self._update_pill_style(btn, is_active)
+
+        if name == "GRAMMAR":
+            self.tab_widget.setCurrentIndex(0)
+        elif name == "STARRED":
+            self.tab_widget.setCurrentIndex(2)
+        elif name == "ALL":
+            self.tab_widget.setCurrentIndex(0)
+
+        self._apply_filter()
+
+    def _update_pill_style(self, btn: QPushButton, is_active: bool) -> None:
+        if is_active:
+            btn.setStyleSheet(
+                f"""
+                QPushButton {{
+                    background-color: {BG_ELEVATED};
+                    color: {ACCENT_PRIMARY};
+                    border: 1px solid {ACCENT_PRIMARY};
+                    border-radius: 4px;
+                    padding: 3px 10px;
+                    font-size: 11px;
+                    font-weight: 700;
+                    font-family: monospace;
+                }}
+                """
+            )
+        else:
+            btn.setStyleSheet(
+                f"""
+                QPushButton {{
+                    background-color: {BG_PRIMARY};
+                    color: {TEXT_SECONDARY};
+                    border: 1px solid {BORDER_SUBTLE};
+                    border-radius: 4px;
+                    padding: 3px 10px;
+                    font-size: 11px;
+                    font-weight: 700;
+                    font-family: monospace;
+                }}
+                QPushButton:hover {{
+                    border-color: {ACCENT_PRIMARY};
+                    color: {TEXT_PRIMARY};
+                }}
+                """
+            )
+
+    def _load_starred_data(self) -> None:
+        """Load bookmarked items from logs/starred_corrections.json."""
+        self._starred_data = []
+        starred_file = self.logs_dir / "starred_corrections.json"
+        if starred_file.exists():
+            try:
+                self._starred_data = json.loads(starred_file.read_text(encoding="utf-8"))
+            except Exception:
+                self._starred_data = []
+
+    def _show_corrections_menu(self, pos) -> None:
+        row = self.corrections_table.currentRow()
+        if row < 0:
+            return
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            f"QMenu {{ background-color: {BG_SURFACE}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER_SUBTLE}; border-radius: 6px; padding: 4px; }} "
+            f"QMenu::item {{ padding: 6px 16px; font-size: 11px; font-weight: 600; }} "
+            f"QMenu::item:selected {{ background-color: {BG_ELEVATED}; color: {ACCENT_PRIMARY}; }}"
+        )
+        act_copy_orig = menu.addAction(get_icon("fa5s.copy", color=TEXT_SECONDARY), "Copy Original Utterance")
+        act_copy_rec = menu.addAction(get_icon("fa5s.check", color=STATUS_ACTIVE), "Copy Recommended Phrasing")
+        act_star = menu.addAction(get_icon("fa5s.bookmark", color="#F59E0B"), "Bookmark to Starred")
+
+        chosen = menu.exec(self.corrections_table.viewport().mapToGlobal(pos))
+        orig_text = self.corrections_table.item(row, 1).text() if self.corrections_table.item(row, 1) else ""
+        rec_text = self.corrections_table.item(row, 2).text() if self.corrections_table.item(row, 2) else ""
+        time_text = self.corrections_table.item(row, 0).text() if self.corrections_table.item(row, 0) else ""
+
+        if chosen == act_copy_orig:
+            QApplication.clipboard().setText(orig_text)
+        elif chosen == act_copy_rec:
+            QApplication.clipboard().setText(rec_text)
+        elif chosen == act_star:
+            self._save_to_starred({"time": time_text, "text": orig_text, "language": "en", "status": "STARRED"})
+
+    def _show_transcripts_menu(self, pos) -> None:
+        row = self.transcripts_table.currentRow()
+        if row < 0:
+            return
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            f"QMenu {{ background-color: {BG_SURFACE}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER_SUBTLE}; border-radius: 6px; padding: 4px; }} "
+            f"QMenu::item {{ padding: 6px 16px; font-size: 11px; font-weight: 600; }} "
+            f"QMenu::item:selected {{ background-color: {BG_ELEVATED}; color: {ACCENT_PRIMARY}; }}"
+        )
+        act_copy = menu.addAction(get_icon("fa5s.copy", color=TEXT_SECONDARY), "Copy Utterance")
+        act_star = menu.addAction(get_icon("fa5s.bookmark", color="#F59E0B"), "Bookmark to Starred")
+
+        chosen = menu.exec(self.transcripts_table.viewport().mapToGlobal(pos))
+        text = self.transcripts_table.item(row, 4).text() if self.transcripts_table.item(row, 4) else ""
+        time_text = self.transcripts_table.item(row, 0).text() if self.transcripts_table.item(row, 0) else ""
+        lang_text = self.transcripts_table.item(row, 1).text() if self.transcripts_table.item(row, 1) else "en"
+
+        if chosen == act_copy:
+            QApplication.clipboard().setText(text)
+        elif chosen == act_star:
+            self._save_to_starred({"time": time_text, "text": text, "language": lang_text, "status": "STARRED"})
+
+    def _show_starred_menu(self, pos) -> None:
+        row = self.starred_table.currentRow()
+        if row < 0:
+            return
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            f"QMenu {{ background-color: {BG_SURFACE}; color: {TEXT_PRIMARY}; border: 1px solid {BORDER_SUBTLE}; border-radius: 6px; padding: 4px; }} "
+            f"QMenu::item {{ padding: 6px 16px; font-size: 11px; font-weight: 600; }} "
+            f"QMenu::item:selected {{ background-color: {BG_ELEVATED}; color: {ACCENT_PRIMARY}; }}"
+        )
+        act_copy = menu.addAction(get_icon("fa5s.copy", color=TEXT_SECONDARY), "Copy Bookmark")
+        act_del = menu.addAction(get_icon("fa5s.trash-alt", color=STATUS_ERROR), "Remove Bookmark")
+
+        chosen = menu.exec(self.starred_table.viewport().mapToGlobal(pos))
+        text = self.starred_table.item(row, 2).text() if self.starred_table.item(row, 2) else ""
+
+        if chosen == act_copy:
+            QApplication.clipboard().setText(text)
+        elif chosen == act_del:
+            self._remove_from_starred(row)
+
+    def _save_to_starred(self, item: Dict[str, Any]) -> None:
+        self.logs_dir.mkdir(parents=True, exist_ok=True)
+        starred_file = self.logs_dir / "starred_corrections.json"
+        self._load_starred_data()
+        self._starred_data.append(item)
+        starred_file.write_text(json.dumps(self._starred_data, indent=2, ensure_ascii=False), encoding="utf-8")
+        self._apply_filter()
+
+    def _remove_from_starred(self, row_idx: int) -> None:
+        starred_file = self.logs_dir / "starred_corrections.json"
+        if 0 <= row_idx < len(self._starred_data):
+            self._starred_data.pop(row_idx)
+            starred_file.write_text(json.dumps(self._starred_data, indent=2, ensure_ascii=False), encoding="utf-8")
+            self._apply_filter()
+
     def _apply_filter(self) -> None:
-        """Populate tables filtered by search keyword."""
+        """Populate tables filtered by search keyword and category pill."""
         query = self.search_input.text().strip().lower()
+        self._load_starred_data()
 
         # Update Corrections Table
         self.corrections_table.setRowCount(0)
@@ -355,6 +550,19 @@ class JournalView(QWidget):
             for col_idx, text in enumerate(data):
                 item = QTableWidgetItem(text)
                 self.transcripts_table.setItem(row_idx, col_idx, item)
+
+        # Update Starred Table
+        self.starred_table.setRowCount(0)
+        filtered_starred = [
+            s for s in self._starred_data
+            if not query or query in s.get("text", "").lower()
+        ]
+        self.starred_table.setRowCount(len(filtered_starred))
+        for row_idx, s in enumerate(filtered_starred):
+            self.starred_table.setItem(row_idx, 0, QTableWidgetItem(str(s.get("time", ""))))
+            self.starred_table.setItem(row_idx, 1, QTableWidgetItem(str(s.get("language", "en")).upper()))
+            self.starred_table.setItem(row_idx, 2, QTableWidgetItem(str(s.get("text", ""))))
+            self.starred_table.setItem(row_idx, 3, QTableWidgetItem(str(s.get("status", "STARRED"))))
 
         # Update Stats Bar
         total_t = len(self._transcripts_data)

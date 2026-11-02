@@ -71,6 +71,19 @@ class AudioCaptureWorker(threading.Thread):
         # VAD model (loaded in run() to stay on the worker thread)
         self._vad_model: Optional[object] = None
 
+    def update_config(self, new_cfg: AudioConfig) -> None:
+        """Dynamically update audio capture parameters at runtime without restarting."""
+        self.cfg = new_cfg
+        self.silence_frames_needed = int(new_cfg.silence_duration_ms / new_cfg.chunk_ms)
+        self.soft_silence_frames = max(2, int(240 / new_cfg.chunk_ms))
+        self.max_frames = int(new_cfg.max_segment_sec * 1000 / new_cfg.chunk_ms)
+        self.soft_cut_sec = getattr(new_cfg, "soft_cut_sec", 7.0)
+        logger.info(
+            "AudioCaptureWorker config updated: vad_threshold=%.2f, silence_ms=%d",
+            new_cfg.vad_threshold,
+            new_cfg.silence_duration_ms,
+        )
+
     def _load_vad_model(self) -> None:
         """Load Silero VAD model via torch hub."""
         logger.info("Loading Silero VAD model …")

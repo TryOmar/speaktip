@@ -9,10 +9,11 @@ Strictly zero emojis.
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from typing import Any, Dict
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSlider,
@@ -31,6 +33,7 @@ from PySide6.QtWidgets import (
 )
 import yaml
 
+from src.gui.bridge import bridge
 from src.gui.theme import (
     ACCENT_PRIMARY,
     BG_ELEVATED,
@@ -44,6 +47,47 @@ from src.gui.theme import (
     TEXT_SECONDARY,
     get_icon,
 )
+
+
+class ConnectionTestWorker(QThread):
+    """Background worker for testing LLM API connection asynchronously."""
+
+    finished_test = Signal(bool, str, int)
+
+    def __init__(self, backend: str, model: str, api_key: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.backend = backend
+        self.model = model
+        self.api_key = api_key
+
+    def run(self) -> None:
+        start_time = time.perf_counter()
+        try:
+            if self.backend == "groq":
+                from groq import Groq
+
+                client = Groq(api_key=self.api_key)
+                client.chat.completions.create(
+                    model=self.model,
+                    messages=[{"role": "user", "content": "ping"}],
+                    max_tokens=1,
+                    temperature=0.0,
+                )
+            else:
+                import urllib.request
+
+                req = urllib.request.Request("http://localhost:11434/api/tags", method="GET")
+                with urllib.request.urlopen(req, timeout=3) as resp:
+                    if resp.status != 200:
+                        raise RuntimeError(f"HTTP Status {resp.status}")
+            lat_ms = int((time.perf_counter() - start_time) * 1000)
+            self.finished_test.emit(True, "", lat_ms)
+        except Exception as e:
+            lat_ms = int((time.perf_counter() - start_time) * 1000)
+            err_msg = str(e)
+            if len(err_msg) > 60:
+                err_msg = err_msg[:57] + "..."
+            self.finished_test.emit(False, err_msg, lat_ms)
 
 
 class SettingsView(QWidget):
@@ -85,9 +129,17 @@ class SettingsView(QWidget):
         form_audio.setSpacing(10)
         form_audio.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
 
+        dev_row = QHBoxLayout()
         self.device_combo = QComboBox()
         self._populate_audio_devices()
-        form_audio.addRow(self._make_label("Input Device:"), self.device_combo)
+        dev_row.addWidget(self.device_combo, stretch=1)
+
+        self.refresh_dev_btn = QPushButton("REFRESH")
+        self.refresh_dev_btn.setProperty("class", "btnSecondary")
+        self.refresh_dev_btn.setIcon(get_icon("fa5s.sync-alt", color=TEXT_SECONDARY))
+        self.refresh_dev_btn.clicked.connect(self._populate_audio_devices)
+        dev_row.addWidget(self.refresh_dev_btn)
+        form_audio.addRow(self._make_label("Input Device:"), dev_row)
 
         # Sample rate display
         self.sample_rate_lbl = QLabel("16,000 Hz (Fixed 16 kHz for Whisper & Silero VAD)")
@@ -102,6 +154,19 @@ class SettingsView(QWidget):
         form_vad = QFormLayout()
         form_vad.setSpacing(10)
         form_vad.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+
+        # Real-time dB / Speech Probability Bar
+        self.db_meter = QProgressBar()
+        self.db_meter.setRange(0, 100)
+        self.db_meter.setValue(0)
+        self.db_meter.setTextVisible(True)
+        self.db_meter.setFormat("INPUT LEVEL: %v%")
+        self.db_meter.setStyleSheet(
+            f"QProgressBar {{ background-color: {BG_PRIMARY}; border: 1px solid {BORDER_SUBTLE}; "
+            f"border-radius: 4px; height: 16px; text-align: center; font-size: 10px; font-weight: 700; color: #9CA3AF; }} "
+            f"QProgressBar::chunk {{ background-color: #374151; border-radius: 3px; }}"
+        )
+        form_vad.addRow(self._make_label("Live Audio Level:"), self.db_meter)
 
         # VAD Slider
         slider_layout = QHBoxLayout()
@@ -200,6 +265,18 @@ class SettingsView(QWidget):
         self.max_sentence_spin.setSuffix(" words/clause")
         form_coach.addRow(self._make_label("Max Clause Words:"), self.max_sentence_spin)
 
+        # Connection Test Row
+        test_row = QHBoxLayout()
+        self.test_conn_btn = QPushButton("TEST CONNECTION")
+        self.test_conn_btn.setProperty("class", "btnSecondary")
+        self.test_conn_btn.clicked.connect(self._start_connection_test)
+        test_row.addWidget(self.test_conn_btn)
+        self.test_conn_status = QLabel("")
+        self.test_conn_status.setStyleSheet("font-size: 11px; font-weight: 700; font-family: monospace;")
+        test_row.addWidget(self.test_conn_status)
+        test_row.addStretch()
+        form_coach.addRow(self._make_label("Connection Test:"), test_row)
+
         sec_coach.layout().addLayout(form_coach)
         container_layout.addWidget(sec_coach)
 
@@ -255,6 +332,9 @@ class SettingsView(QWidget):
 
         main_layout.addWidget(action_bar)
 
+        # Wire live audio meter
+        bridge.audio_level_updated.connect(self._on_audio_level_sample)
+
     def _create_card(self, title: str) -> QFrame:
         card = QFrame()
         card.setStyleSheet(
@@ -300,6 +380,44 @@ class SettingsView(QWidget):
         else:
             self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
             self.toggle_key_btn.setIcon(get_icon("fa5s.eye", color=TEXT_SECONDARY))
+
+    def _on_audio_level_sample(self, rms: float, prob: float) -> None:
+        """Update live dB meter with current speech probability / RMS activity."""
+        val = min(100, max(0, int(prob * 100)))
+        self.db_meter.setValue(val)
+        thresh = self.vad_slider.value()
+        if val >= thresh:
+            self.db_meter.setStyleSheet(
+                f"QProgressBar {{ background-color: {BG_PRIMARY}; border: 1px solid {BORDER_SUBTLE}; "
+                f"border-radius: 4px; height: 16px; text-align: center; font-size: 10px; font-weight: 700; color: #FFFFFF; }} "
+                f"QProgressBar::chunk {{ background-color: {STATUS_ACTIVE}; border-radius: 3px; }}"
+            )
+        else:
+            self.db_meter.setStyleSheet(
+                f"QProgressBar {{ background-color: {BG_PRIMARY}; border: 1px solid {BORDER_SUBTLE}; "
+                f"border-radius: 4px; height: 16px; text-align: center; font-size: 10px; font-weight: 700; color: #9CA3AF; }} "
+                f"QProgressBar::chunk {{ background-color: #374151; border-radius: 3px; }}"
+            )
+
+    def _start_connection_test(self) -> None:
+        backend = self.coach_backend_combo.currentText()
+        model = self.groq_model_edit.text().strip()
+        api_key = self.api_key_edit.text().strip()
+        self.test_conn_btn.setEnabled(False)
+        self.test_conn_status.setText("TESTING CONNECTION...")
+        self.test_conn_status.setStyleSheet(f"color: {STATUS_PAUSED}; font-size: 11px; font-weight: 700; font-family: monospace;")
+        self._test_worker = ConnectionTestWorker(backend, model, api_key, self)
+        self._test_worker.finished_test.connect(self._on_connection_test_finished)
+        self._test_worker.start()
+
+    def _on_connection_test_finished(self, success: bool, err_msg: str, lat_ms: int) -> None:
+        self.test_conn_btn.setEnabled(True)
+        if success:
+            self.test_conn_status.setText(f"CONNECTED ({lat_ms}ms)")
+            self.test_conn_status.setStyleSheet(f"color: {STATUS_ACTIVE}; font-size: 11px; font-weight: 700; font-family: monospace;")
+        else:
+            self.test_conn_status.setText(f"FAILED ({err_msg})")
+            self.test_conn_status.setStyleSheet(f"color: {STATUS_ERROR}; font-size: 11px; font-weight: 700; font-family: monospace;")
 
     def load_settings(self) -> None:
         """Load values from config.yaml and .env."""
@@ -427,5 +545,12 @@ class SettingsView(QWidget):
                 self.env_path.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
 
             self.status_feedback.setText("CONFIGURATION SAVED SUCCESSFULLY")
+
+            # Emit hot-reload requests to active workers
+            new_model = self.stt_model_combo.currentText()
+            thresh = self.vad_slider.value() / 100.0
+            silence_ms = self.silence_spin.value()
+            bridge.model_reload_requested.emit(new_model)
+            bridge.vad_update_requested.emit(thresh, silence_ms)
         except Exception as e:
             self.status_feedback.setText(f"ERROR SAVING SETTINGS: {e}")

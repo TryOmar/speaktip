@@ -9,7 +9,13 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, Signal
 
-from src.contracts import AudioLevelSample, CoachFeedback, SystemTelemetry, TranscriptSegment
+from src.contracts import (
+    AITelemetryRecord,
+    AudioLevelSample,
+    CoachFeedback,
+    SystemTelemetry,
+    TranscriptSegment,
+)
 
 
 class CoachSignalBridge(QObject):
@@ -29,6 +35,18 @@ class CoachSignalBridge(QObject):
 
     # Live hardware/system metrics
     telemetry_updated = Signal(object)  # SystemTelemetry
+
+    # Per-utterance AI telemetry record (prompt, response, latency, tokens)
+    telemetry_record_emitted = Signal(object)  # AITelemetryRecord
+
+    # Request live Whisper model reload: (model_name: str)
+    model_reload_requested = Signal(str)
+
+    # Request live VAD threshold update: (vad_threshold: float, silence_duration_ms: int)
+    vad_update_requested = Signal(float, int)
+
+    # Request re-evaluation of an utterance from UI
+    request_re_evaluate = Signal(str)
 
 
 # Global shared instance

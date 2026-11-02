@@ -19,7 +19,7 @@ import time
 from typing import Any, Callable, Optional, Protocol, runtime_checkable
 
 from src.config_loader import CoachConfig
-from src.contracts import CoachFeedback, TranscriptSegment
+from src.contracts import AITelemetryRecord, CoachFeedback, TranscriptSegment
 from src.journal import JournalWriter
 
 logger = logging.getLogger(__name__)
@@ -94,8 +94,8 @@ class Notifier(Protocol):
 # ---------------------------------------------------------------------------
 
 
-def _call_ollama(model: str, text: str) -> CoachFeedback:
-    """Call the local Ollama server and return validated feedback."""
+def _call_ollama(model: str, text: str) -> tuple[CoachFeedback, str]:
+    """Call the local Ollama server and return validated feedback + raw json."""
     import ollama  # lazy import — not needed when using Groq only
 
     response = ollama.chat(
@@ -108,11 +108,11 @@ def _call_ollama(model: str, text: str) -> CoachFeedback:
         options={"temperature": 0.1},
     )
     raw: str = response["message"]["content"]
-    return CoachFeedback.model_validate_json(raw)
+    return CoachFeedback.model_validate_json(raw), raw
 
 
-def _call_groq(model: str, text: str, api_key: str) -> CoachFeedback:
-    """Call the Groq cloud API and return validated feedback."""
+def _call_groq(model: str, text: str, api_key: str) -> tuple[CoachFeedback, str]:
+    """Call the Groq cloud API and return validated feedback + raw json."""
     from groq import Groq  # lazy import
 
     client = Groq(api_key=api_key)
@@ -125,8 +125,8 @@ def _call_groq(model: str, text: str, api_key: str) -> CoachFeedback:
         response_format={"type": "json_object"},
         temperature=0.1,
     )
-    raw: str = response.choices[0].message.content  # type: ignore[union-attr]
-    return CoachFeedback.model_validate_json(raw)
+    raw: str = response.choices[0].message.content or "{}"
+    return CoachFeedback.model_validate_json(raw), raw
 
 
 # ---------------------------------------------------------------------------
@@ -162,6 +162,7 @@ class CoachWorker(threading.Thread):
         journal: JournalWriter,
         groq_api_key: str | None = None,
         on_feedback: Optional[Callable[[CoachFeedback], None]] = None,
+        on_telemetry_record: Optional[Callable[[AITelemetryRecord], None]] = None,
     ) -> None:
         super().__init__(daemon=True, name="CoachWorker")
         self.transcript_queue = transcript_queue
@@ -171,6 +172,7 @@ class CoachWorker(threading.Thread):
         self.journal = journal
         self.groq_api_key = groq_api_key
         self.on_feedback = on_feedback
+        self.on_telemetry_record = on_telemetry_record
 
         self._last_notification_time: float = 0.0
 
@@ -188,39 +190,35 @@ class CoachWorker(threading.Thread):
 
     # -- LLM evaluation with fallback --------------------------------------
 
-    def evaluate(self, text: str) -> CoachFeedback:
-        """Send *text* to the configured LLM backend; fall back on failure."""
+    def evaluate_with_telemetry(self, text: str) -> tuple[CoachFeedback, str, int, str]:
+        """Send *text* to the configured LLM backend; return feedback, raw output, latency, model."""
         primary = self.cfg.backend.lower()
-
-        backends: list[tuple[str, Any]] = []
-        if primary == "ollama":
-            backends = [("ollama", None), ("groq", None)]
-        else:
-            backends = [("groq", None), ("ollama", None)]
+        backends = [("ollama", None), ("groq", None)] if primary == "ollama" else [("groq", None), ("ollama", None)]
 
         last_exc: Exception | None = None
+        t0 = time.perf_counter()
         for backend_name, _ in backends:
             try:
                 if backend_name == "ollama":
-                    return _call_ollama(self.cfg.ollama_model, text)
+                    fb, raw = _call_ollama(self.cfg.ollama_model, text)
+                    latency_ms = int((time.perf_counter() - t0) * 1000)
+                    return fb, raw, latency_ms, f"ollama/{self.cfg.ollama_model}"
                 else:
                     if not self.groq_api_key:
                         raise ValueError("Groq API key is not configured")
-                    return _call_groq(
-                        self.cfg.groq_model, text, self.groq_api_key
-                    )
+                    fb, raw = _call_groq(self.cfg.groq_model, text, self.groq_api_key)
+                    latency_ms = int((time.perf_counter() - t0) * 1000)
+                    return fb, raw, latency_ms, f"groq/{self.cfg.groq_model}"
             except Exception as exc:
                 last_exc = exc
-                logger.warning(
-                    "Backend '%s' failed (%s), falling back…",
-                    backend_name,
-                    exc,
-                )
+                logger.warning("Backend '%s' failed (%s), falling back…", backend_name, exc)
 
-        # Both backends failed — reraise the last exception
-        raise RuntimeError(
-            f"All LLM backends failed. Last error: {last_exc}"
-        ) from last_exc
+        raise RuntimeError(f"All LLM backends failed. Last error: {last_exc}") from last_exc
+
+    def evaluate(self, text: str) -> CoachFeedback:
+        """Send *text* to the configured LLM backend; fall back on failure."""
+        fb, _, _, _ = self.evaluate_with_telemetry(text)
+        return fb
 
     # -- Main loop ----------------------------------------------------------
 
@@ -251,18 +249,87 @@ class CoachWorker(threading.Thread):
             for sentence in atomic_sentences:
                 # Gate — skip if not enough English
                 if not self._should_evaluate(sentence, self.cfg.min_english_words):
-                    logger.debug(
-                        "Skipping evaluation (insufficient English): %s",
-                        sentence[:60],
-                    )
+                    skip_reason = "Arabic bypassed" if re.search(r"[\u0600-\u06FF]", sentence) else "Below min word count (<3 words)"
+                    logger.debug("Skipping evaluation (%s): %s", skip_reason, sentence[:60])
+                    if self.on_telemetry_record is not None:
+                        try:
+                            self.on_telemetry_record(
+                                AITelemetryRecord(
+                                    utterance_id=segment.utterance_id,
+                                    raw_transcript=sentence,
+                                    language_detected=segment.detected_language,
+                                    ai_status="SKIPPED",
+                                    skip_reason=skip_reason,
+                                    model_name=self.cfg.groq_model if self.cfg.backend == "groq" else self.cfg.ollama_model,
+                                    timestamp=time.time(),
+                                )
+                            )
+                        except Exception:
+                            logger.exception("Failed to emit SKIPPED telemetry record")
                     continue
+
+                # Emit PENDING telemetry
+                if self.on_telemetry_record is not None:
+                    try:
+                        self.on_telemetry_record(
+                            AITelemetryRecord(
+                                utterance_id=segment.utterance_id,
+                                raw_transcript=sentence,
+                                language_detected=segment.detected_language,
+                                ai_status="PENDING",
+                                model_name=self.cfg.groq_model if self.cfg.backend == "groq" else self.cfg.ollama_model,
+                                system_prompt=SYSTEM_PROMPT,
+                                user_prompt=sentence,
+                                timestamp=time.time(),
+                            )
+                        )
+                    except Exception:
+                        pass
 
                 # 3. Evaluate atomic sentence
                 try:
-                    feedback = self.evaluate(sentence)
-                except Exception:
+                    feedback, raw_response, latency_ms, model_used = self.evaluate_with_telemetry(sentence)
+                    feedback.utterance_id = segment.utterance_id
+                except Exception as exc:
                     logger.exception("LLM evaluation failed for: %s", sentence)
+                    if self.on_telemetry_record is not None:
+                        try:
+                            self.on_telemetry_record(
+                                AITelemetryRecord(
+                                    utterance_id=segment.utterance_id,
+                                    raw_transcript=sentence,
+                                    language_detected=segment.detected_language,
+                                    ai_status="ERROR",
+                                    model_name=self.cfg.groq_model if self.cfg.backend == "groq" else self.cfg.ollama_model,
+                                    system_prompt=SYSTEM_PROMPT,
+                                    user_prompt=sentence,
+                                    raw_response=str(exc),
+                                    timestamp=time.time(),
+                                )
+                            )
+                        except Exception:
+                            pass
                     continue
+
+                # Emit REVIEWED telemetry
+                if self.on_telemetry_record is not None:
+                    try:
+                        self.on_telemetry_record(
+                            AITelemetryRecord(
+                                utterance_id=segment.utterance_id,
+                                raw_transcript=sentence,
+                                language_detected=segment.detected_language,
+                                ai_status="REVIEWED",
+                                model_name=model_used,
+                                system_prompt=SYSTEM_PROMPT,
+                                user_prompt=sentence,
+                                raw_response=raw_response,
+                                latency_ms=latency_ms,
+                                timestamp=time.time(),
+                            )
+                        )
+                    except Exception:
+                        logger.exception("Failed to emit REVIEWED telemetry record")
 
                 if self.on_feedback is not None:
                     try:

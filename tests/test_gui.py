@@ -20,7 +20,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QLabel
 
-from src.contracts import CoachFeedback, SystemTelemetry, TranscriptSegment
+from src.contracts import AITelemetryRecord, CoachFeedback, SystemTelemetry, TranscriptSegment
 from src.gui.bridge import bridge
 from src.gui.main_window import MainWindow
 from src.gui.views.analytics_view import AnalyticsView
@@ -28,8 +28,12 @@ from src.gui.views.dashboard_view import DashboardView
 from src.gui.views.journal_view import JournalView
 from src.gui.views.plain_stream_view import PlainStreamView
 from src.gui.views.settings_view import SettingsView
+from src.gui.widgets.ai_inspector import AIInspectorDrawer
+from src.gui.widgets.cmd_k_modal import CmdKModal
 from src.gui.widgets.correction_card import CorrectionCard
+from src.gui.widgets.frameless_titlebar import FramelessTitleBar
 from src.gui.widgets.metric_card import MetricCard
+from src.gui.widgets.transcript_card import TranscriptCard
 from src.gui.widgets.waveform_meter import WaveformMeterWidget
 
 
@@ -219,7 +223,7 @@ def test_top_down_feed_order(qtbot, qapp):
 
     # First widget in t_items_layout should be seg2 (newest)
     top_widget = dash.t_items_layout.itemAt(0).widget()
-    assert "Second sentence." in top_widget.findChildren(QLabel)[-1].text()
+    assert "Second sentence." in top_widget.text_lbl.text()
 
 
 def test_plain_stream_view(qtbot, qapp):
@@ -297,10 +301,12 @@ def test_journal_view_markdown_parsing(qtbot, tmp_path):
 
     # Test search filter
     view.search_input.setText("database")
+    view._apply_filter()
     assert view.transcripts_table.rowCount() == 1
     assert view.corrections_table.rowCount() == 0
 
     view.search_input.setText("")
+    view._apply_filter()
     assert view.transcripts_table.rowCount() == 2
     assert view.corrections_table.rowCount() == 1
 
@@ -376,3 +382,139 @@ ui:
 
     saved_env = env_file.read_text(encoding="utf-8")
     assert "new_groq_key_999" in saved_env
+
+
+def test_ai_inspector_drawer(qtbot, qapp):
+    """Test AIInspectorDrawer populates prompts and switches tabs."""
+    drawer = AIInspectorDrawer()
+    qtbot.addWidget(drawer)
+
+    record = AITelemetryRecord(
+        utterance_id="utt-test-123",
+        raw_transcript="I have finished my work.",
+        language_detected="en",
+        ai_status="REVIEWED",
+        model_name="groq/qwen3.8-27b",
+        system_prompt="You are an English coach.",
+        user_prompt="Evaluate: I have finished my work.",
+        raw_response='{"has_error": false}',
+        latency_ms=138,
+    )
+    drawer.update_record(record)
+
+    assert "groq/qwen3.8-27b" in drawer.lbl_model_info.text()
+    assert "138 ms" in drawer.lbl_model_info.text()
+    assert "Evaluate: I have finished my work." in drawer.edit_prompt.toPlainText()
+    assert '{"has_error": false}' in drawer.edit_resp.toPlainText()
+
+    # Switch tabs
+    drawer.tabs.setCurrentIndex(1)
+    assert drawer.tabs.currentIndex() == 1
+    drawer.tabs.setCurrentIndex(0)
+    assert drawer.tabs.currentIndex() == 0
+
+
+def test_transcript_card_telemetry_flow(qtbot, qapp):
+    """Test TranscriptCard updates status badges upon receiving telemetry."""
+    seg = TranscriptSegment(
+        text="I goes to school every day.",
+        detected_language="en",
+        language_probability=0.99,
+        inference_latency_ms=210.0,
+    )
+    card = TranscriptCard(seg, is_latest=True)
+    qtbot.addWidget(card)
+
+    assert not card.latest_badge.isHidden()
+    assert card.ai_status_badge.text() == "AI PENDING..."
+
+    # Emit telemetry: REVIEWED
+    record = AITelemetryRecord(
+        utterance_id=seg.utterance_id,
+        raw_transcript=seg.text,
+        language_detected="en",
+        ai_status="REVIEWED",
+        model_name="groq/qwen3.8-27b",
+        latency_ms=164,
+    )
+    card.update_telemetry(record)
+    assert "AI REVIEWED" in card.ai_status_badge.text()
+    assert "164ms" in card.ai_status_badge.text()
+
+    # Emit telemetry: SKIPPED
+    skip_record = AITelemetryRecord(
+        utterance_id=seg.utterance_id,
+        raw_transcript="Short",
+        language_detected="en",
+        ai_status="SKIPPED",
+        skip_reason="Below min word count (<3 words)",
+    )
+    card.update_telemetry(skip_record)
+    assert "AI SKIPPED" in card.ai_status_badge.text()
+
+
+def test_cmd_k_modal_actions(qtbot, qapp):
+    """Test CmdKModal fuzzy filtering and action dispatch."""
+    modal = CmdKModal()
+    qtbot.addWidget(modal)
+
+    executed = []
+    modal.register_command("Jump to Settings", "Navigation", "Ctrl+5", "fa5s.cog", lambda: executed.append("settings"))
+    modal.register_command("Toggle Mute", "Audio", "Ctrl+Alt+M", "fa5s.microphone", lambda: executed.append("mute"))
+
+    assert len(modal._all_commands) == 2
+
+    # Filter for settings
+    modal._filter_commands("setting")
+    assert modal.list_widget.count() == 1
+    assert "Jump to Settings" in modal.list_widget.item(0).text()
+
+    # Execute
+    modal._execute_selected()
+    assert executed == ["settings"]
+
+
+def test_frameless_titlebar(qtbot, qapp):
+    """Test FramelessTitleBar title, controls and status pill."""
+    win = MainWindow()
+    qtbot.addWidget(win)
+
+    bar = win.title_bar
+    assert "VOICE COACH" in bar.title_lbl.text()
+    assert bar.status_pill.text() == "ACTIVE"
+
+    # Mute
+    win.toggle_mute()
+    assert bar.status_pill.text() == "MUTED"
+
+    # Unmute
+    win.toggle_mute()
+    assert bar.status_pill.text() == "ACTIVE"
+
+
+def test_analytics_view_ratio_and_breakdown(qtbot, qapp):
+    """Test AnalyticsView language ratio bar and mistake breakdown updates."""
+    view = AnalyticsView()
+    qtbot.addWidget(view)
+
+    seg_en = TranscriptSegment(text="Hello world", detected_language="en", language_probability=0.99, inference_latency_ms=150.0)
+    seg_ar = TranscriptSegment(text="مرحبا", detected_language="ar", language_probability=0.99, inference_latency_ms=160.0)
+
+    view._on_transcript_received(seg_en)
+    assert view.lang_ratio_bar.value() == 100
+
+    view._on_transcript_received(seg_ar)
+    assert view.lang_ratio_bar.value() == 50
+    assert "50% EN / 50% AR" in view.lang_ratio_lbl.text()
+
+    # Coaching feedback category tracking
+    fb = CoachFeedback(
+        has_error=True,
+        original="I go yesterday.",
+        corrected="I went yesterday.",
+        category="Verb Tense",
+        reason="Finished past event.",
+        better_native_alternative="I went yesterday.",
+    )
+    view._on_coaching_received(fb)
+    assert "1 Grammar" in view.category_breakdown_lbl.text()

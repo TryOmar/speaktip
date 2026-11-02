@@ -8,8 +8,11 @@ Do NOT modify without updating all consumers.
 
 from __future__ import annotations
 
+import time
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Optional
 
 import numpy as np
 from pydantic import BaseModel
@@ -62,6 +65,7 @@ class TranscriptSegment:
     language_probability: float
     inference_latency_ms: float
     timestamp: datetime = field(default_factory=datetime.now)
+    utterance_id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
 
 
 class CoachFeedback(BaseModel):
@@ -79,6 +83,25 @@ class CoachFeedback(BaseModel):
     category: str = "Grammar"
     reason: str
     better_native_alternative: str
+    utterance_id: str = ""
+
+
+@dataclass
+class AITelemetryRecord:
+    """Per-utterance AI evaluation audit & inspection record."""
+
+    utterance_id: str
+    raw_transcript: str
+    language_detected: str
+    ai_status: str                     # "SKIPPED" | "PENDING" | "REVIEWED" | "ERROR"
+    skip_reason: Optional[str] = None  # e.g., "Arabic bypassed", "Too short (<3 words)"
+    model_name: str = ""
+    system_prompt: str = ""
+    user_prompt: str = ""
+    raw_response: str = ""
+    latency_ms: int = 0
+    tokens_used: Optional[int] = None
+    timestamp: float = field(default_factory=time.time)
 
 
 @dataclass

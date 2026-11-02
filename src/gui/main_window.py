@@ -11,7 +11,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QCloseEvent, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -46,6 +46,8 @@ from src.gui.views.dashboard_view import DashboardView
 from src.gui.views.journal_view import JournalView
 from src.gui.views.plain_stream_view import PlainStreamView
 from src.gui.views.settings_view import SettingsView
+from src.gui.widgets.cmd_k_modal import CmdKModal
+from src.gui.widgets.frameless_titlebar import FramelessTitleBar
 
 
 class MainWindow(QMainWindow):
@@ -64,9 +66,16 @@ class MainWindow(QMainWindow):
         self._connect_signals()
 
     def _setup_window_properties(self) -> None:
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
         self.setWindowTitle("AI Voice Transcriber & English Coach — Studio Edition")
         self.resize(1240, 800)
         self.setMinimumSize(1024, 680)
+
+        # Restore geometry if saved
+        settings = QSettings("VoiceCoach", "StudioApp")
+        geo = settings.value("geometry")
+        if geo:
+            self.restoreGeometry(geo)
 
         # Set Application Icon
         icon_path = get_asset_path("app_icon.ico")
@@ -82,7 +91,17 @@ class MainWindow(QMainWindow):
         central_widget = QWidget(self)
         self.setCentralWidget(central_widget)
 
-        root_layout = QHBoxLayout(central_widget)
+        main_vbox = QVBoxLayout(central_widget)
+        main_vbox.setContentsMargins(0, 0, 0, 0)
+        main_vbox.setSpacing(0)
+
+        # 1. Custom Frameless Titlebar
+        self.title_bar = FramelessTitleBar(self)
+        main_vbox.addWidget(self.title_bar)
+
+        # 2. Main Content Body (Nav Rail + View Stack)
+        body_widget = QWidget()
+        root_layout = QHBoxLayout(body_widget)
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
@@ -227,10 +246,39 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.view_settings)    # Index 4
 
         root_layout.addWidget(self.stack, stretch=1)
+        main_vbox.addWidget(body_widget, stretch=1)
+
+        self._setup_command_palette()
+
+    def _setup_command_palette(self) -> None:
+        """Initialize CmdKModal and register global actions."""
+        self.cmd_k = CmdKModal(self)
+        self.cmd_k.register_command("Jump to Live Monitor", "Navigation", "Ctrl+1", "fa5s.broadcast-tower", lambda: self.switch_view(0))
+        self.cmd_k.register_command("Jump to Full Text Stream", "Navigation", "Ctrl+2", "fa5s.align-left", lambda: self.switch_view(1))
+        self.cmd_k.register_command("Jump to Learning Journal", "Navigation", "Ctrl+3", "fa5s.book-open", lambda: self.switch_view(2))
+        self.cmd_k.register_command("Jump to Hardware Metrics", "Navigation", "Ctrl+4", "fa5s.chart-line", lambda: self.switch_view(3))
+        self.cmd_k.register_command("Jump to System Settings", "Navigation", "Ctrl+5", "fa5s.cog", lambda: self.switch_view(4))
+        self.cmd_k.register_command("Toggle Mute Microphone", "Audio", "Ctrl+Alt+M", "fa5s.microphone-slash", self.toggle_mute)
+        self.cmd_k.register_command("Hot-Swap Whisper: small", "Model", "", "fa5s.bolt", lambda: bridge.model_reload_requested.emit("small"))
+        self.cmd_k.register_command("Hot-Swap Whisper: large-v3-turbo", "Model", "", "fa5s.bolt", lambda: bridge.model_reload_requested.emit("large-v3-turbo"))
+        self.cmd_k.register_command("Reload Settings Defaults", "System", "", "fa5s.sync-alt", self.view_settings.load_settings)
+        self.cmd_k.register_command("Export Transcript to .TXT", "Export", "", "fa5s.file-download", self.view_plain._export_txt)
+        self.cmd_k.register_command("Quit Voice Coach Pro", "System", "Alt+F4", "fa5s.power-off", self.force_exit)
+
+    def open_command_palette(self) -> None:
+        """Display universal command palette centered on screen."""
+        self.cmd_k.show_centered(self)
 
     def _setup_shortcuts(self) -> None:
         self.hotkey_mute = QShortcut(QKeySequence("Ctrl+Alt+M"), self)
         self.hotkey_mute.activated.connect(self.toggle_mute)
+
+        self.hotkey_cmdk = QShortcut(QKeySequence("Ctrl+K"), self)
+        self.hotkey_cmdk.activated.connect(self.open_command_palette)
+
+        for i in range(5):
+            sc = QShortcut(QKeySequence(f"Ctrl+{i+1}"), self)
+            sc.activated.connect(lambda idx=i: self.switch_view(idx))
 
     def _setup_tray(self) -> None:
         self.tray = TrayManager(self)
@@ -283,6 +331,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Minimize to system tray on window close unless explicitly quitting."""
+        settings = QSettings("VoiceCoach", "StudioApp")
+        settings.setValue("geometry", self.saveGeometry())
+
         if self._force_quit:
             event.accept()
         else:

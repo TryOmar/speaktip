@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.contracts import CoachFeedback, TranscriptSegment
+from src.contracts import AITelemetryRecord, CoachFeedback, TranscriptSegment
 from src.gui.bridge import bridge
 from src.gui.theme import (
     ACCENT_PRIMARY,
@@ -37,6 +37,7 @@ from src.gui.theme import (
     get_icon,
 )
 from src.gui.widgets.correction_card import CorrectionCard
+from src.gui.widgets.transcript_card import TranscriptCard
 from src.gui.widgets.waveform_meter import WaveformMeterWidget
 
 
@@ -47,7 +48,8 @@ class DashboardView(QWidget):
         super().__init__(parent)
 
         self._is_paused = False
-        self._prev_latest_badge: QLabel | None = None
+        self._cards_by_id: dict[str, TranscriptCard] = {}
+        self._latest_card: TranscriptCard | None = None
 
         # Main Layout
         main_layout = QVBoxLayout(self)
@@ -207,6 +209,7 @@ class DashboardView(QWidget):
         # Connect signals from bridge
         bridge.audio_level_updated.connect(self.waveform.update_level)
         bridge.transcript_received.connect(self.add_transcript)
+        bridge.telemetry_record_emitted.connect(self._on_telemetry_record_emitted)
         bridge.coaching_received.connect(self.add_coaching)
         bridge.status_changed.connect(self.set_paused)
 
@@ -232,64 +235,23 @@ class DashboardView(QWidget):
             self.mute_btn.setIcon(get_icon("fa5s.microphone-slash", color=STATUS_PAUSED))
 
     def add_transcript(self, segment: TranscriptSegment) -> None:
-        """Insert a new transcript card at the very top (index 0)."""
-        row_frame = QFrame()
-        row_frame.setStyleSheet("background: #1F2937; border: 1px solid #263042; border-radius: 6px; padding: 6px 10px;")
-        r_layout = QVBoxLayout(row_frame)
-        r_layout.setContentsMargins(6, 4, 6, 4)
-        r_layout.setSpacing(4)
+        """Insert a new interactive transcript card at the very top (index 0)."""
+        if self._latest_card is not None:
+            self._latest_card.set_latest(False)
 
-        # Meta row: Time + [EN]/[AR] + Latency (Color-coded) + [LATEST]
-        meta_row = QHBoxLayout()
-        meta_row.setSpacing(8)
-        time_str = segment.timestamp.strftime("%H:%M:%S")
-        time_lbl = QLabel(time_str)
-        time_lbl.setStyleSheet("color: #9CA3AF; font-size: 11px; font-family: monospace;")
-        meta_row.addWidget(time_lbl)
-
-        lang_tag = f"[{segment.detected_language.upper()}]"
-        lang_lbl = QLabel(lang_tag)
-        lang_lbl.setStyleSheet(f"color: {ACCENT_PRIMARY}; font-size: 11px; font-weight: 700; font-family: monospace;")
-        meta_row.addWidget(lang_lbl)
-
-        # Color-code latency: < 400ms Emerald, 400-900ms Amber, > 900ms Crimson
-        lat = segment.inference_latency_ms
-        if lat < 400:
-            lat_color = STATUS_ACTIVE  # #10B981
-        elif lat <= 900:
-            lat_color = STATUS_PAUSED  # #F59E0B
-        else:
-            lat_color = "#EF4444"      # Crimson
-        lat_lbl = QLabel(f"{lat:.0f} ms")
-        lat_lbl.setStyleSheet(f"color: {lat_color}; font-size: 11px; font-weight: 700; font-family: monospace;")
-        meta_row.addWidget(lat_lbl)
-
-        # Hide LATEST badge on previous card
-        if self._prev_latest_badge is not None:
-            try:
-                self._prev_latest_badge.hide()
-            except Exception:
-                pass
-
-        latest_badge = QLabel("LATEST")
-        latest_badge.setStyleSheet(
-            "background-color: #3B82F6; color: #FFFFFF; font-size: 9px; font-weight: 800; "
-            "padding: 1px 6px; border-radius: 3px; letter-spacing: 0.5px;"
-        )
-        meta_row.addWidget(latest_badge)
-        self._prev_latest_badge = latest_badge
-
-        meta_row.addStretch()
-        r_layout.addLayout(meta_row)
-
-        text_lbl = QLabel(segment.text)
-        text_lbl.setStyleSheet("color: #F9FAFB; font-size: 13px;")
-        text_lbl.setWordWrap(True)
-        r_layout.addWidget(text_lbl)
+        card = TranscriptCard(segment, is_latest=True)
+        self._latest_card = card
+        self._cards_by_id[segment.utterance_id] = card
 
         # Insert at the very top (index 0)
-        self.t_items_layout.insertWidget(0, row_frame)
+        self.t_items_layout.insertWidget(0, card)
         self.t_scroll.verticalScrollBar().setValue(0)
+
+    def _on_telemetry_record_emitted(self, record: AITelemetryRecord) -> None:
+        """Update corresponding TranscriptCard when telemetry record arrives."""
+        card = self._cards_by_id.get(record.utterance_id)
+        if card is not None:
+            card.update_telemetry(record)
 
     def add_coaching(self, feedback: CoachFeedback) -> None:
         """Insert a new coaching card at the very top (index 0)."""

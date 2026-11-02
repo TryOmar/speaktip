@@ -38,6 +38,17 @@ class WaveformMeterWidget(QWidget):
         self._timer.timeout.connect(self.update)
         self._timer.start()
 
+    def hideEvent(self, event) -> None:
+        """Energy saver: Stop 60 FPS drawing timer when widget/window is hidden or minimized."""
+        self._timer.stop()
+        super().hideEvent(event)
+
+    def showEvent(self, event) -> None:
+        """Resume 60 FPS timer when widget/window becomes visible."""
+        if not self._timer.isActive():
+            self._timer.start(16)
+        super().showEvent(event)
+
     def update_level(self, rms: float, vad_prob: float) -> None:
         """Slot called when new audio sample arrives."""
         self._current_rms = rms

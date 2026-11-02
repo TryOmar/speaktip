@@ -23,10 +23,11 @@ from PySide6.QtWidgets import (
 )
 import pyqtgraph as pg
 
-from src.contracts import SystemTelemetry, TranscriptSegment
+from src.contracts import CoachFeedback, SystemTelemetry, TranscriptSegment
 from src.gui.bridge import bridge
 from src.gui.theme import (
     ACCENT_PRIMARY,
+    BG_ELEVATED,
     BG_PRIMARY,
     BG_SURFACE,
     BORDER_SUBTLE,
@@ -35,8 +36,10 @@ from src.gui.theme import (
     STATUS_PAUSED,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    get_icon,
 )
 from src.gui.widgets.metric_card import MetricCard
+from PySide6.QtWidgets import QProgressBar
 
 
 class AnalyticsView(QWidget):
@@ -50,6 +53,15 @@ class AnalyticsView(QWidget):
         self._latency_history: Deque[float] = deque(maxlen=self._max_samples)
         self._vram_history: Deque[float] = deque(maxlen=self._max_samples)
         self._cpu_history: Deque[float] = deque(maxlen=self._max_samples)
+
+        self._count_en: int = 0
+        self._count_ar: int = 0
+        self._category_counts: dict[str, int] = {
+            "Grammar": 0,
+            "Word Choice": 0,
+            "Preposition": 0,
+            "Other": 0,
+        }
 
         self._init_ui()
         self._connect_signals()
@@ -101,6 +113,34 @@ class AnalyticsView(QWidget):
 
         layout.addLayout(cards_grid)
 
+        # --- 1b. Language Ratio Bar & Category Summary ---
+        ratio_card = QFrame()
+        ratio_card.setStyleSheet(f"background-color: {BG_SURFACE}; border: 1px solid {BORDER_SUBTLE}; border-radius: 8px; padding: 4px;")
+        rc_layout = QHBoxLayout(ratio_card)
+        rc_layout.setContentsMargins(10, 6, 10, 6)
+        rc_layout.setSpacing(14)
+
+        self.lang_ratio_lbl = QLabel("BILINGUAL RATIO: 100% EN / 0% AR")
+        self.lang_ratio_lbl.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 11px; font-weight: 700; font-family: monospace;")
+        rc_layout.addWidget(self.lang_ratio_lbl)
+
+        self.lang_ratio_bar = QProgressBar()
+        self.lang_ratio_bar.setRange(0, 100)
+        self.lang_ratio_bar.setValue(100)
+        self.lang_ratio_bar.setTextVisible(False)
+        self.lang_ratio_bar.setFixedHeight(8)
+        self.lang_ratio_bar.setStyleSheet(
+            f"QProgressBar {{ background-color: #F59E0B; border: 1px solid {BORDER_SUBTLE}; border-radius: 4px; }} "
+            f"QProgressBar::chunk {{ background-color: {ACCENT_PRIMARY}; border-radius: 3px; }}"
+        )
+        rc_layout.addWidget(self.lang_ratio_bar, stretch=1)
+
+        self.category_breakdown_lbl = QLabel("MISTAKES: 0 Grammar | 0 Word Choice | 0 Prep | 0 Other")
+        self.category_breakdown_lbl.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 10px; font-weight: 600; font-family: monospace;")
+        rc_layout.addWidget(self.category_breakdown_lbl)
+
+        layout.addWidget(ratio_card)
+
         # --- 2. Live Graphs (PyQtGraph) ---
         pg.setConfigOptions(antialias=True)
 
@@ -134,7 +174,21 @@ class AnalyticsView(QWidget):
             brush=pg.mkBrush(color=(59, 130, 246, 50)),
             fillLevel=0.0,
         )
+
+        # Crosshairs
+        self.v_line = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen('#6B7280', width=1, style=Qt.PenStyle.DashLine))
+        self.h_line = pg.InfiniteLine(angle=0, movable=False, pen=pg.mkPen('#6B7280', width=1, style=Qt.PenStyle.DashLine))
+        self.v_line.setVisible(False)
+        self.h_line.setVisible(False)
+        self.plot_latency.addItem(self.v_line, ignoreBounds=True)
+        self.plot_latency.addItem(self.h_line, ignoreBounds=True)
+        self.plot_latency.scene().sigMouseMoved.connect(self._on_mouse_moved_latency)
+
         p1_layout.addWidget(self.plot_latency)
+
+        self.crosshair_hud = QLabel("HOVER OVER GRAPH FOR EXACT LATENCY")
+        self.crosshair_hud.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 10px; font-family: monospace; font-weight: 600;")
+        p1_layout.addWidget(self.crosshair_hud)
         splitter.addWidget(p1_widget)
 
         # Bottom Plot: VRAM & CPU
@@ -170,6 +224,24 @@ class AnalyticsView(QWidget):
     def _connect_signals(self) -> None:
         bridge.telemetry_updated.connect(self._on_telemetry_updated)
         bridge.transcript_received.connect(self._on_transcript_received)
+        bridge.coaching_received.connect(self._on_coaching_received)
+
+    def _on_mouse_moved_latency(self, pos) -> None:
+        """Update crosshairs and HUD label on hover over latency chart."""
+        if self.plot_latency.sceneBoundingRect().contains(pos):
+            mouse_pt = self.plot_latency.plotItem.vb.mapSceneToView(pos)
+            x = int(round(mouse_pt.x()))
+            if 0 <= x < len(self._latency_history):
+                lat_val = list(self._latency_history)[x]
+                self.v_line.setPos(x)
+                self.h_line.setPos(lat_val)
+                self.v_line.setVisible(True)
+                self.h_line.setVisible(True)
+                self.crosshair_hud.setText(f"SAMPLE #{x + 1} | LATENCY: {lat_val:.1f} ms")
+                self.crosshair_hud.setStyleSheet(f"color: {ACCENT_PRIMARY}; font-size: 10px; font-family: monospace; font-weight: 700;")
+                return
+        self.v_line.setVisible(False)
+        self.h_line.setVisible(False)
 
     def _on_telemetry_updated(self, telem: SystemTelemetry) -> None:
         """Update live readouts and hardware plot."""
@@ -192,8 +264,42 @@ class AnalyticsView(QWidget):
             self.curve_cpu.setData(list(self._cpu_history))
 
     def _on_transcript_received(self, segment: TranscriptSegment) -> None:
-        """Update latency plot whenever a transcript arrives."""
+        """Update latency plot and language ratio whenever a transcript arrives."""
         lat = segment.inference_latency_ms
         if lat > 0:
             self._latency_history.append(lat)
             self.curve_latency.setData(list(self._latency_history))
+
+        if segment.detected_language == "ar":
+            self._count_ar += 1
+        else:
+            self._count_en += 1
+
+        total = self._count_en + self._count_ar
+        if total > 0:
+            en_pct = int(self._count_en / total * 100)
+            ar_pct = 100 - en_pct
+            self.lang_ratio_lbl.setText(f"BILINGUAL RATIO: {en_pct}% EN / {ar_pct}% AR")
+            self.lang_ratio_bar.setValue(en_pct)
+
+    def _on_coaching_received(self, feedback: CoachFeedback) -> None:
+        """Track mistake categories for breakdown statistics."""
+        if not feedback.has_error:
+            return
+
+        cat_str = (feedback.category or "") + " " + (feedback.reason or "")
+        rule = cat_str.lower()
+        if "tense" in rule or "verb" in rule or "grammar" in rule:
+            self._category_counts["Grammar"] += 1
+        elif "word" in rule or "phras" in rule or "idiom" in rule or "vocab" in rule:
+            self._category_counts["Word Choice"] += 1
+        elif "preposition" in rule or "in " in rule or "on " in rule or "at " in rule:
+            self._category_counts["Preposition"] += 1
+        else:
+            self._category_counts["Other"] += 1
+
+        g = self._category_counts["Grammar"]
+        w = self._category_counts["Word Choice"]
+        p = self._category_counts["Preposition"]
+        o = self._category_counts["Other"]
+        self.category_breakdown_lbl.setText(f"MISTAKES: {g} Grammar | {w} Word Choice | {p} Prep | {o} Other")
