@@ -31,6 +31,7 @@ from src.gui.theme import (
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     get_icon,
+    theme_manager,
 )
 
 
@@ -41,6 +42,7 @@ class CorrectionCard(QFrame):
         super().__init__(parent)
         self.setObjectName("CorrectionCard")
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.feedback = feedback
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
@@ -59,12 +61,12 @@ class CorrectionCard(QFrame):
         )
         header_layout.addWidget(self.badge_cat)
 
-        badge_reason = QLabel(f"RULE: {feedback.reason.upper()}")
-        badge_reason.setStyleSheet(
+        self.badge_reason = QLabel(f"RULE: {feedback.reason.upper()}")
+        self.badge_reason.setStyleSheet(
             f"background-color: rgba(59, 130, 246, 0.15); color: {ACCENT_PRIMARY}; "
             f"border-radius: 4px; padding: 2px 8px; font-family: {FONT_MONO}; font-size: 10px; font-weight: 600;"
         )
-        header_layout.addWidget(badge_reason)
+        header_layout.addWidget(self.badge_reason)
         header_layout.addStretch()
 
         if timestamp_str:
@@ -74,88 +76,105 @@ class CorrectionCard(QFrame):
             header_layout.addWidget(time_lbl)
 
         # Quick copy button
-        copy_btn = QPushButton()
-        copy_btn.setIcon(get_icon("fa5s.copy", TEXT_MUTED, scale_factor=0.8))
-        copy_btn.setToolTip("Copy recommended correction to clipboard")
-        copy_btn.setStyleSheet("border: none; background: transparent; padding: 2px;")
-        copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(feedback.corrected))
-        header_layout.addWidget(copy_btn)
+        self.copy_btn = QPushButton()
+        self.copy_btn.setIcon(get_icon("fa5s.copy", TEXT_MUTED, scale_factor=0.8))
+        self.copy_btn.setToolTip("Copy recommended correction to clipboard")
+        self.copy_btn.setStyleSheet("border: none; background: transparent; padding: 2px;")
+        self.copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(feedback.corrected))
+        header_layout.addWidget(self.copy_btn)
 
         layout.addLayout(header_layout)
 
         # ── Row 1: Original (Red indicator on error_span) ──
-        orig_box = QFrame()
-        orig_box.setObjectName("CoachDrawer")
-        orig_box.setStyleSheet("border-left: 3px solid #EF4444;")
-        orig_layout = QVBoxLayout(orig_box)
+        self.orig_box = QFrame()
+        self.orig_box.setObjectName("CoachDrawer")
+        orig_layout = QVBoxLayout(self.orig_box)
         orig_layout.setContentsMargins(10, 8, 10, 8)
         orig_layout.setSpacing(4)
 
-        orig_lbl_title = QLabel("ORIGINAL")
-        orig_lbl_title.setStyleSheet(f"color: {STATUS_ERROR}; font-family: {FONT_MONO}; font-size: 10px; font-weight: 700;")
-
-        orig_val = QLabel()
-        orig_val.setWordWrap(True)
-        if feedback.error_span and feedback.error_span in feedback.original:
-            span_html = (
-                f'<span style="background-color: #3F1D24; color: #F87171; '
-                f'text-decoration: line-through; padding: 1px 4px; border-radius: 3px;">'
-                f'{feedback.error_span}</span>'
-            )
-            orig_val.setTextFormat(Qt.TextFormat.RichText)
-            orig_val.setText(feedback.original.replace(feedback.error_span, span_html, 1))
-        else:
-            orig_val.setText(feedback.original)
-
-        self.orig_val = orig_val
-        orig_layout.addWidget(orig_lbl_title)
-        orig_layout.addWidget(orig_val)
-        layout.addWidget(orig_box)
+        self.orig_lbl_title = QLabel("ORIGINAL")
+        self.orig_val = QLabel()
+        self.orig_val.setWordWrap(True)
+        orig_layout.addWidget(self.orig_lbl_title)
+        orig_layout.addWidget(self.orig_val)
+        layout.addWidget(self.orig_box)
 
         # ── Row 2: Grammatical Correction (Emerald indicator) ──
-        corr_box = QFrame()
-        corr_box.setObjectName("CoachDrawer")
-        corr_box.setStyleSheet("border-left: 3px solid #10B981;")
-        corr_layout = QVBoxLayout(corr_box)
+        self.corr_box = QFrame()
+        self.corr_box.setObjectName("CoachDrawer")
+        corr_layout = QVBoxLayout(self.corr_box)
         corr_layout.setContentsMargins(10, 8, 10, 8)
         corr_layout.setSpacing(4)
 
-        corr_lbl_title = QLabel("RECOMMENDED")
-        corr_lbl_title.setStyleSheet(f"color: {STATUS_ACTIVE}; font-family: {FONT_MONO}; font-size: 10px; font-weight: 700;")
-
-        corr_val = QLabel()
-        corr_val.setWordWrap(True)
-        if feedback.corrected_span and feedback.corrected_span in feedback.corrected:
-            span_html = (
-                f'<span style="background-color: #133829; color: #34D399; '
-                f'font-weight: 700; padding: 1px 4px; border-radius: 3px;">'
-                f'{feedback.corrected_span}</span>'
-            )
-            corr_val.setTextFormat(Qt.TextFormat.RichText)
-            corr_val.setText(feedback.corrected.replace(feedback.corrected_span, span_html, 1))
-        else:
-            corr_val.setText(feedback.corrected)
-
-        self.corr_val = corr_val
-        corr_layout.addWidget(corr_lbl_title)
-        corr_layout.addWidget(corr_val)
-        layout.addWidget(corr_box)
+        self.corr_lbl_title = QLabel("RECOMMENDED")
+        self.corr_val = QLabel()
+        self.corr_val.setWordWrap(True)
+        corr_layout.addWidget(self.corr_lbl_title)
+        corr_layout.addWidget(self.corr_val)
+        layout.addWidget(self.corr_box)
 
         # ── Row 3: Native Phrasing Alternative (Cobalt indicator) ──
+        self.native_box: QFrame | None = None
+        self.native_lbl_title: QLabel | None = None
         self.native_val: QLabel | None = None
         if feedback.better_native_alternative and feedback.better_native_alternative != feedback.corrected:
-            native_box = QFrame()
-            native_box.setObjectName("CoachDrawer")
-            native_box.setStyleSheet("border-left: 3px solid #4F46E5;")
-            native_layout = QVBoxLayout(native_box)
+            self.native_box = QFrame()
+            self.native_box.setObjectName("CoachDrawer")
+            native_layout = QVBoxLayout(self.native_box)
             native_layout.setContentsMargins(10, 8, 10, 8)
             native_layout.setSpacing(4)
 
-            native_lbl_title = QLabel("NATIVE PHRASING UPGRADE")
-            native_lbl_title.setStyleSheet(f"color: {ACCENT_PRIMARY}; font-family: {FONT_MONO}; font-size: 10px; font-weight: 700;")
-            native_val = QLabel(feedback.better_native_alternative)
-            native_val.setWordWrap(True)
-            self.native_val = native_val
-            native_layout.addWidget(native_lbl_title)
-            native_layout.addWidget(native_val)
-            layout.addWidget(native_box)
+            self.native_lbl_title = QLabel("NATIVE PHRASING UPGRADE")
+            self.native_val = QLabel(feedback.better_native_alternative)
+            self.native_val.setWordWrap(True)
+            native_layout.addWidget(self.native_lbl_title)
+            native_layout.addWidget(self.native_val)
+            layout.addWidget(self.native_box)
+
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        """Update diff highlights and indicators according to active theme palette."""
+        pal = theme_manager.get_palette()
+        status_err = pal.get("STATUS_ERROR", "#EF4444")
+        status_act = pal.get("STATUS_ACTIVE", "#10B981")
+        accent = pal.get("ACCENT_PRIMARY", "#4F46E5")
+        del_bg = pal.get("DIFF_DEL_BG", "#3F1D24")
+        del_text = pal.get("DIFF_DEL_TEXT", "#F87171")
+        ins_bg = pal.get("DIFF_INS_BG", "#133829")
+        ins_text = pal.get("DIFF_INS_TEXT", "#34D399")
+        text_mut = pal.get("TEXT_MUTED", "#64748B")
+
+        self.orig_box.setStyleSheet(f"border-left: 3px solid {status_err};")
+        self.orig_lbl_title.setStyleSheet(f"color: {status_err}; font-family: {FONT_MONO}; font-size: 10px; font-weight: 700;")
+
+        if self.feedback.error_span and self.feedback.error_span in self.feedback.original:
+            span_html = (
+                f'<span style="background-color: {del_bg}; color: {del_text}; '
+                f'text-decoration: line-through; padding: 1px 4px; border-radius: 3px;">'
+                f'{self.feedback.error_span}</span>'
+            )
+            self.orig_val.setTextFormat(Qt.TextFormat.RichText)
+            self.orig_val.setText(self.feedback.original.replace(self.feedback.error_span, span_html, 1))
+        else:
+            self.orig_val.setText(self.feedback.original)
+
+        self.corr_box.setStyleSheet(f"border-left: 3px solid {status_act};")
+        self.corr_lbl_title.setStyleSheet(f"color: {status_act}; font-family: {FONT_MONO}; font-size: 10px; font-weight: 700;")
+
+        if self.feedback.corrected_span and self.feedback.corrected_span in self.feedback.corrected:
+            span_html = (
+                f'<span style="background-color: {ins_bg}; color: {ins_text}; '
+                f'font-weight: 700; padding: 1px 4px; border-radius: 3px;">'
+                f'{self.feedback.corrected_span}</span>'
+            )
+            self.corr_val.setTextFormat(Qt.TextFormat.RichText)
+            self.corr_val.setText(self.feedback.corrected.replace(self.feedback.corrected_span, span_html, 1))
+        else:
+            self.corr_val.setText(self.feedback.corrected)
+
+        if self.native_box and self.native_lbl_title:
+            self.native_box.setStyleSheet(f"border-left: 3px solid {accent};")
+            self.native_lbl_title.setStyleSheet(f"color: {accent}; font-family: {FONT_MONO}; font-size: 10px; font-weight: 700;")
+
+        self.copy_btn.setIcon(get_icon("fa5s.copy", color=text_mut, scale_factor=0.8))

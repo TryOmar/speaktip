@@ -34,6 +34,7 @@ from src.gui.theme import (
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     get_icon,
+    theme_manager,
 )
 
 
@@ -44,16 +45,7 @@ class AIInspectorDrawer(QFrame):
         super().__init__(parent)
         self.record = record
 
-        self.setStyleSheet(
-            f"""
-            QFrame {{
-                background-color: #070A0F;
-                border: 1px solid {BORDER_SUBTLE};
-                border-radius: 6px;
-                padding: 6px;
-            }}
-            """
-        )
+        self.setObjectName("AIInspectorDrawer")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
@@ -61,32 +53,6 @@ class AIInspectorDrawer(QFrame):
 
         # Tab widget for Prompt vs Raw Response
         self.tabs = QTabWidget()
-        self.tabs.setStyleSheet(
-            f"""
-            QTabWidget::pane {{
-                border: 1px solid {BORDER_SUBTLE};
-                background: #0B0F17;
-                border-radius: 4px;
-            }}
-            QTabBar::tab {{
-                background: #111827;
-                color: {TEXT_SECONDARY};
-                padding: 4px 10px;
-                margin-right: 2px;
-                border: 1px solid {BORDER_SUBTLE};
-                border-bottom: none;
-                border-top-left-radius: 4px;
-                border-top-right-radius: 4px;
-                font-size: 10px;
-                font-weight: 700;
-            }}
-            QTabBar::tab:selected {{
-                background: #1F2937;
-                color: {TEXT_PRIMARY};
-                border-bottom: 2px solid {ACCENT_PRIMARY};
-            }}
-            """
-        )
 
         # --- Tab 1: Prompt Sent ---
         tab_prompt = QWidget()
@@ -143,18 +109,75 @@ class AIInspectorDrawer(QFrame):
         self.tabs.addTab(tab_resp, "RAW RESPONSE")
 
         layout.addWidget(self.tabs)
+        self.refresh_theme()
 
         if record:
             self.update_record(record)
 
+    def refresh_theme(self) -> None:
+        """Update container styling, tabs, and editors to match active theme."""
+        pal = theme_manager.get_palette()
+        bg_diff = pal.get("BG_DIFF_BOX", "#0E1525")
+        border_subtle = pal.get("BORDER_SUBTLE", "#1E293B")
+        bg_window = pal.get("BG_WINDOW", "#0B0F17")
+        bg_rail = pal.get("BG_RAIL", "#0E131F")
+        bg_card = pal.get("BG_CARD", "#131B2E")
+        text_pri = pal.get("TEXT_PRIMARY", "#F8FAFC")
+        text_sec = pal.get("TEXT_SECONDARY", "#94A3B8")
+        accent = pal.get("ACCENT_PRIMARY", "#4F46E5")
+
+        self.setStyleSheet(
+            f"""
+            QFrame#AIInspectorDrawer {{
+                background-color: {bg_diff};
+                border: 1px solid {border_subtle};
+                border-radius: 6px;
+                padding: 6px;
+            }}
+            """
+        )
+        self.tabs.setStyleSheet(
+            f"""
+            QTabWidget::pane {{
+                border: 1px solid {border_subtle};
+                background: {bg_window};
+                border-radius: 4px;
+            }}
+            QTabBar::tab {{
+                background: {bg_rail};
+                color: {text_sec};
+                padding: 4px 10px;
+                margin-right: 2px;
+                border: 1px solid {border_subtle};
+                border-bottom: none;
+                border-top-left-radius: 4px;
+                border-top-right-radius: 4px;
+                font-size: 10px;
+                font-weight: 700;
+            }}
+            QTabBar::tab:selected {{
+                background: {bg_card};
+                color: {text_pri};
+                border-bottom: 2px solid {accent};
+            }}
+            """
+        )
+        ed_style = self._editor_style()
+        self.edit_prompt.setStyleSheet(ed_style)
+        self.edit_resp.setStyleSheet(ed_style)
+
     def _editor_style(self) -> str:
+        pal = theme_manager.get_palette()
+        bg_window = pal.get("BG_WINDOW", "#0B0F17")
+        border_subtle = pal.get("BORDER_SUBTLE", "#1E293B")
+        editor_text = pal.get("DIFF_INS_TEXT", pal.get("STATUS_ACTIVE", "#34D399"))
         return (
             "QPlainTextEdit {"
-            "background-color: #070A0F;"
-            "color: #34D399;"
+            f"background-color: {bg_window};"
+            f"color: {editor_text};"
             "font-family: 'Cascadia Code', 'Consolas', monospace;"
             "font-size: 11px;"
-            "border: 1px solid #1F2937;"
+            f"border: 1px solid {border_subtle};"
             "border-radius: 4px;"
             "padding: 4px;"
             "}"

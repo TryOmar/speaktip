@@ -68,6 +68,15 @@ FONT_UI = '"Segoe UI Variable Text", "Inter", "IBM Plex Sans Arabic", "Segoe UI"
 FONT_MONO = '"JetBrains Mono", "Consolas", monospace'
 
 # Backward Compatibility Constants (Pointing to dark defaults)
+BG_WINDOW = DARK_PALETTE["BG_WINDOW"]
+BG_RAIL = DARK_PALETTE["BG_RAIL"]
+BG_CARD = DARK_PALETTE["BG_CARD"]
+BG_CARD_HOVER = DARK_PALETTE["BG_CARD_HOVER"]
+BG_HERO = DARK_PALETTE["BG_HERO"]
+BG_PILL = DARK_PALETTE["BG_PILL"]
+BG_DIFF_BOX = DARK_PALETTE["BG_DIFF_BOX"]
+BORDER_CARD = DARK_PALETTE["BORDER_CARD"]
+BORDER_HERO = DARK_PALETTE["BORDER_HERO"]
 BG_CANVAS = DARK_PALETTE["BG_WINDOW"]
 BG_SURFACE = DARK_PALETTE["BG_CARD"]
 BG_ELEVATED = DARK_PALETTE["BG_CARD"]
@@ -79,6 +88,7 @@ TEXT_PRIMARY = DARK_PALETTE["TEXT_PRIMARY"]
 TEXT_SECONDARY = DARK_PALETTE["TEXT_SECONDARY"]
 TEXT_MUTED = DARK_PALETTE["TEXT_MUTED"]
 ACCENT_PRIMARY = DARK_PALETTE["ACCENT_PRIMARY"]
+ACCENT_TEXT = DARK_PALETTE["ACCENT_TEXT"]
 STATUS_EMERALD = DARK_PALETTE["STATUS_ACTIVE"]
 STATUS_AMBER = DARK_PALETTE["STATUS_PAUSED"]
 STATUS_CRIMSON = DARK_PALETTE["STATUS_ERROR"]
@@ -86,6 +96,10 @@ BG_PRIMARY = BG_CANVAS
 STATUS_ACTIVE = STATUS_EMERALD
 STATUS_PAUSED = STATUS_AMBER
 STATUS_ERROR = STATUS_CRIMSON
+DIFF_DEL_BG = DARK_PALETTE["DIFF_DEL_BG"]
+DIFF_DEL_TEXT = DARK_PALETTE["DIFF_DEL_TEXT"]
+DIFF_INS_BG = DARK_PALETTE["DIFF_INS_BG"]
+DIFF_INS_TEXT = DARK_PALETTE["DIFF_INS_TEXT"]
 
 _STYLES_DIR = Path(__file__).resolve().parent.parent.parent / "assets" / "styles"
 _IMAGES_DIR = Path(__file__).resolve().parent.parent.parent / "assets" / "images"
@@ -103,7 +117,7 @@ Strictly zero emojis.
     outline: none;
 }
 
-QMainWindow, QWidget#CentralWorkspace, QWidget#DashboardView, QWidget#PlainStreamView, QWidget#JournalView, QWidget#AnalyticsView, QWidget#SettingsView, QScrollArea, QWidget#ScrollViewport {
+QMainWindow, QWidget#CentralWorkspace, QWidget#DashboardView, QWidget#PlainStreamView, QWidget#JournalView, QWidget#AnalyticsView, QWidget#SettingsView, QWidget#AIAnalyticsView, QScrollArea, QWidget#ScrollViewport {
     background-color: {{BG_WINDOW}};
     color: {{TEXT_PRIMARY}};
     border: none;
@@ -164,12 +178,19 @@ QPushButton#NavButton[active="true"], QPushButton#NavButton:checked {
     font-weight: 600;
 }
 
-/* ── Milestone Card ── */
-QFrame#MilestoneCard {
+/* ── Milestone Card, Metric Card & Telemetry Cards ── */
+QFrame#MilestoneCard, QFrame#MetricCard, QFrame#FluencyVelocityCard, QFrame#FrictionPatternCard, QFrame#L1TransferPanel {
     background-color: {{BG_CARD}};
     border: 1px solid {{BORDER_CARD}};
     border-radius: 10px;
     padding: 10px;
+}
+
+QFrame#FrictionPatternRow {
+    background-color: {{BG_CARD}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 6px;
+    padding: 8px 12px;
 }
 
 QLabel#CardTitle {
@@ -508,6 +529,96 @@ QProgressBar::chunk {
     background-color: {{STATUS_ACTIVE}};
     border-radius: 3px;
 }
+
+/* ── Context Menus & Popups ── */
+QMenu {
+    background-color: {{BG_CARD}};
+    color: {{TEXT_PRIMARY}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 6px;
+    padding: 4px;
+}
+
+QMenu::item {
+    padding: 6px 20px 6px 12px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: {{TEXT_PRIMARY}};
+}
+
+QMenu::item:selected {
+    background-color: {{BG_CARD_HOVER}};
+    color: {{ACCENT_PRIMARY}};
+}
+
+QMenu::separator {
+    height: 1px;
+    background: {{BORDER_SUBTLE}};
+    margin: 4px 6px;
+}
+
+/* ── Command Palette Modal ── */
+QFrame#CmdKCard {
+    background-color: {{BG_CARD}};
+    border: 1px solid {{BORDER_HERO}};
+    border-radius: 10px;
+}
+
+QFrame#CmdKSearchBox {
+    background-color: {{BG_DIFF_BOX}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 6px;
+}
+
+QLineEdit#CmdKSearchInput {
+    border: none;
+    background: transparent;
+    color: {{TEXT_PRIMARY}};
+    font-size: 13px;
+    font-weight: 500;
+}
+
+QListWidget#CmdKList {
+    background-color: transparent;
+    border: none;
+    color: {{TEXT_PRIMARY}};
+    font-size: 12px;
+}
+
+QListWidget#CmdKList::item {
+    padding: 8px 10px;
+    border-radius: 6px;
+    margin-bottom: 2px;
+    color: {{TEXT_PRIMARY}};
+}
+
+QListWidget#CmdKList::item:hover {
+    background-color: {{BG_CARD_HOVER}};
+}
+
+QListWidget#CmdKList::item:selected {
+    background-color: {{BG_HERO}};
+    color: {{ACCENT_PRIMARY}};
+}
+
+/* ── AI Inspector Drawer ── */
+QFrame#AIInspectorDrawer {
+    background-color: {{BG_DIFF_BOX}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 6px;
+    padding: 6px;
+}
+
+QPlainTextEdit#AIInspectorCode {
+    background-color: {{BG_WINDOW}};
+    color: {{STATUS_ACTIVE}};
+    font-family: "Cascadia Code", "Consolas", monospace;
+    font-size: 11px;
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 4px;
+    padding: 4px;
+}
 """
 
 
@@ -559,6 +670,7 @@ class ThemeManager:
         qss = self.load_stylesheet(self.current_mode)
         if target is not None and hasattr(target, "setStyleSheet"):
             target.setStyleSheet(qss)
+        self._ensure_stylesheets_compiled()
 
     def toggle_theme(self, target: Any = None) -> str:
         """Switch between dark and light themes."""
@@ -579,6 +691,36 @@ def load_stylesheet(mode: str = "dark") -> str:
 def get_asset_path(filename: str) -> Path:
     """Return the absolute path to an image asset."""
     return _IMAGES_DIR / filename
+
+
+def get_logo_path(mode: Optional[str] = None) -> Path:
+    """Return the absolute path to the adaptive app logo (dark/light aware)."""
+    target_mode = mode if mode in ("dark", "light") else theme_manager.current_mode
+    variant = _IMAGES_DIR / f"app_logo_{target_mode}.png"
+    if variant.exists():
+        return variant
+    default = _IMAGES_DIR / "app_logo.png"
+    if default.exists():
+        return default
+    return _IMAGES_DIR / "app_icon.ico"
+
+
+def get_logo_pixmap(mode: Optional[str] = None, width: int = 32, height: int = 32):
+    """Return a scaled QPixmap for the adaptive app logo."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QPixmap
+
+    logo_path = get_logo_path(mode)
+    if logo_path.exists():
+        pix = QPixmap(str(logo_path))
+        if not pix.isNull():
+            return pix.scaled(
+                width,
+                height,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+    return get_icon("fa5s.wave-square", color=theme_manager.get_token("ACCENT_PRIMARY")).pixmap(width, height)
 
 
 def get_icon(name: str, color_key: str = "TEXT_SECONDARY", scale_factor: float = 1.0, size: int = 16, color: Optional[str] = None):

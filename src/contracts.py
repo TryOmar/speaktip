@@ -66,6 +66,7 @@ class TranscriptSegment:
     inference_latency_ms: float
     timestamp: datetime = field(default_factory=datetime.now)
     utterance_id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
+    is_starred: bool = False
 
 
 class CoachFeedback(BaseModel):

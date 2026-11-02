@@ -22,6 +22,9 @@ from src.gui.theme import (
     TEXT_SECONDARY,
     get_asset_path,
     get_icon,
+    get_logo_path,
+    get_logo_pixmap,
+    theme_manager,
 )
 
 if TYPE_CHECKING:
@@ -50,42 +53,14 @@ class TrayManager(QSystemTrayIcon):
 
     def _init_menu(self) -> None:
         self.menu = QMenu()
-        self.menu.setStyleSheet(
-            """
-            QMenu {
-                background-color: #111827;
-                color: #F9FAFB;
-                border: 1px solid #263042;
-                border-radius: 6px;
-                padding: 4px;
-            }
-            QMenu::item {
-                padding: 6px 20px 6px 12px;
-                border-radius: 4px;
-                font-size: 11px;
-                font-weight: 600;
-            }
-            QMenu::item:selected {
-                background-color: #1F2937;
-                color: #3B82F6;
-            }
-            QMenu::separator {
-                height: 1px;
-                background: #263042;
-                margin: 4px 6px;
-            }
-            """
-        )
 
         # 1. Open Dashboard
         self.act_show = QAction("SHOW STUDIO DASHBOARD", self)
-        self.act_show.setIcon(get_icon("fa5s.desktop", color=ACCENT_PRIMARY))
         self.act_show.triggered.connect(self._show_dashboard)
         self.menu.addAction(self.act_show)
 
         # 2. Toggle Mute
         self.act_mute = QAction("MUTE LISTENING (CTRL+ALT+M)", self)
-        self.act_mute.setIcon(get_icon("fa5s.microphone-slash", color=STATUS_PAUSED))
         self.act_mute.triggered.connect(self.main_window.toggle_mute)
         self.menu.addAction(self.act_mute)
 
@@ -93,37 +68,86 @@ class TrayManager(QSystemTrayIcon):
 
         # 3. Quick Navigate: Full Text Stream
         self.act_stream = QAction("FULL TEXT STREAM", self)
-        self.act_stream.setIcon(get_icon("fa5s.align-left", color=TEXT_PRIMARY))
         self.act_stream.triggered.connect(lambda: self._navigate_to(1))
         self.menu.addAction(self.act_stream)
 
         # 4. Quick Navigate: Journal
         self.act_journal = QAction("LEARNING JOURNAL", self)
-        self.act_journal.setIcon(get_icon("fa5s.book-open", color=TEXT_PRIMARY))
         self.act_journal.triggered.connect(lambda: self._navigate_to(2))
         self.menu.addAction(self.act_journal)
 
         # 5. Quick Navigate: Telemetry
         self.act_telemetry = QAction("HARDWARE TELEMETRY", self)
-        self.act_telemetry.setIcon(get_icon("fa5s.chart-line", color=TEXT_PRIMARY))
         self.act_telemetry.triggered.connect(lambda: self._navigate_to(3))
         self.menu.addAction(self.act_telemetry)
 
         # 6. Quick Navigate: Settings
         self.act_settings = QAction("SYSTEM SETTINGS", self)
-        self.act_settings.setIcon(get_icon("fa5s.cog", color=TEXT_PRIMARY))
         self.act_settings.triggered.connect(lambda: self._navigate_to(4))
         self.menu.addAction(self.act_settings)
 
         self.menu.addSeparator()
 
-        # 6. Exit
+        # 7. Exit
         self.act_exit = QAction("EXIT VOICE COACH", self)
-        self.act_exit.setIcon(get_icon("fa5s.power-off", color="#EF4444"))
         self.act_exit.triggered.connect(self.main_window.force_exit)
         self.menu.addAction(self.act_exit)
 
         self.setContextMenu(self.menu)
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        """Update context menu stylesheet and icons to match active theme."""
+        pal = theme_manager.get_palette()
+        bg_card = pal.get("BG_CARD", "#111827")
+        text_pri = pal.get("TEXT_PRIMARY", "#F9FAFB")
+        border_subtle = pal.get("BORDER_SUBTLE", "#263042")
+        bg_hover = pal.get("BG_CARD_HOVER", "#1F2937")
+        accent = pal.get("ACCENT_PRIMARY", "#3B82F6")
+
+        self.menu.setStyleSheet(
+            f"""
+            QMenu {{
+                background-color: {bg_card};
+                color: {text_pri};
+                border: 1px solid {border_subtle};
+                border-radius: 6px;
+                padding: 4px;
+            }}
+            QMenu::item {{
+                padding: 6px 20px 6px 12px;
+                border-radius: 4px;
+                font-size: 11px;
+                font-weight: 600;
+                color: {text_pri};
+            }}
+            QMenu::item:selected {{
+                background-color: {bg_hover};
+                color: {accent};
+            }}
+            QMenu::separator {{
+                height: 1px;
+                background: {border_subtle};
+                margin: 4px 6px;
+            }}
+            """
+        )
+
+        self.act_show.setIcon(get_icon("fa5s.desktop", color=accent))
+        if self._is_paused:
+            self.act_mute.setIcon(get_icon("fa5s.microphone", color=pal.get("STATUS_ACTIVE", "#10B981")))
+        else:
+            self.act_mute.setIcon(get_icon("fa5s.microphone-slash", color=pal.get("STATUS_PAUSED", "#F59E0B")))
+        self.act_stream.setIcon(get_icon("fa5s.align-left", color=text_pri))
+        self.act_journal.setIcon(get_icon("fa5s.book-open", color=text_pri))
+        self.act_telemetry.setIcon(get_icon("fa5s.chart-line", color=text_pri))
+        self.act_settings.setIcon(get_icon("fa5s.cog", color=text_pri))
+        self.act_exit.setIcon(get_icon("fa5s.power-off", color=pal.get("STATUS_ERROR", "#EF4444")))
+
+        # Update tray icon to adaptive logo pixmap
+        logo_pix = get_logo_pixmap(width=32, height=32)
+        if not logo_pix.isNull():
+            self.setIcon(QIcon(logo_pix))
 
     def _connect_signals(self) -> None:
         bridge.status_changed.connect(self._on_status_changed)

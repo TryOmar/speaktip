@@ -40,6 +40,7 @@ from src.gui.theme import (
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     get_icon,
+    theme_manager,
 )
 
 
@@ -111,6 +112,13 @@ class PlainStreamView(QWidget):
         self.copy_btn.setIcon(get_icon("fa5s.copy", color=TEXT_SECONDARY))
         self.copy_btn.clicked.connect(self._copy_all)
         t_layout.addWidget(self.copy_btn)
+
+        # Star Latest Button
+        self.star_btn = QPushButton("STAR LATEST")
+        self.star_btn.setObjectName("SecondaryButton")
+        self.star_btn.setIcon(get_icon("fa5r.star", color=TEXT_SECONDARY))
+        self.star_btn.clicked.connect(self._star_last_utterance)
+        t_layout.addWidget(self.star_btn)
 
         # Export Button
         self.export_btn = QPushButton("EXPORT .TXT")
@@ -219,6 +227,39 @@ class PlainStreamView(QWidget):
         """Copy full text to Windows clipboard."""
         QApplication.clipboard().setText(self.text_editor.toPlainText())
 
+    def _star_last_utterance(self) -> None:
+        """Star or bookmark the most recent utterance from stream."""
+        if not self._blocks:
+            return
+        last_block = self._blocks[-1]
+        if not last_block.sentences:
+            return
+        last_text = last_block.sentences[-1]
+
+        from src.journal import JournalWriter
+        writer = JournalWriter()
+        item = {
+            "time": last_block.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
+            "text": last_text,
+            "language": "en",
+            "status": "STARRED",
+            "mastered": False,
+        }
+        is_now_starred = writer.toggle_starred(item)
+        if is_now_starred:
+            self.star_btn.setIcon(get_icon("fa5s.star", color="#F59E0B"))
+            self.star_btn.setText("STARRED!")
+            QTimer.singleShot(1500, lambda: self.star_btn.setText("STAR LATEST"))
+        else:
+            self.star_btn.setIcon(get_icon("fa5r.star", color=TEXT_SECONDARY))
+            self.star_btn.setText("UNSTARRED")
+            QTimer.singleShot(1500, lambda: self.star_btn.setText("STAR LATEST"))
+
+        try:
+            bridge.starred_toggled.emit(last_text, is_now_starred)
+        except Exception:
+            pass
+
     def _export_txt(self) -> None:
         """Export full transcript document to a .txt file."""
         now_str = datetime.now().strftime("%Y-%m-%d_%H%M%S")
@@ -249,3 +290,13 @@ class PlainStreamView(QWidget):
         hours, rem = divmod(int(elapsed.total_seconds()), 3600)
         mins, secs = divmod(rem, 60)
         self.stat_duration.setText(f"SESSION DURATION: {hours:02d}:{mins:02d}:{secs:02d}")
+
+    def refresh_theme(self) -> None:
+        """Update toolbar button icons with active theme color."""
+        pal = theme_manager.get_palette()
+        text_sec = pal.get("TEXT_SECONDARY", TEXT_SECONDARY)
+        sort_icon = "fa5s.sort-amount-up" if getattr(self, "_newest_first", False) else "fa5s.sort-amount-down"
+        self.order_btn.setIcon(get_icon(sort_icon, color=text_sec))
+        self.copy_btn.setIcon(get_icon("fa5s.copy", color=text_sec))
+        self.star_btn.setIcon(get_icon("fa5r.star", color=text_sec))
+        self.clear_btn.setIcon(get_icon("fa5s.trash-alt", color=text_sec))

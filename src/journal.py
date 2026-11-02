@@ -7,9 +7,11 @@ to a per-day Markdown file under ``logs/``.
 
 from __future__ import annotations
 
+import json
 import threading
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 from src.contracts import CoachFeedback, TranscriptSegment
 
@@ -131,3 +133,158 @@ class JournalWriter:
                 f"| {feedback.reason} |\n"
             )
             self._append(path, row)
+
+    # -- Starred Bookmarks API ----------------------------------------------
+
+    @property
+    def starred_file(self) -> Path:
+        """Return the path to the starred corrections JSON file."""
+        return self._logs_dir / "starred_corrections.json"
+
+    def load_starred(self) -> List[Dict[str, Any]]:
+        """Load and return deduplicated starred items from JSON."""
+        with self._lock:
+            self._logs_dir.mkdir(parents=True, exist_ok=True)
+            if not self.starred_file.exists():
+                return []
+            try:
+                raw_data = json.loads(self.starred_file.read_text(encoding="utf-8"))
+                if not isinstance(raw_data, list):
+                    return []
+            except Exception:
+                return []
+
+            # Deduplicate by normalized (text, corrected)
+            seen = set()
+            deduped: List[Dict[str, Any]] = []
+            for item in raw_data:
+                if not isinstance(item, dict):
+                    continue
+                key = (
+                    str(item.get("text", "")).strip().lower(),
+                    str(item.get("corrected", "")).strip().lower(),
+                )
+                if key not in seen:
+                    seen.add(key)
+                    deduped.append(item)
+
+            # Persist clean deduplicated list if duplicates were detected
+            if len(deduped) != len(raw_data):
+                try:
+                    self.starred_file.write_text(
+                        json.dumps(deduped, indent=2, ensure_ascii=False),
+                        encoding="utf-8",
+                    )
+                except Exception:
+                    pass
+
+            return deduped
+
+    def save_starred(self, items: List[Dict[str, Any]]) -> None:
+        """Save a list of starred items directly to disk."""
+        with self._lock:
+            self._logs_dir.mkdir(parents=True, exist_ok=True)
+            self.starred_file.write_text(
+                json.dumps(items, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+
+    def add_starred(self, item: Dict[str, Any]) -> bool:
+        """Add an item to starred corrections without creating duplicates.
+
+        Returns True if newly added, False if updated existing item.
+        """
+        items = self.load_starred()
+        target_text = str(item.get("text", "")).strip().lower()
+        if not target_text:
+            return False
+
+        for existing in items:
+            if str(existing.get("text", "")).strip().lower() == target_text:
+                # Update existing with any fresh data
+                for k, v in item.items():
+                    if v:
+                        existing[k] = v
+                self.save_starred(items)
+                return False
+
+        items.append(item)
+        self.save_starred(items)
+        return True
+
+    def remove_starred(self, text_or_index: str | int) -> bool:
+        """Remove a starred item by string matching or row index.
+
+        Returns True if item was removed, False otherwise.
+        """
+        items = self.load_starred()
+        if isinstance(text_or_index, int):
+            if 0 <= text_or_index < len(items):
+                items.pop(text_or_index)
+                self.save_starred(items)
+                return True
+            return False
+
+        target = str(text_or_index).strip().lower()
+        new_items = [
+            it for it in items
+            if str(it.get("text", "")).strip().lower() != target
+            and str(it.get("original", "")).strip().lower() != target
+        ]
+        if len(new_items) != len(items):
+            self.save_starred(new_items)
+            return True
+        return False
+
+    def toggle_starred(self, item: Dict[str, Any]) -> bool:
+        """Toggle starred state for an item.
+
+        Returns True if item is now starred, False if removed.
+        """
+        target_text = str(item.get("text", "")).strip().lower()
+        if not target_text:
+            return False
+
+        items = self.load_starred()
+        for idx, existing in enumerate(items):
+            if str(existing.get("text", "")).strip().lower() == target_text:
+                items.pop(idx)
+                self.save_starred(items)
+                return False
+
+        item["status"] = "STARRED"
+        items.append(item)
+        self.save_starred(items)
+        return True
+
+    def is_starred(self, text: str) -> bool:
+        """Return True if text exists in starred items."""
+        target = text.strip().lower()
+        if not target:
+            return False
+        items = self.load_starred()
+        return any(
+            str(it.get("text", "")).strip().lower() == target
+            or str(it.get("original", "")).strip().lower() == target
+            for it in items
+        )
+
+    def mark_mastered(self, text: str, mastered: bool = True) -> bool:
+        """Mark an utterance rule as Mastered in starred corrections."""
+        target = text.strip().lower()
+        if not target:
+            return False
+        items = self.load_starred()
+        found = False
+        for it in items:
+            if (
+                str(it.get("text", "")).strip().lower() == target
+                or str(it.get("original", "")).strip().lower() == target
+            ):
+                it["mastered"] = mastered
+                it["status"] = "MASTERED" if mastered else "STARRED"
+                found = True
+
+        if found:
+            self.save_starred(items)
+        return found

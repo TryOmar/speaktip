@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QApplication, QLabel
 from src.contracts import AITelemetryRecord, CoachFeedback, SystemTelemetry, TranscriptSegment
 from src.gui.bridge import bridge
 from src.gui.main_window import MainWindow
+from src.gui.views.ai_analytics_view import AIAnalyticsView
 from src.gui.views.analytics_view import AnalyticsView
 from src.gui.views.dashboard_view import DashboardView
 from src.gui.views.journal_view import JournalView
@@ -98,12 +99,13 @@ def test_main_window_init(qtbot, qapp):
     assert "Voice Transcriber & English Coach" in window.windowTitle()
     assert window.minimumWidth() >= 1024
     assert window.minimumHeight() >= 680
-    assert window.stack.count() == 5
+    assert window.stack.count() == 6
     assert isinstance(window.stack.widget(0), DashboardView)
     assert isinstance(window.stack.widget(1), PlainStreamView)
     assert isinstance(window.stack.widget(2), JournalView)
     assert isinstance(window.stack.widget(3), AnalyticsView)
     assert isinstance(window.stack.widget(4), SettingsView)
+    assert isinstance(window.stack.widget(5), AIAnalyticsView)
 
 
 def test_main_window_navigation(qtbot, qapp):
@@ -133,6 +135,11 @@ def test_main_window_navigation(qtbot, qapp):
     window.switch_view(4)
     assert window.stack.currentIndex() == 4
     assert window.nav_buttons[4].isChecked()
+
+    # Switch to view 5 (AI Requests & Quotas)
+    window.switch_view(5)
+    assert window.stack.currentIndex() == 5
+    assert window.nav_buttons[5].isChecked()
 
 
 def test_main_window_mute_toggle(qtbot, qapp):

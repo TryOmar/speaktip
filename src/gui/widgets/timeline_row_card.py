@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.contracts import CoachFeedback, TranscriptSegment
+from src.gui.bridge import bridge
 from src.gui.theme import (
     ACCENT_PRIMARY,
     FONT_MONO,
@@ -38,6 +39,7 @@ from src.gui.theme import (
     get_icon,
     theme_manager,
 )
+from src.journal import JournalWriter
 
 ARABIC_RE = re.compile(r'[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]')
 
@@ -66,10 +68,21 @@ class TimelineRowCard(QFrame):
         self.feedback: Optional[CoachFeedback] = None
         self.is_latest = is_latest
         self.is_expanded = False
+        self.is_starred: bool = getattr(segment, "is_starred", False)
+        if not self.is_starred:
+            try:
+                self.is_starred = JournalWriter().is_starred(self.segment.text)
+            except Exception:
+                pass
 
         self.setObjectName("TimelineRowCard")
         self.setProperty("hasError", "false")
         self._init_ui()
+
+        try:
+            bridge.starred_toggled.connect(self._on_starred_toggled)
+        except Exception:
+            pass
 
     def _init_ui(self) -> None:
         root_layout = QHBoxLayout(self)
@@ -143,6 +156,7 @@ class TimelineRowCard(QFrame):
         # 1-Click Copy Button
         self.btn_copy = QPushButton()
         self.btn_copy.setFixedSize(24, 24)
+        self.btn_copy.setToolTip("Copy Text")
         self.btn_copy.setIcon(get_icon("fa5s.copy", TEXT_MUTED, scale_factor=0.85))
         self.btn_copy.setStyleSheet(
             "QPushButton { background: transparent; border: none; border-radius: 4px; padding: 2px; } "
@@ -150,6 +164,18 @@ class TimelineRowCard(QFrame):
         )
         self.btn_copy.clicked.connect(self._copy_text)
         meta_row.addWidget(self.btn_copy)
+
+        # Interactive Star Bookmark Button
+        self.btn_star = QPushButton()
+        self.btn_star.setFixedSize(24, 24)
+        self.btn_star.setToolTip("Bookmark to Starred")
+        self.btn_star.setStyleSheet(
+            "QPushButton { background: transparent; border: none; border-radius: 4px; padding: 2px; } "
+            "QPushButton:hover { background-color: rgba(255, 255, 255, 0.08); }"
+        )
+        self._update_star_icon()
+        self.btn_star.clicked.connect(self.toggle_star)
+        meta_row.addWidget(self.btn_star)
 
         right_col.addLayout(meta_row)
 
@@ -287,7 +313,68 @@ class TimelineRowCard(QFrame):
             self.drawer.hide()
             self.is_expanded = False
 
+        if self.is_starred:
+            try:
+                JournalWriter().add_starred({
+                    "time": self.segment.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
+                    "text": self.segment.text,
+                    "language": self.segment.detected_language or "en",
+                    "corrected": feedback.corrected if feedback else "",
+                    "better_native_alternative": feedback.better_native_alternative if feedback else "",
+                    "reason": feedback.reason if feedback else "",
+                    "category": getattr(feedback, "category", "Grammar") if feedback else "Grammar",
+                    "status": "STARRED",
+                    "mastered": False,
+                })
+            except Exception:
+                pass
+
         self._render_text()
+
+    def _update_star_icon(self) -> None:
+        """Update star icon appearance based on current is_starred state."""
+        if self.is_starred:
+            self.btn_star.setIcon(get_icon("fa5s.star", "#F59E0B", scale_factor=0.85))
+        else:
+            self.btn_star.setIcon(get_icon("fa5r.star", TEXT_MUTED, scale_factor=0.85))
+
+    def toggle_star(self) -> None:
+        """Toggle star bookmark state, update UI icon, and persist to starred_corrections.json."""
+        self.is_starred = not self.is_starred
+        self._update_star_icon()
+
+        item = {
+            "time": self.segment.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
+            "text": self.segment.text,
+            "language": self.segment.detected_language or "en",
+            "corrected": self.feedback.corrected if self.feedback else "",
+            "better_native_alternative": self.feedback.better_native_alternative if self.feedback else "",
+            "reason": self.feedback.reason if self.feedback else "",
+            "category": getattr(self.feedback, "category", "Grammar") if self.feedback else "Grammar",
+            "status": "STARRED" if self.is_starred else "REMOVED",
+            "mastered": False,
+        }
+        writer = JournalWriter()
+        if self.is_starred:
+            writer.add_starred(item)
+        else:
+            writer.remove_starred(self.segment.text)
+
+        try:
+            bridge.starred_toggled.emit(self.segment.text, self.is_starred)
+        except Exception:
+            pass
+
+    def _save_bookmark(self) -> None:
+        """Backward-compatibility alias."""
+        self.toggle_star()
+
+    def _on_starred_toggled(self, text: str, is_starred: bool) -> None:
+        """Synchronize star icon when bookmark status changes externally."""
+        if self.segment and self.segment.text.strip().lower() == text.strip().lower():
+            if self.is_starred != is_starred:
+                self.is_starred = is_starred
+                self._update_star_icon()
 
     def _copy_text(self) -> None:
         txt = self.segment.text

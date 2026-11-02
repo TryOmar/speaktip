@@ -31,6 +31,8 @@ from src.gui.theme import (
     TEXT_SECONDARY,
     get_asset_path,
     get_icon,
+    get_logo_pixmap,
+    theme_manager,
 )
 
 if TYPE_CHECKING:
@@ -52,17 +54,10 @@ class FramelessTitleBar(QFrame):
         layout.setContentsMargins(12, 0, 8, 0)
         layout.setSpacing(10)
 
-        # 1. App Icon
-        icon_path = get_asset_path("app_logo.png")
-        icon_lbl = QLabel()
-        if icon_path.exists():
-            pix = QPixmap(str(icon_path)).scaled(
-                18, 18, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
-            )
-            icon_lbl.setPixmap(pix)
-        else:
-            icon_lbl.setPixmap(get_icon("fa5s.wave-square", color=ACCENT_PRIMARY).pixmap(16, 16))
-        layout.addWidget(icon_lbl)
+        # 1. App Icon (Adaptive Light / Dark Logo)
+        self.icon_lbl = QLabel()
+        self.icon_lbl.setPixmap(get_logo_pixmap(width=18, height=18))
+        layout.addWidget(self.icon_lbl)
 
         # 2. Window Title
         self.title_lbl = QLabel("VOICE COACH PRO")
@@ -122,30 +117,53 @@ class FramelessTitleBar(QFrame):
 
         bridge.status_changed.connect(self._on_status_changed)
         bridge.telemetry_updated.connect(self._on_telemetry_updated)
+        self.refresh_theme()
 
     def _on_telemetry_updated(self, telem: object) -> None:
         accuracy = getattr(telem, "english_accuracy_percent", 100.0)
+        pal = theme_manager.get_palette()
+        active_col = pal.get("STATUS_ACTIVE", "#10B981")
         if accuracy >= 95.0:
             self.flow_pill.setText(f"FLOW STATE • {accuracy:.1f}% CLEAN")
+            self.flow_pill.setStyleSheet(
+                f"background-color: rgba(16, 185, 129, 0.12); color: {active_col}; "
+                f"border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 9px; "
+                f"padding: 1px 8px; font-size: 9px; font-weight: 700; letter-spacing: 0.5px;"
+            )
             self.flow_pill.show()
         else:
             self.flow_pill.hide()
 
     def _on_status_changed(self, is_paused: bool) -> None:
+        pal = theme_manager.get_palette()
+        active_col = pal.get("STATUS_ACTIVE", "#10B981")
+        paused_col = pal.get("STATUS_PAUSED", "#F59E0B")
         if is_paused:
             self.status_pill.setText("MUTED")
             self.status_pill.setStyleSheet(
-                "background-color: rgba(245, 158, 11, 0.15); color: #F59E0B; "
-                "border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 9px; "
-                "padding: 1px 8px; font-size: 9px; font-weight: 700; letter-spacing: 0.5px;"
+                f"background-color: rgba(245, 158, 11, 0.15); color: {paused_col}; "
+                f"border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 9px; "
+                f"padding: 1px 8px; font-size: 9px; font-weight: 700; letter-spacing: 0.5px;"
             )
         else:
             self.status_pill.setText("ACTIVE")
             self.status_pill.setStyleSheet(
-                "background-color: rgba(16, 185, 129, 0.15); color: #10B981; "
-                "border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 9px; "
-                "padding: 1px 8px; font-size: 9px; font-weight: 700; letter-spacing: 0.5px;"
+                f"background-color: rgba(16, 185, 129, 0.15); color: {active_col}; "
+                f"border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 9px; "
+                f"padding: 1px 8px; font-size: 9px; font-weight: 700; letter-spacing: 0.5px;"
             )
+
+    def refresh_theme(self) -> None:
+        """Update logo pixmap, button icons, and status badge styles for active theme."""
+        pal = theme_manager.get_palette()
+        text_sec = pal.get("TEXT_SECONDARY", "#94A3B8")
+        self.icon_lbl.setPixmap(get_logo_pixmap(width=18, height=18))
+        self.btn_min.setIcon(get_icon("fa5s.minus", color=text_sec, scale_factor=0.7))
+        max_icon = "fa5s.clone" if self.main_window.isMaximized() else "fa5s.square"
+        self.btn_max.setIcon(get_icon(max_icon, color=text_sec, scale_factor=0.6))
+        self.btn_close.setIcon(get_icon("fa5s.times", color=text_sec, scale_factor=0.8))
+        is_paused = getattr(self.main_window, "_is_paused", False)
+        self._on_status_changed(is_paused)
 
     def _toggle_maximize(self) -> None:
         if self.main_window.isMaximized():

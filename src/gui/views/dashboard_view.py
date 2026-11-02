@@ -202,6 +202,11 @@ class DashboardView(QWidget):
         self._latest_card = None
 
     def refresh_theme(self) -> None:
-        """Re-apply dynamic theme tokens to all active timeline cards."""
+        """Re-apply dynamic theme tokens to all active timeline cards and child widgets."""
+        if hasattr(self, "hero_banner") and hasattr(self.hero_banner, "refresh_theme"):
+            self.hero_banner.refresh_theme()
+        if hasattr(self, "waveform") and hasattr(self.waveform, "update"):
+            self.waveform.update()
         for card in self._all_cards:
-            card.refresh_theme()
+            if hasattr(card, "refresh_theme"):
+                card.refresh_theme()

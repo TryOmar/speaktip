@@ -87,6 +87,13 @@ def test_header_and_hero_banner(qtbot, qapp):
     hero.btn_launch_hud.click()
     assert signal_fired == [True]
 
+    # Hero Banner status pill updates
+    assert hero.lbl_status_text.text() == "Hotkeys Active"
+    hero._on_status_changed(True)
+    assert hero.lbl_status_text.text() == "Mic Paused"
+    hero._on_status_changed(False)
+    assert hero.lbl_status_text.text() == "Hotkeys Active"
+
 
 def test_timeline_newest_at_top_and_bidi(qtbot, qapp):
     """Test DashboardView timeline inserts newest at index 0 and applies BiDi isolation."""

@@ -32,6 +32,7 @@ from src.gui.theme import (
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     get_icon,
+    theme_manager,
 )
 
 
@@ -66,79 +67,121 @@ class CmdKModal(QDialog):
         self._filtered_commands: List[CommandItem] = []
 
         self._init_ui()
+        self.refresh_theme()
 
     def _init_ui(self) -> None:
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
 
-        # Card container with dark border
-        card = QFrame(self)
-        card.setStyleSheet(
-            f"""
-            QFrame {{
-                background-color: {BG_SURFACE};
-                border: 1px solid #3B82F6;
-                border-radius: 10px;
-            }}
-            """
-        )
-        card_layout = QVBoxLayout(card)
+        # Card container
+        self.card = QFrame(self)
+        self.card.setObjectName("CmdKCard")
+        card_layout = QVBoxLayout(self.card)
         card_layout.setContentsMargins(12, 12, 12, 12)
         card_layout.setSpacing(10)
 
         # 1. Search Bar
-        search_box = QFrame()
-        search_box.setStyleSheet(
-            f"background-color: {BG_PRIMARY}; border: 1px solid {BORDER_SUBTLE}; border-radius: 6px; padding: 4px 8px;"
-        )
-        s_layout = QHBoxLayout(search_box)
+        self.search_box = QFrame(self.card)
+        self.search_box.setObjectName("CmdKSearchBox")
+        s_layout = QHBoxLayout(self.search_box)
         s_layout.setContentsMargins(4, 2, 4, 2)
         s_layout.setSpacing(8)
 
-        search_icon = QLabel()
-        search_icon.setPixmap(get_icon("fa5s.search", color=ACCENT_PRIMARY).pixmap(14, 14))
-        s_layout.addWidget(search_icon)
+        self.search_icon = QLabel()
+        s_layout.addWidget(self.search_icon)
 
         self.search_edit = QLineEdit()
+        self.search_edit.setObjectName("CmdKSearchInput")
         self.search_edit.setPlaceholderText("Type a command or jump to view... (ESC to close)")
-        self.search_edit.setStyleSheet(
-            f"border: none; background: transparent; color: {TEXT_PRIMARY}; font-size: 13px; font-weight: 500;"
-        )
         self.search_edit.textChanged.connect(self._filter_commands)
         s_layout.addWidget(self.search_edit, stretch=1)
 
-        card_layout.addWidget(search_box)
+        card_layout.addWidget(self.search_box)
 
         # 2. Results List
-        self.list_widget = QListWidget()
-        self.list_widget.setStyleSheet(
-            f"""
-            QListWidget {{
-                background-color: transparent;
-                border: none;
-                color: {TEXT_PRIMARY};
-                font-size: 12px;
-            }}
-            QListWidget::item {{
-                padding: 8px 10px;
-                border-radius: 6px;
-                margin-bottom: 2px;
-            }}
-            QListWidget::item:selected {{
-                background-color: {BG_ELEVATED};
-                color: {ACCENT_PRIMARY};
-            }}
-            """
-        )
+        self.list_widget = QListWidget(self.card)
+        self.list_widget.setObjectName("CmdKList")
         self.list_widget.itemActivated.connect(self._execute_selected)
         card_layout.addWidget(self.list_widget, stretch=1)
 
         # 3. Footer hint
-        footer = QLabel("Navigate: Up / Down    Select: Enter    Dismiss: Esc")
-        footer.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 10px; font-weight: 600; padding-top: 4px;")
-        card_layout.addWidget(footer)
+        self.footer = QLabel("Navigate: Up / Down    Select: Enter    Dismiss: Esc")
+        card_layout.addWidget(self.footer)
 
-        outer_layout.addWidget(card)
+        outer_layout.addWidget(self.card)
+
+    def refresh_theme(self) -> None:
+        """Update palette tokens, inline styling, and icons for active theme."""
+        pal = theme_manager.get_palette()
+        bg_card = pal.get("BG_CARD", "#131B2E")
+        border_hero = pal.get("BORDER_HERO", "#2563EB")
+        bg_diff = pal.get("BG_DIFF_BOX", "#0E1525")
+        border_subtle = pal.get("BORDER_SUBTLE", "#1E293B")
+        text_pri = pal.get("TEXT_PRIMARY", "#F8FAFC")
+        text_sec = pal.get("TEXT_SECONDARY", "#94A3B8")
+        accent = pal.get("ACCENT_PRIMARY", "#4F46E5")
+        bg_hover = pal.get("BG_CARD_HOVER", "#182238")
+        bg_elev = pal.get("BG_HERO", pal.get("BG_CARD_HOVER", "#131C31"))
+
+        self.card.setStyleSheet(
+            f"""
+            QFrame#CmdKCard {{
+                background-color: {bg_card};
+                border: 1px solid {border_hero};
+                border-radius: 10px;
+            }}
+            """
+        )
+        self.search_box.setStyleSheet(
+            f"""
+            QFrame#CmdKSearchBox {{
+                background-color: {bg_diff};
+                border: 1px solid {border_subtle};
+                border-radius: 6px;
+                padding: 4px 8px;
+            }}
+            """
+        )
+        self.search_icon.setPixmap(get_icon("fa5s.search", color=accent).pixmap(14, 14))
+        self.search_edit.setStyleSheet(
+            f"""
+            QLineEdit#CmdKSearchInput {{
+                border: none;
+                background: transparent;
+                color: {text_pri};
+                font-size: 13px;
+                font-weight: 500;
+            }}
+            """
+        )
+        self.list_widget.setStyleSheet(
+            f"""
+            QListWidget#CmdKList {{
+                background-color: transparent;
+                border: none;
+                color: {text_pri};
+                font-size: 12px;
+            }}
+            QListWidget#CmdKList::item {{
+                padding: 8px 10px;
+                border-radius: 6px;
+                margin-bottom: 2px;
+                color: {text_pri};
+            }}
+            QListWidget#CmdKList::item:hover {{
+                background-color: {bg_hover};
+            }}
+            QListWidget#CmdKList::item:selected {{
+                background-color: {bg_elev};
+                color: {accent};
+            }}
+            """
+        )
+        self.footer.setStyleSheet(
+            f"color: {text_sec}; font-size: 10px; font-weight: 600; padding-top: 4px;"
+        )
+        # Refresh rendered command items
+        self._filter_commands(self.search_edit.text())
 
     def register_command(
         self,
@@ -154,6 +197,7 @@ class CmdKModal(QDialog):
 
     def show_centered(self, parent_window: QWidget) -> None:
         """Position modal in the upper-center of the parent window and focus search."""
+        self.refresh_theme()
         self.search_edit.clear()
         self._filter_commands("")
         geo = parent_window.geometry()
@@ -169,12 +213,14 @@ class CmdKModal(QDialog):
         query = text.strip().lower()
         self.list_widget.clear()
         self._filtered_commands = []
+        pal = theme_manager.get_palette()
+        text_sec = pal.get("TEXT_SECONDARY", "#94A3B8")
 
         for cmd in self._all_commands:
             if not query or query in cmd.title.lower() or query in cmd.category.lower():
                 self._filtered_commands.append(cmd)
                 item = QListWidgetItem()
-                item.setIcon(get_icon(cmd.icon_name, color=TEXT_SECONDARY))
+                item.setIcon(get_icon(cmd.icon_name, color=text_sec))
                 label = f"[{cmd.category.upper()}]  {cmd.title}"
                 if cmd.shortcut:
                     label += f"   ({cmd.shortcut})"

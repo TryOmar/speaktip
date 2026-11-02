@@ -10,7 +10,7 @@ Strictly zero emojis.
     outline: none;
 }
 
-QMainWindow, QWidget#CentralWorkspace, QWidget#DashboardView, QWidget#PlainStreamView, QWidget#JournalView, QWidget#AnalyticsView, QWidget#SettingsView, QScrollArea, QWidget#ScrollViewport {
+QMainWindow, QWidget#CentralWorkspace, QWidget#DashboardView, QWidget#PlainStreamView, QWidget#JournalView, QWidget#AnalyticsView, QWidget#SettingsView, QWidget#AIAnalyticsView, QScrollArea, QWidget#ScrollViewport {
     background-color: #F8FAFC;
     color: #0F172A;
     border: none;
@@ -71,12 +71,19 @@ QPushButton#NavButton[active="true"], QPushButton#NavButton:checked {
     font-weight: 600;
 }
 
-/* ── Milestone Card ── */
-QFrame#MilestoneCard {
+/* ── Milestone Card, Metric Card & Telemetry Cards ── */
+QFrame#MilestoneCard, QFrame#MetricCard, QFrame#FluencyVelocityCard, QFrame#FrictionPatternCard, QFrame#L1TransferPanel {
     background-color: #FFFFFF;
     border: 1px solid #E2E8F0;
     border-radius: 10px;
     padding: 10px;
+}
+
+QFrame#FrictionPatternRow {
+    background-color: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 6px;
+    padding: 8px 12px;
 }
 
 QLabel#CardTitle {
@@ -414,4 +421,94 @@ QProgressBar {
 QProgressBar::chunk {
     background-color: #059669;
     border-radius: 3px;
+}
+
+/* ── Context Menus & Popups ── */
+QMenu {
+    background-color: #FFFFFF;
+    color: #0F172A;
+    border: 1px solid #E2E8F0;
+    border-radius: 6px;
+    padding: 4px;
+}
+
+QMenu::item {
+    padding: 6px 20px 6px 12px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #0F172A;
+}
+
+QMenu::item:selected {
+    background-color: #F8FAFC;
+    color: #4F46E5;
+}
+
+QMenu::separator {
+    height: 1px;
+    background: #E2E8F0;
+    margin: 4px 6px;
+}
+
+/* ── Command Palette Modal ── */
+QFrame#CmdKCard {
+    background-color: #FFFFFF;
+    border: 1px solid #C7D2FE;
+    border-radius: 10px;
+}
+
+QFrame#CmdKSearchBox {
+    background-color: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 6px;
+}
+
+QLineEdit#CmdKSearchInput {
+    border: none;
+    background: transparent;
+    color: #0F172A;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+QListWidget#CmdKList {
+    background-color: transparent;
+    border: none;
+    color: #0F172A;
+    font-size: 12px;
+}
+
+QListWidget#CmdKList::item {
+    padding: 8px 10px;
+    border-radius: 6px;
+    margin-bottom: 2px;
+    color: #0F172A;
+}
+
+QListWidget#CmdKList::item:hover {
+    background-color: #F8FAFC;
+}
+
+QListWidget#CmdKList::item:selected {
+    background-color: #EEF2FF;
+    color: #4F46E5;
+}
+
+/* ── AI Inspector Drawer ── */
+QFrame#AIInspectorDrawer {
+    background-color: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 6px;
+    padding: 6px;
+}
+
+QPlainTextEdit#AIInspectorCode {
+    background-color: #F8FAFC;
+    color: #059669;
+    font-family: "Cascadia Code", "Consolas", monospace;
+    font-size: 11px;
+    border: 1px solid #E2E8F0;
+    border-radius: 4px;
+    padding: 4px;
 }

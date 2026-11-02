@@ -47,10 +47,12 @@ from src.gui.theme import (
     TEXT_SECONDARY,
     get_asset_path,
     get_icon,
+    get_logo_pixmap,
     load_stylesheet,
     theme_manager,
 )
 from src.gui.tray_manager import TrayManager
+from src.gui.views.ai_analytics_view import AIAnalyticsView
 from src.gui.views.analytics_view import AnalyticsView
 from src.gui.views.dashboard_view import DashboardView
 from src.gui.views.journal_view import JournalView
@@ -131,14 +133,7 @@ class MainWindow(QMainWindow):
         brand_layout.setSpacing(10)
 
         self.logo_label = QLabel()
-        logo_path = get_asset_path("app_logo.png")
-        if logo_path.exists():
-            pix = QPixmap(str(logo_path)).scaled(
-                32, 32, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
-            )
-            self.logo_label.setPixmap(pix)
-        else:
-            self.logo_label.setPixmap(get_icon("fa5s.wave-square", ACCENT_PRIMARY).pixmap(28, 28))
+        self.logo_label.setPixmap(get_logo_pixmap(width=32, height=32))
         brand_layout.addWidget(self.logo_label)
 
         brand_text_layout = QVBoxLayout()
@@ -165,6 +160,7 @@ class MainWindow(QMainWindow):
             ("Grammar Journal", "fa5s.book-open", 2),
             ("Hardware Metrics", "fa5s.chart-bar", 3),
             ("System Settings", "fa5s.cog", 4),
+            ("AI Requests & Quotas", "fa5s.brain", 5),
         ]
 
         self.nav_buttons = []
@@ -237,12 +233,14 @@ class MainWindow(QMainWindow):
         self.view_journal = JournalView(parent=self)
         self.view_analytics = AnalyticsView(self)
         self.view_settings = SettingsView(parent=self)
+        self.view_ai_analytics = AIAnalyticsView(parent=self)
 
         self.stack.addWidget(self.view_dashboard)   # Index 0
         self.stack.addWidget(self.view_plain)       # Index 1
         self.stack.addWidget(self.view_journal)     # Index 2
         self.stack.addWidget(self.view_analytics)   # Index 3
         self.stack.addWidget(self.view_settings)    # Index 4
+        self.stack.addWidget(self.view_ai_analytics) # Index 5
 
         root_layout.addWidget(self.stack, stretch=1)
         main_vbox.addWidget(body_widget, stretch=1)
@@ -257,6 +255,7 @@ class MainWindow(QMainWindow):
         self.cmd_k.register_command("Jump to Learning Journal", "Navigation", "Ctrl+3", "fa5s.book-open", lambda: self.switch_view(2))
         self.cmd_k.register_command("Jump to Hardware Metrics", "Navigation", "Ctrl+4", "fa5s.chart-bar", lambda: self.switch_view(3))
         self.cmd_k.register_command("Jump to System Settings", "Navigation", "Ctrl+5", "fa5s.cog", lambda: self.switch_view(4))
+        self.cmd_k.register_command("Jump to AI Requests & Quotas", "Navigation", "Ctrl+6", "fa5s.brain", lambda: self.switch_view(5))
         self.cmd_k.register_command("Toggle Mute Microphone", "Audio", "Ctrl+Alt+M", "fa5s.microphone-slash", self.toggle_mute)
         self.cmd_k.register_command("Toggle Stealth Floating HUD", "HUD", "Alt+H", "fa5s.external-link-alt", self.toggle_compact_hud)
         self.cmd_k.register_command("Toggle Theme (Dark / Light)", "Appearance", "", "fa5s.adjust", self._toggle_theme)
@@ -277,15 +276,65 @@ class MainWindow(QMainWindow):
     def _toggle_theme(self) -> None:
         """Toggle active theme between Dark Obsidian and Whisper Light."""
         new_mode = theme_manager.toggle_theme(self)
-        if new_mode == "light":
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        """Propagate active theme across brand logo, title bar, controls, views, and tray."""
+        pal = theme_manager.get_palette()
+        mode = theme_manager.current_mode
+
+        if mode == "light":
             self.btn_theme_toggle.setText("Theme: Whisper Light")
-            self.btn_theme_toggle.setIcon(get_icon("fa5s.sun", TEXT_SECONDARY))
+            self.btn_theme_toggle.setIcon(get_icon("fa5s.sun", pal.get("TEXT_SECONDARY")))
         else:
             self.btn_theme_toggle.setText("Theme: Obsidian Dark")
-            self.btn_theme_toggle.setIcon(get_icon("fa5s.moon", TEXT_SECONDARY))
+            self.btn_theme_toggle.setIcon(get_icon("fa5s.moon", pal.get("TEXT_SECONDARY")))
 
-        if hasattr(self.view_dashboard, "refresh_theme"):
-            self.view_dashboard.refresh_theme()
+        # Update brand logo
+        self.logo_label.setPixmap(get_logo_pixmap(width=32, height=32))
+
+        # Update custom frameless titlebar
+        if hasattr(self, "title_bar") and hasattr(self.title_bar, "refresh_theme"):
+            self.title_bar.refresh_theme()
+
+        # Update navigation rail button icons
+        nav_icons = [
+            "fa5s.home",
+            "fa5s.align-left",
+            "fa5s.book-open",
+            "fa5s.chart-bar",
+            "fa5s.cog",
+            "fa5s.brain",
+        ]
+        for i, icon_name in enumerate(nav_icons):
+            if i < len(self.nav_buttons):
+                self.nav_buttons[i].setIcon(get_icon(icon_name, pal.get("TEXT_SECONDARY")))
+
+        # Update mute button icon
+        if self._is_paused:
+            self.mute_rail_btn.setIcon(get_icon("fa5s.play", pal.get("STATUS_PAUSED")))
+        else:
+            self.mute_rail_btn.setIcon(get_icon("fa5s.microphone", pal.get("STATUS_ACTIVE")))
+
+        # Update stacked views
+        for view in (
+            self.view_dashboard,
+            self.view_plain,
+            self.view_journal,
+            self.view_analytics,
+            self.view_settings,
+            self.view_ai_analytics,
+        ):
+            if hasattr(view, "refresh_theme"):
+                view.refresh_theme()
+
+        # Update command palette
+        if hasattr(self, "cmd_k") and hasattr(self.cmd_k, "refresh_theme"):
+            self.cmd_k.refresh_theme()
+
+        # Update system tray
+        if hasattr(self, "tray") and hasattr(self.tray, "refresh_theme"):
+            self.tray.refresh_theme()
 
     def _setup_shortcuts(self) -> None:
         self.hotkey_mute = QShortcut(QKeySequence("Ctrl+Alt+M"), self)
@@ -297,7 +346,7 @@ class MainWindow(QMainWindow):
         self.hotkey_hud = QShortcut(QKeySequence("Alt+H"), self)
         self.hotkey_hud.activated.connect(self.toggle_compact_hud)
 
-        for i in range(5):
+        for i in range(6):
             sc = QShortcut(QKeySequence(f"Ctrl+{i+1}"), self)
             sc.activated.connect(lambda idx=i: self.switch_view(idx))
 

@@ -32,6 +32,7 @@ from src.gui.theme import (
     TEXT_MUTED,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    theme_manager,
 )
 
 
@@ -56,16 +57,21 @@ class SparklineBarWidget(QWidget):
         gap = 4
         h = self.height() - 4
 
+        pal = theme_manager.get_palette()
+        track_col = QColor(pal.get("BORDER_SUBTLE", "#334155"))
+        active_amber = QColor(pal.get("STATUS_PAUSED", STATUS_AMBER))
+        active_emerald = QColor(pal.get("STATUS_ACTIVE", STATUS_EMERALD))
+
         for i, val in enumerate(self._values[-7:]):
             x = i * (bar_w + gap) + 1
             bar_h = max(2, int((val / max_val) * (h - 2)))
             y = self.height() - bar_h - 2
 
-            # Color gradient: earlier days darker, latest day highlighted
+            # Color gradient: earlier days subtle track, latest day highlighted
             if i == len(self._values[-7:]) - 1:
-                painter.setBrush(QColor(STATUS_AMBER if val > 2 else STATUS_EMERALD))
+                painter.setBrush(active_amber if val > 2 else active_emerald)
             else:
-                painter.setBrush(QColor("#334155"))
+                painter.setBrush(track_col)
 
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawRoundedRect(QRect(x, y, bar_w, bar_h), 1, 1)
@@ -87,14 +93,7 @@ class FrictionPatternRow(QFrame):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setStyleSheet(
-            f"FrictionPatternRow {{ "
-            f"  background-color: {BG_ELEVATED}; "
-            f"  border: 1px solid {BORDER_SUBTLE}; "
-            f"  border-radius: 6px; "
-            f"  padding: 8px 12px; "
-            f"}}"
-        )
+        self.setObjectName("FrictionPatternRow")
         self.active_count = active_count
         self._init_ui(title, arabic_root, example, sparkline_data, trend_pct)
 
@@ -177,14 +176,6 @@ class L1TransferPatternPanel(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("L1TransferPanel")
-        self.setStyleSheet(
-            f"QFrame#L1TransferPanel {{ "
-            f"  background-color: {BG_SURFACE}; "
-            f"  border: 1px solid {BORDER_SUBTLE}; "
-            f"  border-radius: 10px; "
-            f"  padding: 12px; "
-            f"}}"
-        )
         self._init_ui()
 
     def _init_ui(self) -> None:

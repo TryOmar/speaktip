@@ -200,7 +200,7 @@ class AnalyticsView(QWidget):
         self.plot_hardware.showGrid(x=True, y=True, alpha=0.15)
         self.plot_hardware.setLabel("left", "Utilization", color=text_col)
         self.plot_hardware.setLabel("bottom", "Telemetry Timeline", color=text_col)
-        self.plot_hardware.addLegend(offset=(10, 10))
+        self.legend_hw = self.plot_hardware.addLegend(offset=(10, 10))
 
         self.curve_vram = self.plot_hardware.plot(
             pen=pg.mkPen(color=STATUS_ACTIVE, width=2),
@@ -215,6 +215,7 @@ class AnalyticsView(QWidget):
 
         self.scroll_area.setWidget(content)
         root_layout.addWidget(self.scroll_area)
+        self.refresh_theme()
 
     def _connect_signals(self) -> None:
         bridge.telemetry_updated.connect(self._on_telemetry_updated)
@@ -279,3 +280,48 @@ class AnalyticsView(QWidget):
                 f"{self._category_counts['Preposition']} Prep | "
                 f"{self._category_counts['Other']} Other"
             )
+
+    def refresh_theme(self) -> None:
+        """Update pyqtgraph plots, background colors, axis pens, and metric card styles for active theme."""
+        pal = theme_manager.get_palette()
+        chart_bg = pal.get("BG_CARD", "#131B2E")
+        text_col = pal.get("TEXT_SECONDARY", "#94A3B8")
+        border_col = pal.get("BORDER_SUBTLE", "#1E293B")
+        accent_col = pal.get("ACCENT_PRIMARY", "#4F46E5")
+        active_col = pal.get("STATUS_ACTIVE", "#10B981")
+        paused_col = pal.get("STATUS_PAUSED", "#F59E0B")
+
+        # 1. Latency Plot
+        self.plot_latency.setBackground(chart_bg)
+        self.plot_latency.setLabel("left", "Latency", units="ms", color=text_col)
+        self.plot_latency.setLabel("bottom", "Recent Utterances", color=text_col)
+        plot_item_lat = self.plot_latency.getPlotItem()
+        for ax_name in ("left", "bottom"):
+            ax = plot_item_lat.getAxis(ax_name)
+            ax.setTextPen(text_col)
+            ax.setPen(border_col)
+
+        # 2. Hardware Plot
+        self.plot_hardware.setBackground(chart_bg)
+        self.plot_hardware.setLabel("left", "Utilization", color=text_col)
+        self.plot_hardware.setLabel("bottom", "Telemetry Timeline", color=text_col)
+        plot_item_hw = self.plot_hardware.getPlotItem()
+        for ax_name in ("left", "bottom"):
+            ax = plot_item_hw.getAxis(ax_name)
+            ax.setTextPen(text_col)
+            ax.setPen(border_col)
+
+        if hasattr(self, "legend_hw") and self.legend_hw is not None:
+            self.legend_hw.setBrush(pg.mkBrush(chart_bg))
+            self.legend_hw.setPen(pg.mkPen(border_col))
+            self.legend_hw.setLabelTextColor(text_col)
+
+        # 3. Curves
+        self.curve_latency.setPen(pg.mkPen(color=accent_col, width=2))
+        self.curve_vram.setPen(pg.mkPen(color=active_col, width=2))
+        self.curve_cpu.setPen(pg.mkPen(color=paused_col, width=2, style=Qt.PenStyle.DashLine))
+
+        # 4. Metric Cards
+        for card in (self.card_latency, self.card_vram, self.card_cpu, self.card_accuracy):
+            if hasattr(card, "refresh_theme"):
+                card.refresh_theme()

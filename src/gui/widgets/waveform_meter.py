@@ -21,6 +21,7 @@ from src.gui.theme import (
     STATUS_PAUSED,
     TEXT_MUTED,
     TEXT_SECONDARY,
+    theme_manager,
 )
 
 
@@ -78,11 +79,17 @@ class WaveformMeterWidget(QFrame):
         w = self.width()
         h = self.height()
 
+        pal = theme_manager.get_palette()
+        status_paused = pal.get("STATUS_PAUSED", STATUS_PAUSED)
+        status_active = pal.get("STATUS_ACTIVE", STATUS_ACTIVE)
+        text_muted = pal.get("TEXT_MUTED", TEXT_MUTED)
+        accent_col = pal.get("ACCENT_PRIMARY", ACCENT_PRIMARY)
+
         # Status text on the left (fixed ~180px area)
         painter.setFont(QFont(FONT_MONO, 8, QFont.Weight.Bold))
 
         if self._is_paused:
-            painter.setPen(QColor(STATUS_PAUSED))
+            painter.setPen(QColor(status_paused))
             painter.drawText(
                 16, 0, 260, h,
                 Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
@@ -90,7 +97,7 @@ class WaveformMeterWidget(QFrame):
             )
             waveform_start_x = 280
         elif self._current_vad >= 0.5:
-            painter.setPen(QColor(STATUS_ACTIVE))
+            painter.setPen(QColor(status_active))
             painter.drawText(
                 16, 0, 200, h,
                 Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
@@ -98,7 +105,7 @@ class WaveformMeterWidget(QFrame):
             )
             waveform_start_x = 210
         else:
-            painter.setPen(QColor(TEXT_MUTED))
+            painter.setPen(QColor(text_muted))
             painter.drawText(
                 16, 0, 180, h,
                 Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
@@ -133,9 +140,9 @@ class WaveformMeterWidget(QFrame):
             if self._is_paused:
                 bar_color = QColor(100, 116, 139, 60)
             elif vad >= 0.5:
-                bar_color = QColor(STATUS_ACTIVE)
+                bar_color = QColor(status_active)
             elif vad >= 0.2:
-                bar_color = QColor(ACCENT_PRIMARY)
+                bar_color = QColor(accent_col)
             else:
                 bar_color = QColor(100, 116, 139, 100)
 

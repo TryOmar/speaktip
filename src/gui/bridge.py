@@ -39,6 +39,9 @@ class CoachSignalBridge(QObject):
     # Per-utterance AI telemetry record (prompt, response, latency, tokens)
     telemetry_record_emitted = Signal(object)  # AITelemetryRecord
 
+    # AI request record logged signal (emits AITelemetryRecord or dict payload)
+    ai_record_logged = Signal(object)
+
     # Request live Whisper model reload: (model_name: str)
     model_reload_requested = Signal(str)
 
@@ -47,6 +50,9 @@ class CoachSignalBridge(QObject):
 
     # Request re-evaluation of an utterance from UI
     request_re_evaluate = Signal(str)
+
+    # Starred bookmark toggled / synchronized: (text: str, is_starred: bool)
+    starred_toggled = Signal(str, bool)
 
 
 # Global shared instance

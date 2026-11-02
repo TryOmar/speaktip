@@ -46,6 +46,7 @@ from src.gui.theme import (
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     get_icon,
+    theme_manager,
 )
 from src.gui.widgets.ai_inspector import AIInspectorDrawer
 
@@ -64,11 +65,15 @@ def format_bilingual_utterance_html(
             arabic_clause = ar_matches[0]
 
     content = text
+    pal = theme_manager.get_palette()
+    pill_bg = pal.get("BG_PILL", "#161F30")
+    text_sec = pal.get("TEXT_SECONDARY", "#94A3B8")
+    text_pri = pal.get("TEXT_PRIMARY", "#F8FAFC")
 
     # BiDi isolation capsule for Egyptian Arabic
     if arabic_clause and arabic_clause in content:
         capsule = (
-            f'\u2068<span style="background-color: #161F30; color: #94A3B8; '
+            f'\u2068<span style="background-color: {pill_bg}; color: {text_sec}; '
             f'font-family: \'IBM Plex Sans Arabic\', sans-serif; font-size: 13px; '
             f'padding: 1px 6px; border-radius: 4px;">{arabic_clause}</span>\u2069'
         )
@@ -84,7 +89,7 @@ def format_bilingual_utterance_html(
         content = content.replace(error_span, highlight)
 
     return (
-        f'<span style="color: {TEXT_PRIMARY}; font-family: {FONT_UI}; '
+        f'<span style="color: {text_pri}; font-family: {FONT_UI}; '
         f'font-size: 14px; line-height: 22px;">{content}</span>'
     )
 
@@ -288,28 +293,35 @@ class TranscriptCard(QFrame):
 
     def _apply_style(self) -> None:
         self.setProperty("state", self.card_state)
+        pal = theme_manager.get_palette()
+        bg_card = pal.get("BG_CARD", "#131B2E")
+        bg_hover = pal.get("BG_CARD_HOVER", "#182238")
+        border_subtle = pal.get("BORDER_SUBTLE", "#1E293B")
+        status_amber = pal.get("STATUS_PAUSED", "#F59E0B")
+        accent = pal.get("ACCENT_PRIMARY", "#4F46E5")
+
         if self.card_state == "grammar-flag":
-            border_left = f"3px solid {STATUS_AMBER}"
+            border_left = f"3px solid {status_amber}"
         elif self.card_state == "style-flag":
-            border_left = f"3px solid {ACCENT_PRIMARY}"
+            border_left = f"3px solid {accent}"
         else:
-            border_left = f"1px solid {BORDER_SUBTLE}"
+            border_left = f"1px solid {border_subtle}"
 
         self.setStyleSheet(
             f"""
             QFrame#SentenceCard {{
-                background-color: {BG_SURFACE};
-                border: 1px solid {BORDER_SUBTLE};
+                background-color: {bg_card};
+                border: 1px solid {border_subtle};
                 border-left: {border_left};
                 border-radius: 6px;
             }}
             QFrame#SentenceCard:hover {{
-                background-color: {BG_ELEVATED};
-                border-color: rgba(255, 255, 255, 0.12);
+                background-color: {bg_hover};
+                border-color: {border_subtle};
                 border-left: {border_left};
             }}
             QFrame#SentenceCard:focus {{
-                border-color: #38BDF8;
+                border-color: {accent};
                 border-left: {border_left};
             }}
             """

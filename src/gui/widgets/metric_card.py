@@ -9,7 +9,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
 
-from src.gui.theme import BORDER_SUBTLE, TEXT_PRIMARY, TEXT_SECONDARY, get_icon
+from src.gui.theme import BORDER_SUBTLE, TEXT_PRIMARY, TEXT_SECONDARY, get_icon, theme_manager
 
 
 class MetricCard(QFrame):
@@ -28,6 +28,8 @@ class MetricCard(QFrame):
         self.setObjectName("MetricCard")
 
         self._unit = unit
+        self._icon_name = icon_name
+        self._icon_color = icon_color
 
         # Main vertical layout
         layout = QVBoxLayout(self)
@@ -71,3 +73,9 @@ class MetricCard(QFrame):
     def set_value(self, value: str) -> None:
         """Update the displayed metric value."""
         self.value_label.setText(value)
+
+    def refresh_theme(self) -> None:
+        """Update icon pixmap with active theme color."""
+        pal = theme_manager.get_palette()
+        resolved_color = pal.get(self._icon_color, self._icon_color)
+        self.icon_label.setPixmap(get_icon(self._icon_name, color=resolved_color, scale_factor=0.9).pixmap(16, 16))

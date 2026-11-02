@@ -25,6 +25,7 @@ from src.gui.theme import (
     TEXT_MUTED,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    theme_manager,
 )
 
 
@@ -120,9 +121,13 @@ class FluencyMatrixCanvas(QWidget):
         label_offset_x = 28
         top_offset_y = 12
 
+        pal = theme_manager.get_palette()
+        text_muted = pal.get("TEXT_MUTED", "#64748B")
+        empty_col = QColor(pal.get("BG_PILL", "#161F30"))
+
         # 1. Day of week labels (M, W, F)
         painter.setFont(QFont(FONT_MONO, 8))
-        painter.setPen(QColor(TEXT_MUTED))
+        painter.setPen(QColor(text_muted))
         day_labels = {0: "MON", 2: "WED", 4: "FRI"}
         for d_idx, text in day_labels.items():
             y_pos = top_offset_y + d_idx * (self.CELL_SIZE + self.CELL_GAP) + self.CELL_SIZE
@@ -139,7 +144,7 @@ class FluencyMatrixCanvas(QWidget):
                     ratio, count, _ = cell_data
                     fill_col = self._get_cell_color(ratio, count)
                 else:
-                    fill_col = self.COLOR_EMPTY
+                    fill_col = empty_col
 
                 rect = QRect(x, y, self.CELL_SIZE, self.CELL_SIZE)
                 painter.setPen(Qt.PenStyle.NoPen)
@@ -176,15 +181,9 @@ class FluencyVelocityGrid(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("FluencyVelocityCard")
-        self.setStyleSheet(
-            f"QFrame#FluencyVelocityCard {{ "
-            f"  background-color: {BG_SURFACE}; "
-            f"  border: 1px solid {BORDER_SUBTLE}; "
-            f"  border-radius: 10px; "
-            f"  padding: 12px; "
-            f"}}"
-        )
+        self.legend_boxes: list[QLabel] = []
         self._init_ui()
+        self.refresh_theme()
 
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -195,32 +194,44 @@ class FluencyVelocityGrid(QFrame):
         header_row = QHBoxLayout()
         header_row.setSpacing(12)
 
-        lbl_title = QLabel("FLUENCY VELOCITY GRID (52-WEEK ACCURACY DENSITY)")
-        lbl_title.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 11px; font-weight: 700; font-family: {FONT_MONO}; letter-spacing: 0.5px;")
-        header_row.addWidget(lbl_title)
+        self.lbl_title = QLabel("FLUENCY VELOCITY GRID (52-WEEK ACCURACY DENSITY)")
+        self.lbl_title.setObjectName("SectionHeader")
+        header_row.addWidget(self.lbl_title)
 
         header_row.addStretch()
 
         # Legend: Less [][][][][] More
-        lbl_less = QLabel("LESS")
-        lbl_less.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 9px; font-weight: 700; font-family: {FONT_MONO};")
-        header_row.addWidget(lbl_less)
+        self.lbl_less = QLabel("LESS")
+        self.lbl_less.setObjectName("MutedText")
+        self.lbl_less.setStyleSheet(f"font-size: 9px; font-weight: 700; font-family: {FONT_MONO};")
+        header_row.addWidget(self.lbl_less)
 
-        for col_hex in ["#161F30", "#064E3B", "#047857", "#059669", "#10B981"]:
+        for _ in range(5):
             box = QLabel()
             box.setFixedSize(9, 9)
-            box.setStyleSheet(f"background-color: {col_hex}; border-radius: 2px;")
             header_row.addWidget(box)
+            self.legend_boxes.append(box)
 
-        lbl_more = QLabel("MORE FLUENT")
-        lbl_more.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 9px; font-weight: 700; font-family: {FONT_MONO};")
-        header_row.addWidget(lbl_more)
+        self.lbl_more = QLabel("MORE FLUENT")
+        self.lbl_more.setObjectName("MutedText")
+        self.lbl_more.setStyleSheet(f"font-size: 9px; font-weight: 700; font-family: {FONT_MONO};")
+        header_row.addWidget(self.lbl_more)
 
         layout.addLayout(header_row)
 
         # Canvas
         self.canvas = FluencyMatrixCanvas(self)
         layout.addWidget(self.canvas)
+
+    def refresh_theme(self) -> None:
+        """Update density scale colors and labels for active theme."""
+        pal = theme_manager.get_palette()
+        empty_hex = pal.get("BG_PILL", "#161F30")
+        active_hex = pal.get("STATUS_ACTIVE", "#10B981")
+        tier_colors = [empty_hex, "#064E3B", "#047857", "#059669", active_hex]
+        for box, col in zip(self.legend_boxes, tier_colors):
+            box.setStyleSheet(f"background-color: {col}; border-radius: 2px;")
+        self.canvas.update()
 
     def record_live_utterance(self, is_clean: bool) -> None:
         """Forward real-time utterance metric to canvas."""
