@@ -561,6 +561,7 @@ class AIAnalyticsView(QWidget):
         l_m.addWidget(lbl_m_title)
 
         self.table_matrix = QTableWidget()
+        self.table_matrix.setPalette(theme_manager.create_qpalette())
         self.table_matrix.setColumnCount(8)
         self.table_matrix.setHorizontalHeaderLabels([
             "MODEL NAME",
@@ -637,6 +638,7 @@ class AIAnalyticsView(QWidget):
 
         # Requests Table
         self.table_requests = QTableWidget()
+        self.table_requests.setPalette(theme_manager.create_qpalette())
         self.table_requests.setColumnCount(8)
         self.table_requests.setHorizontalHeaderLabels([
             "TIMESTAMP",
@@ -891,22 +893,29 @@ class AIAnalyticsView(QWidget):
         """Populate the live log table with filtered records (newest at bottom)."""
         self.table_requests.setRowCount(len(records))
 
+        pal = theme_manager.get_palette()
+        text_pri = QColor(pal.get("TEXT_PRIMARY", "#0F172A" if theme_manager.current_mode == "light" else "#F8FAFC"))
+        text_sec = QColor(pal.get("TEXT_SECONDARY", "#475569" if theme_manager.current_mode == "light" else "#94A3B8"))
+        status_act = QColor(pal.get("STATUS_ACTIVE", "#10B981"))
+        status_err = QColor(pal.get("STATUS_ERROR", "#EF4444"))
+        status_pau = QColor(pal.get("STATUS_PAUSED", "#F59E0B"))
+
         for row_idx, r in enumerate(records):
             # 0. Timestamp
             item_time = QTableWidgetItem(r.timestamp.strftime("%H:%M:%S"))
             item_time.setFont(QFont(FONT_MONO, 9))
-            item_time.setForeground(QColor(TEXT_SECONDARY))
+            item_time.setForeground(text_sec)
             self.table_requests.setItem(row_idx, 0, item_time)
 
             # 1. Type
             item_type = QTableWidgetItem(r.request_type)
             item_type.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item_type.setFont(QFont(FONT_UI, 9, QFont.Weight.Bold))
-            item_type.setForeground(QColor(TEXT_PRIMARY))
+            item_type.setForeground(text_pri)
             self.table_requests.setItem(row_idx, 1, item_type)
 
             # 2. Location Badge (LOCAL vs REMOTE Pill)
-            pill_color = theme_manager.get_token("STATUS_ACTIVE") if r.execution_type == "LOCAL" else theme_manager.get_token("ACCENT_PRIMARY")
+            pill_color = pal.get("STATUS_ACTIVE", "#10B981") if r.execution_type == "LOCAL" else pal.get("ACCENT_PRIMARY", "#4F46E5")
             item_loc = QTableWidgetItem(f"[{r.execution_type}]")
             item_loc.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item_loc.setFont(QFont(FONT_MONO, 9, QFont.Weight.Bold))
@@ -916,7 +925,7 @@ class AIAnalyticsView(QWidget):
             # 3. Model Name
             item_model = QTableWidgetItem(r.model_name)
             item_model.setFont(QFont(FONT_MONO, 9))
-            item_model.setForeground(QColor(TEXT_PRIMARY))
+            item_model.setForeground(text_pri)
             self.table_requests.setItem(row_idx, 3, item_model)
 
             # 4. Snippet
@@ -925,15 +934,15 @@ class AIAnalyticsView(QWidget):
                 snippet_str = snippet_str[:62] + "..."
             item_snip = QTableWidgetItem(snippet_str)
             item_snip.setFont(QFont(FONT_UI, 9))
-            item_snip.setForeground(QColor(TEXT_PRIMARY))
+            item_snip.setForeground(text_pri)
             self.table_requests.setItem(row_idx, 4, item_snip)
 
             # 5. Latency
             item_lat = QTableWidgetItem(f"{r.latency_ms:.0f} ms")
             item_lat.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             item_lat.setFont(QFont(FONT_MONO, 9))
-            lat_color = STATUS_ACTIVE if r.latency_ms < 400 else (STATUS_PAUSED if r.latency_ms < 1000 else STATUS_ERROR)
-            item_lat.setForeground(QColor(lat_color))
+            lat_color = status_act if r.latency_ms < 400 else (status_pau if r.latency_ms < 1000 else status_err)
+            item_lat.setForeground(lat_color)
             self.table_requests.setItem(row_idx, 5, item_lat)
 
             # 6. Tokens
@@ -941,7 +950,7 @@ class AIAnalyticsView(QWidget):
             item_tok = QTableWidgetItem(token_str)
             item_tok.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item_tok.setFont(QFont(FONT_MONO, 9))
-            item_tok.setForeground(QColor(TEXT_SECONDARY))
+            item_tok.setForeground(text_sec)
             self.table_requests.setItem(row_idx, 6, item_tok)
 
             # 7. Status
@@ -949,11 +958,11 @@ class AIAnalyticsView(QWidget):
             item_stat.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item_stat.setFont(QFont(FONT_UI, 9, QFont.Weight.Bold))
             stat_color = (
-                STATUS_ACTIVE
+                status_act
                 if r.status in ("SUCCESS", "REVIEWED")
-                else (STATUS_ERROR if r.status == "ERROR" else STATUS_PAUSED)
+                else (status_err if r.status == "ERROR" else status_pau)
             )
-            item_stat.setForeground(QColor(stat_color))
+            item_stat.setForeground(stat_color)
             self.table_requests.setItem(row_idx, 7, item_stat)
 
             # Attach object reference to row 0 item
@@ -1082,6 +1091,13 @@ class AIAnalyticsView(QWidget):
         for r in self._requests:
             grouped.setdefault(r.model_name, []).append(r)
 
+        pal = theme_manager.get_palette()
+        text_pri = QColor(pal.get("TEXT_PRIMARY", "#0F172A" if theme_manager.current_mode == "light" else "#F8FAFC"))
+        text_sec = QColor(pal.get("TEXT_SECONDARY", "#475569" if theme_manager.current_mode == "light" else "#94A3B8"))
+        status_act = QColor(pal.get("STATUS_ACTIVE", "#10B981"))
+        status_pau = QColor(pal.get("STATUS_PAUSED", "#F59E0B"))
+        text_muted = QColor(pal.get("TEXT_MUTED", "#64748B"))
+
         self.table_matrix.setRowCount(len(grouped))
         for row_idx, (m_name, reqs) in enumerate(grouped.items()):
             req_type = reqs[0].request_type
@@ -1114,18 +1130,18 @@ class AIAnalyticsView(QWidget):
             # 0. Model Name
             item_m = QTableWidgetItem(m_name)
             item_m.setFont(QFont(FONT_MONO, 9, QFont.Weight.Bold))
-            item_m.setForeground(QColor(TEXT_PRIMARY))
+            item_m.setForeground(text_pri)
             self.table_matrix.setItem(row_idx, 0, item_m)
 
             # 1. Type
             item_t = QTableWidgetItem(req_type)
             item_t.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item_t.setFont(QFont(FONT_UI, 9))
-            item_t.setForeground(QColor(TEXT_SECONDARY))
+            item_t.setForeground(text_sec)
             self.table_matrix.setItem(row_idx, 1, item_t)
 
             # 2. Execution Type Badge
-            badge_color = theme_manager.get_token("STATUS_ACTIVE") if exec_type == "LOCAL" else theme_manager.get_token("ACCENT_PRIMARY")
+            badge_color = pal.get("STATUS_ACTIVE", "#10B981") if exec_type == "LOCAL" else pal.get("ACCENT_PRIMARY", "#4F46E5")
             item_e = QTableWidgetItem(f"[{exec_type}]")
             item_e.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item_e.setFont(QFont(FONT_MONO, 9, QFont.Weight.Bold))
@@ -1136,35 +1152,35 @@ class AIAnalyticsView(QWidget):
             item_c = QTableWidgetItem(str(total_reqs))
             item_c.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item_c.setFont(QFont(FONT_MONO, 9))
-            item_c.setForeground(QColor(TEXT_PRIMARY))
+            item_c.setForeground(text_pri)
             self.table_matrix.setItem(row_idx, 3, item_c)
 
             # 4. Avg Latency
             item_avg = QTableWidgetItem(f"{avg_lat:.1f} ms")
             item_avg.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             item_avg.setFont(QFont(FONT_MONO, 9))
-            item_avg.setForeground(QColor(STATUS_ACTIVE if avg_lat < 400 else STATUS_PAUSED))
+            item_avg.setForeground(status_act if avg_lat < 400 else status_pau)
             self.table_matrix.setItem(row_idx, 4, item_avg)
 
             # 5. P95 Latency
             item_p95 = QTableWidgetItem(f"{p95_lat:.1f} ms")
             item_p95.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             item_p95.setFont(QFont(FONT_MONO, 9))
-            item_p95.setForeground(QColor(STATUS_ACTIVE if p95_lat < 600 else STATUS_PAUSED))
+            item_p95.setForeground(status_act if p95_lat < 600 else status_pau)
             self.table_matrix.setItem(row_idx, 5, item_p95)
 
             # 6. Throughput
             item_thru = QTableWidgetItem(throughput_str)
             item_thru.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item_thru.setFont(QFont(FONT_MONO, 9))
-            item_thru.setForeground(QColor(TEXT_PRIMARY))
+            item_thru.setForeground(text_pri)
             self.table_matrix.setItem(row_idx, 6, item_thru)
 
             # 7. Flag Trigger Rate
             item_flag = QTableWidgetItem(f"{flag_rate:.1f}%")
             item_flag.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             item_flag.setFont(QFont(FONT_MONO, 9, QFont.Weight.Bold))
-            item_flag.setForeground(QColor(STATUS_PAUSED if flag_rate > 0 else TEXT_MUTED))
+            item_flag.setForeground(status_pau if flag_rate > 0 else text_muted)
             self.table_matrix.setItem(row_idx, 7, item_flag)
 
     # -------------------------------------------------------------------------
@@ -1253,12 +1269,17 @@ class AIAnalyticsView(QWidget):
 
     def refresh_theme(self) -> None:
         """Update tables and drawer for active theme."""
+        pal = theme_manager.create_qpalette()
+        if hasattr(self, "table_requests"):
+            self.table_requests.setPalette(pal)
+        if hasattr(self, "table_matrix"):
+            self.table_matrix.setPalette(pal)
         if hasattr(self, "drawer") and hasattr(self.drawer, "refresh_theme"):
             self.drawer.refresh_theme()
-        if hasattr(self, "_refresh_table"):
-            self._refresh_table()
-        if hasattr(self, "_refresh_summary_matrix"):
-            self._refresh_summary_matrix()
+        if hasattr(self, "_apply_filters"):
+            self._apply_filters()
+        if hasattr(self, "_update_model_matrix"):
+            self._update_model_matrix()
 
 
 # View Alias for contract consistency

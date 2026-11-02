@@ -184,7 +184,7 @@ QPushButton#TitleBarCloseButton:hover {
 }
 
 /* ── Tables & Headers ── */
-QTableWidget {
+QTableWidget, QTableView {
     background-color: #FFFFFF;
     color: #0F172A;
     gridline-color: #E2E8F0;
@@ -192,15 +192,35 @@ QTableWidget {
     border-radius: 8px;
     selection-background-color: #F8FAFC;
     selection-color: #0F172A;
+    alternate-background-color: #F8FAFC;
+    outline: none;
 }
 
-QTableWidget::item {
+QTableWidget::item, QTableView::item {
+    color: #0F172A;
     padding: 6px 10px;
     border-bottom: 1px solid #E2E8F0;
 }
 
-QTableWidget::item:selected {
+QTableWidget::item:selected, QTableView::item:selected {
     background-color: #F8FAFC;
+    color: #0F172A;
+}
+
+QTableWidget::item:focus, QTableView::item:focus {
+    background-color: #F8FAFC;
+    color: #0F172A;
+    outline: none;
+}
+
+QTableWidget::item:alternate, QTableView::item:alternate {
+    background-color: #F8FAFC;
+    color: #0F172A;
+}
+
+QHeaderView {
+    background-color: #F1F5F9;
+    border: none;
 }
 
 QHeaderView::section {
@@ -209,6 +229,13 @@ QHeaderView::section {
     font-size: 10px;
     font-weight: 700;
     padding: 6px 10px;
+    border: none;
+    border-bottom: 1px solid #E2E8F0;
+    border-right: 1px solid #E2E8F0;
+}
+
+QTableCornerButton::section {
+    background-color: #F1F5F9;
     border: none;
     border-bottom: 1px solid #E2E8F0;
     border-right: 1px solid #E2E8F0;

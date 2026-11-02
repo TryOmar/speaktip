@@ -291,7 +291,7 @@ QPushButton#TitleBarCloseButton:hover {
 }
 
 /* ── Tables & Headers ── */
-QTableWidget {
+QTableWidget, QTableView {
     background-color: {{BG_CARD}};
     color: {{TEXT_PRIMARY}};
     gridline-color: {{BORDER_SUBTLE}};
@@ -299,15 +299,35 @@ QTableWidget {
     border-radius: 8px;
     selection-background-color: {{BG_CARD_HOVER}};
     selection-color: {{TEXT_PRIMARY}};
+    alternate-background-color: {{BG_WINDOW}};
+    outline: none;
 }
 
-QTableWidget::item {
+QTableWidget::item, QTableView::item {
+    color: {{TEXT_PRIMARY}};
     padding: 6px 10px;
     border-bottom: 1px solid {{BORDER_SUBTLE}};
 }
 
-QTableWidget::item:selected {
+QTableWidget::item:selected, QTableView::item:selected {
     background-color: {{BG_CARD_HOVER}};
+    color: {{TEXT_PRIMARY}};
+}
+
+QTableWidget::item:focus, QTableView::item:focus {
+    background-color: {{BG_CARD_HOVER}};
+    color: {{TEXT_PRIMARY}};
+    outline: none;
+}
+
+QTableWidget::item:alternate, QTableView::item:alternate {
+    background-color: {{BG_WINDOW}};
+    color: {{TEXT_PRIMARY}};
+}
+
+QHeaderView {
+    background-color: {{BG_RAIL}};
+    border: none;
 }
 
 QHeaderView::section {
@@ -316,6 +336,13 @@ QHeaderView::section {
     font-size: 10px;
     font-weight: 700;
     padding: 6px 10px;
+    border: none;
+    border-bottom: 1px solid {{BORDER_SUBTLE}};
+    border-right: 1px solid {{BORDER_SUBTLE}};
+}
+
+QTableCornerButton::section {
+    background-color: {{BG_RAIL}};
     border: none;
     border-bottom: 1px solid {{BORDER_SUBTLE}};
     border-right: 1px solid {{BORDER_SUBTLE}};
@@ -663,13 +690,64 @@ class ThemeManager:
         pal = DARK_PALETTE if target_mode == "dark" else LIGHT_PALETTE
         return compile_stylesheet(pal)
 
+    def create_qpalette(self, mode: Optional[str] = None) -> Any:
+        """Create a complete QPalette for given mode (dark or light) so widgets inherit correct text colors."""
+        from PySide6.QtGui import QColor, QPalette
+
+        target_mode = mode if mode in ("dark", "light") else self.current_mode
+        pal = DARK_PALETTE if target_mode == "dark" else LIGHT_PALETTE
+
+        qp = QPalette()
+        # Window & Canvas
+        qp.setColor(QPalette.ColorRole.Window, QColor(pal["BG_WINDOW"]))
+        qp.setColor(QPalette.ColorRole.WindowText, QColor(pal["TEXT_PRIMARY"]))
+
+        # Base & AlternateBase (used by QTableWidget, QTableView, QListView, QTextEdit)
+        qp.setColor(QPalette.ColorRole.Base, QColor(pal["BG_CARD"]))
+        qp.setColor(QPalette.ColorRole.AlternateBase, QColor(pal["BG_WINDOW"]))
+
+        # Text & ToolTip
+        qp.setColor(QPalette.ColorRole.Text, QColor(pal["TEXT_PRIMARY"]))
+        qp.setColor(QPalette.ColorRole.ToolTipText, QColor(pal["TEXT_PRIMARY"]))
+        qp.setColor(QPalette.ColorRole.ToolTipBase, QColor(pal["BG_CARD"]))
+
+        # Button & ButtonText
+        qp.setColor(QPalette.ColorRole.Button, QColor(pal["BG_CARD"]))
+        qp.setColor(QPalette.ColorRole.ButtonText, QColor(pal["TEXT_PRIMARY"]))
+
+        # Highlight & HighlightedText (Selection)
+        qp.setColor(QPalette.ColorRole.Highlight, QColor(pal["BG_CARD_HOVER"]))
+        qp.setColor(QPalette.ColorRole.HighlightedText, QColor(pal["TEXT_PRIMARY"]))
+
+        # Placeholder & Disabled
+        qp.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(pal["TEXT_MUTED"]))
+        qp.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, QColor(pal["TEXT_MUTED"]))
+        qp.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor(pal["TEXT_MUTED"]))
+
+        return qp
+
     def apply_theme(self, target: Any, mode: Optional[str] = None) -> None:
-        """Apply compiled QSS stylesheet to QApplication or top-level QWidget."""
+        """Apply compiled QSS stylesheet and synchronous QPalette to QApplication or top-level QWidget."""
         if mode in ("dark", "light"):
             self.current_mode = mode
         qss = self.load_stylesheet(self.current_mode)
-        if target is not None and hasattr(target, "setStyleSheet"):
-            target.setStyleSheet(qss)
+        qpal = self.create_qpalette(self.current_mode)
+
+        if target is not None:
+            if hasattr(target, "setStyleSheet"):
+                target.setStyleSheet(qss)
+            if hasattr(target, "setPalette"):
+                target.setPalette(qpal)
+
+        # Also sync QApplication.instance() palette if available
+        try:
+            from PySide6.QtWidgets import QApplication
+            app = QApplication.instance()
+            if app is not None and app != target:
+                app.setPalette(qpal)
+        except Exception:
+            pass
+
         self._ensure_stylesheets_compiled()
 
     def toggle_theme(self, target: Any = None) -> str:

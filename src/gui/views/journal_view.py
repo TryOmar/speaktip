@@ -694,6 +694,7 @@ class JournalView(QWidget):
 
     def _build_table(self, columns: List[Tuple[str, int]]) -> QTableWidget:
         table = QTableWidget()
+        table.setPalette(theme_manager.create_qpalette())
         table.setColumnCount(len(columns))
         table.setHorizontalHeaderLabels([col[0] for col in columns])
         table.verticalHeader().setVisible(False)
@@ -1016,6 +1017,8 @@ class JournalView(QWidget):
         err_color = QColor(pal.get("STATUS_ERROR", "#EF4444"))
         active_color = QColor(pal.get("STATUS_ACTIVE", "#10B981"))
         accent_color = QColor(pal.get("ACCENT_PRIMARY", "#4F46E5"))
+        text_primary = QColor(pal.get("TEXT_PRIMARY", "#0F172A" if theme_manager.current_mode == "light" else "#F8FAFC"))
+        text_secondary = QColor(pal.get("TEXT_SECONDARY", "#475569" if theme_manager.current_mode == "light" else "#94A3B8"))
 
         # Category pill filtering for Corrections
         pill = self._active_filter_pill.upper()
@@ -1051,12 +1054,16 @@ class JournalView(QWidget):
         for row_idx, data in enumerate(filtered_corrections):
             for col_idx, text in enumerate(data):
                 item = QTableWidgetItem(text)
-                if col_idx == 1:  # Original
+                if col_idx == 0:  # Time
+                    item.setForeground(text_secondary)
+                elif col_idx == 1:  # Original
                     item.setForeground(err_color)
                 elif col_idx == 2:  # Corrected
                     item.setForeground(active_color)
                 elif col_idx == 3:  # Native
                     item.setForeground(accent_color)
+                elif col_idx == 4:  # Rule / Reason
+                    item.setForeground(text_primary)
                 self.corrections_table.setItem(row_idx, col_idx, item)
 
             # Interactive Star toggle in Col 5
@@ -1085,6 +1092,16 @@ class JournalView(QWidget):
         for row_idx, data in enumerate(filtered_transcripts):
             for col_idx, text in enumerate(data):
                 item = QTableWidgetItem(text)
+                if col_idx == 0:  # Time
+                    item.setForeground(text_secondary)
+                elif col_idx == 1:  # Lang
+                    item.setForeground(accent_color)
+                elif col_idx == 2:  # Latency
+                    item.setForeground(active_color)
+                elif col_idx == 3:  # Words
+                    item.setForeground(text_secondary)
+                elif col_idx == 4:  # Text
+                    item.setForeground(text_primary)
                 self.transcripts_table.setItem(row_idx, col_idx, item)
 
             # Interactive Star toggle in Col 5
@@ -1111,11 +1128,22 @@ class JournalView(QWidget):
         ]
         self.starred_table.setRowCount(len(filtered_starred))
         for row_idx, s in enumerate(filtered_starred):
-            self.starred_table.setItem(row_idx, 0, QTableWidgetItem(str(s.get("time", ""))))
-            self.starred_table.setItem(row_idx, 1, QTableWidgetItem(str(s.get("language", "en")).upper()))
-            self.starred_table.setItem(row_idx, 2, QTableWidgetItem(str(s.get("text", ""))))
+            item_time = QTableWidgetItem(str(s.get("time", "")))
+            item_time.setForeground(text_secondary)
+            self.starred_table.setItem(row_idx, 0, item_time)
+
+            item_lang = QTableWidgetItem(str(s.get("language", "en")).upper())
+            item_lang.setForeground(accent_color)
+            self.starred_table.setItem(row_idx, 1, item_lang)
+
+            item_text = QTableWidgetItem(str(s.get("text", "")))
+            item_text.setForeground(text_primary)
+            self.starred_table.setItem(row_idx, 2, item_text)
+
             status_str = "MASTERED" if s.get("mastered") else str(s.get("status", "STARRED"))
-            self.starred_table.setItem(row_idx, 3, QTableWidgetItem(status_str))
+            item_status = QTableWidgetItem(status_str)
+            item_status.setForeground(active_color if s.get("mastered") else QColor("#F59E0B"))
+            self.starred_table.setItem(row_idx, 3, item_status)
 
             # Action: Remove / Unstar Button
             unstar_btn = QPushButton("UNSTAR")
@@ -1289,4 +1317,8 @@ class JournalView(QWidget):
 
     def refresh_theme(self) -> None:
         """Re-render table entries and badges with active theme colors."""
+        pal = theme_manager.create_qpalette()
+        self.corrections_table.setPalette(pal)
+        self.transcripts_table.setPalette(pal)
+        self.starred_table.setPalette(pal)
         self._apply_filter()
