@@ -1,8 +1,12 @@
 """
 Main Window — Studio Desktop Application Shell
 ===============================================
-Flagship desktop frame hosting the left navigation rail,
-stacked modular views, global hotkeys, and system tray lifecycle.
+Speechify & Whisper Flow inspired flagship desktop shell hosting:
+- 220px Left Navigation Rail with clean vector icons
+- Lower sidebar Fluency Accelerator milestone card
+- 1-Click Theme Switcher (Obsidian Dark <-> Whisper Light)
+- Screen-Share Stealth HUD (Alt+H) integration
+- Stacked modular views, global shortcuts, and system tray lifecycle.
 Strictly zero emojis.
 """
 
@@ -14,11 +18,13 @@ from pathlib import Path
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QCloseEvent, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QProgressBar,
     QPushButton,
     QStackedWidget,
     QVBoxLayout,
@@ -32,13 +38,17 @@ from src.gui.theme import (
     BG_PRIMARY,
     BG_SURFACE,
     BORDER_SUBTLE,
+    FONT_MONO,
+    FONT_UI,
     STATUS_ACTIVE,
     STATUS_PAUSED,
+    TEXT_MUTED,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     get_asset_path,
     get_icon,
     load_stylesheet,
+    theme_manager,
 )
 from src.gui.tray_manager import TrayManager
 from src.gui.views.analytics_view import AnalyticsView
@@ -47,8 +57,8 @@ from src.gui.views.journal_view import JournalView
 from src.gui.views.plain_stream_view import PlainStreamView
 from src.gui.views.settings_view import SettingsView
 from src.gui.widgets.cmd_k_modal import CmdKModal
-from src.gui.widgets.compact_hud import CompactHudBar
 from src.gui.widgets.frameless_titlebar import FramelessTitleBar
+from src.gui.widgets.stealth_hud import StealthHUDWindow
 
 
 class MainWindow(QMainWindow):
@@ -62,7 +72,7 @@ class MainWindow(QMainWindow):
 
         self._setup_window_properties()
         self._init_ui()
-        self.hud = CompactHudBar(main_window=self)
+        self.hud = StealthHUDWindow()
         self._setup_shortcuts()
         self._setup_tray()
         self._connect_signals()
@@ -70,7 +80,7 @@ class MainWindow(QMainWindow):
     def _setup_window_properties(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
         self.setWindowTitle("AI Voice Transcriber & English Coach — Studio Edition")
-        self.resize(1240, 800)
+        self.resize(1260, 820)
         self.setMinimumSize(1024, 680)
 
         # Restore geometry if saved
@@ -107,90 +117,62 @@ class MainWindow(QMainWindow):
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
-        # --- Left Navigation Rail ---
+        # ── Left Navigation Rail (Speechify Benchmark: 220px fixed) ──
         self.nav_rail = QFrame()
+        self.nav_rail.setObjectName("LeftNavRail")
         self.nav_rail.setFixedWidth(220)
-        self.nav_rail.setStyleSheet(
-            f"""
-            QFrame {{
-                background-color: {BG_PRIMARY};
-                border-right: 1px solid {BORDER_SUBTLE};
-            }}
-            """
-        )
+
         rail_layout = QVBoxLayout(self.nav_rail)
         rail_layout.setContentsMargins(14, 18, 14, 16)
         rail_layout.setSpacing(10)
 
-        # 1. Brand Logo & Title Header
+        # Brand Header (Soundwave icon + Title)
         brand_layout = QHBoxLayout()
         brand_layout.setSpacing(10)
 
-        logo_path = get_asset_path("app_logo.png")
         self.logo_label = QLabel()
+        logo_path = get_asset_path("app_logo.png")
         if logo_path.exists():
-            pix = QPixmap(str(logo_path)).scaled(34, 34, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            pix = QPixmap(str(logo_path)).scaled(
+                32, 32, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+            )
             self.logo_label.setPixmap(pix)
         else:
-            self.logo_label.setPixmap(get_icon("fa5s.wave-square", color=ACCENT_PRIMARY).pixmap(32, 32))
+            self.logo_label.setPixmap(get_icon("fa5s.wave-square", ACCENT_PRIMARY).pixmap(28, 28))
         brand_layout.addWidget(self.logo_label)
 
         brand_text_layout = QVBoxLayout()
         brand_text_layout.setSpacing(1)
-        brand_title = QLabel("VOICE COACH")
-        brand_title.setStyleSheet("font-size: 13px; font-weight: 800; letter-spacing: 0.6px; color: #F9FAFB;")
-        brand_sub = QLabel("STUDIO PRO")
-        brand_sub.setStyleSheet("font-size: 10px; font-weight: 600; color: #3B82F6; letter-spacing: 1px;")
+        brand_title = QLabel("Voice Coach Pro")
+        brand_title.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {TEXT_PRIMARY}; font-family: {FONT_UI};")
+        brand_sub = QLabel("Speechify & Flow Edition")
+        brand_sub.setStyleSheet(f"font-size: 10px; font-weight: 600; color: {ACCENT_PRIMARY}; font-family: {FONT_MONO};")
         brand_text_layout.addWidget(brand_title)
         brand_text_layout.addWidget(brand_sub)
         brand_layout.addLayout(brand_text_layout)
         brand_layout.addStretch()
 
         rail_layout.addLayout(brand_layout)
-        rail_layout.addSpacing(16)
+        rail_layout.addSpacing(12)
 
-        # 2. Navigation Buttons
+        # Navigation Buttons (Speechify / Whisper Flow style)
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
 
         nav_items = [
-            ("LIVE MONITOR", "fa5s.broadcast-tower", 0),
-            ("FULL TEXT STREAM", "fa5s.align-left", 1),
-            ("LEARNING JOURNAL", "fa5s.book-open", 2),
-            ("HARDWARE METRICS", "fa5s.chart-line", 3),
-            ("SYSTEM SETTINGS", "fa5s.cog", 4),
+            ("Home / Live Feed", "fa5s.home", 0),
+            ("Plain Text Stream", "fa5s.align-left", 1),
+            ("Grammar Journal", "fa5s.book-open", 2),
+            ("Hardware Metrics", "fa5s.chart-bar", 3),
+            ("System Settings", "fa5s.cog", 4),
         ]
 
         self.nav_buttons = []
         for text, icon_name, index in nav_items:
             btn = QPushButton(f"  {text}")
+            btn.setObjectName("NavButton")
             btn.setCheckable(True)
-            btn.setIcon(get_icon(icon_name, color=TEXT_SECONDARY))
-            btn.setStyleSheet(
-                f"""
-                QPushButton {{
-                    background-color: transparent;
-                    color: {TEXT_SECONDARY};
-                    text-align: left;
-                    padding: 10px 14px;
-                    border: 1px solid transparent;
-                    border-radius: 6px;
-                    font-size: 11px;
-                    font-weight: 600;
-                    letter-spacing: 0.5px;
-                }}
-                QPushButton:hover {{
-                    background-color: {BG_SURFACE};
-                    color: {TEXT_PRIMARY};
-                    border: 1px solid {BORDER_SUBTLE};
-                }}
-                QPushButton:checked {{
-                    background-color: {BG_ELEVATED};
-                    color: {ACCENT_PRIMARY};
-                    border: 1px solid {ACCENT_PRIMARY};
-                }}
-                """
-            )
+            btn.setIcon(get_icon(icon_name, TEXT_SECONDARY))
             btn.clicked.connect(lambda checked, idx=index: self.switch_view(idx))
             self.nav_group.addButton(btn, index)
             self.nav_buttons.append(btn)
@@ -199,39 +181,58 @@ class MainWindow(QMainWindow):
         self.nav_buttons[0].setChecked(True)
         rail_layout.addStretch()
 
-        # 3. Bottom Listening Status & Quick Mute
-        status_box = QFrame()
-        status_box.setStyleSheet(
-            f"background-color: {BG_SURFACE}; border: 1px solid {BORDER_SUBTLE}; border-radius: 6px; padding: 6px;"
+        # Lower Sidebar "Fluency Milestone Card" (Whisper Flow Trial Style)
+        self.milestone_card = QFrame()
+        self.milestone_card.setObjectName("MilestoneCard")
+        mc_layout = QVBoxLayout(self.milestone_card)
+        mc_layout.setContentsMargins(10, 10, 10, 10)
+        mc_layout.setSpacing(6)
+
+        lbl_mc_title = QLabel("FLUENCY ACCELERATOR")
+        lbl_mc_title.setStyleSheet(
+            f"color: {TEXT_MUTED}; font-size: 9px; font-weight: 700; font-family: {FONT_MONO}; letter-spacing: 0.8px;"
         )
-        s_layout = QVBoxLayout(status_box)
-        s_layout.setContentsMargins(8, 8, 8, 8)
-        s_layout.setSpacing(6)
+        mc_layout.addWidget(lbl_mc_title)
 
-        s_indicator_row = QHBoxLayout()
-        s_indicator_row.setSpacing(6)
+        self.lbl_milestone_val = QLabel("96.4% Clean Utterances")
+        self.lbl_milestone_val.setStyleSheet(
+            f"color: {TEXT_PRIMARY}; font-size: 12px; font-weight: 600; font-family: {FONT_UI};"
+        )
+        mc_layout.addWidget(self.lbl_milestone_val)
 
-        self.status_dot = QLabel()
-        self.status_dot.setFixedSize(8, 8)
-        self.status_dot.setStyleSheet(f"background-color: {STATUS_ACTIVE}; border-radius: 4px;")
-        s_indicator_row.addWidget(self.status_dot)
+        self.milestone_bar = QProgressBar()
+        self.milestone_bar.setRange(0, 100)
+        self.milestone_bar.setValue(96)
+        self.milestone_bar.setTextVisible(False)
+        self.milestone_bar.setFixedHeight(6)
+        mc_layout.addWidget(self.milestone_bar)
+
+        rail_layout.addWidget(self.milestone_card)
+        rail_layout.addSpacing(6)
+
+        # Bottom Footer: 1-Click Theme Switcher & Quick Mute
+        footer_layout = QVBoxLayout()
+        footer_layout.setSpacing(6)
+
+        self.btn_theme_toggle = QPushButton("Theme: Obsidian Dark")
+        self.btn_theme_toggle.setObjectName("NavButton")
+        self.btn_theme_toggle.setIcon(get_icon("fa5s.moon", TEXT_SECONDARY))
+        self.btn_theme_toggle.clicked.connect(self._toggle_theme)
+        footer_layout.addWidget(self.btn_theme_toggle)
 
         self.status_text = QLabel("LISTENING")
-        self.status_text.setStyleSheet(f"color: {STATUS_ACTIVE}; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;")
-        s_indicator_row.addWidget(self.status_text)
-        s_indicator_row.addStretch()
-        s_layout.addLayout(s_indicator_row)
+        self.status_text.hide()
 
-        self.mute_rail_btn = QPushButton("MUTE (CTRL+ALT+M)")
-        self.mute_rail_btn.setProperty("class", "btnSecondary")
-        self.mute_rail_btn.setIcon(get_icon("fa5s.microphone-slash", color=STATUS_PAUSED))
+        self.mute_rail_btn = QPushButton("Listening (Ctrl+Alt+M)")
+        self.mute_rail_btn.setObjectName("NavButton")
+        self.mute_rail_btn.setIcon(get_icon("fa5s.microphone", STATUS_ACTIVE))
         self.mute_rail_btn.clicked.connect(self.toggle_mute)
-        s_layout.addWidget(self.mute_rail_btn)
+        footer_layout.addWidget(self.mute_rail_btn)
 
-        rail_layout.addWidget(status_box)
+        rail_layout.addLayout(footer_layout)
         root_layout.addWidget(self.nav_rail)
 
-        # --- Right Stacked Content Area ---
+        # ── Right Stacked Content Area ──
         self.stack = QStackedWidget(self)
         self.stack.setStyleSheet(f"background-color: {BG_PRIMARY};")
 
@@ -255,13 +256,14 @@ class MainWindow(QMainWindow):
     def _setup_command_palette(self) -> None:
         """Initialize CmdKModal and register global actions."""
         self.cmd_k = CmdKModal(self)
-        self.cmd_k.register_command("Jump to Live Monitor", "Navigation", "Ctrl+1", "fa5s.broadcast-tower", lambda: self.switch_view(0))
-        self.cmd_k.register_command("Jump to Full Text Stream", "Navigation", "Ctrl+2", "fa5s.align-left", lambda: self.switch_view(1))
+        self.cmd_k.register_command("Jump to Live Monitor", "Navigation", "Ctrl+1", "fa5s.home", lambda: self.switch_view(0))
+        self.cmd_k.register_command("Jump to Plain Text Stream", "Navigation", "Ctrl+2", "fa5s.align-left", lambda: self.switch_view(1))
         self.cmd_k.register_command("Jump to Learning Journal", "Navigation", "Ctrl+3", "fa5s.book-open", lambda: self.switch_view(2))
-        self.cmd_k.register_command("Jump to Hardware Metrics", "Navigation", "Ctrl+4", "fa5s.chart-line", lambda: self.switch_view(3))
+        self.cmd_k.register_command("Jump to Hardware Metrics", "Navigation", "Ctrl+4", "fa5s.chart-bar", lambda: self.switch_view(3))
         self.cmd_k.register_command("Jump to System Settings", "Navigation", "Ctrl+5", "fa5s.cog", lambda: self.switch_view(4))
         self.cmd_k.register_command("Toggle Mute Microphone", "Audio", "Ctrl+Alt+M", "fa5s.microphone-slash", self.toggle_mute)
-        self.cmd_k.register_command("Toggle Compact Floating HUD", "HUD", "Alt+H", "fa5s.window-restore", self.toggle_compact_hud)
+        self.cmd_k.register_command("Toggle Stealth Floating HUD", "HUD", "Alt+H", "fa5s.external-link-alt", self.toggle_compact_hud)
+        self.cmd_k.register_command("Toggle Theme (Dark / Light)", "Appearance", "", "fa5s.adjust", self._toggle_theme)
         self.cmd_k.register_command("Hot-Swap Whisper: small", "Model", "", "fa5s.bolt", lambda: bridge.model_reload_requested.emit("small"))
         self.cmd_k.register_command("Hot-Swap Whisper: large-v3-turbo", "Model", "", "fa5s.bolt", lambda: bridge.model_reload_requested.emit("large-v3-turbo"))
         self.cmd_k.register_command("Reload Settings Defaults", "System", "", "fa5s.sync-alt", self.view_settings.load_settings)
@@ -274,14 +276,17 @@ class MainWindow(QMainWindow):
 
     def toggle_compact_hud(self) -> None:
         """Toggle always-on-top, screen-share stealth mini-bar."""
-        if self.hud.isVisible():
-            self.hud.hide()
+        self.hud.toggle_visibility()
+
+    def _toggle_theme(self) -> None:
+        """Toggle active theme between Dark Obsidian and Whisper Light."""
+        new_mode = theme_manager.toggle_theme(self)
+        if new_mode == "light":
+            self.btn_theme_toggle.setText("Theme: Whisper Light")
+            self.btn_theme_toggle.setIcon(get_icon("fa5s.sun", TEXT_SECONDARY))
         else:
-            screen = self.screen() or QApplication.primaryScreen()
-            if screen is not None:
-                geo = screen.availableGeometry()
-                self.hud.move(geo.x() + (geo.width() - self.hud.width()) // 2, geo.y() + 16)
-            self.hud.show()
+            self.btn_theme_toggle.setText("Theme: Obsidian Dark")
+            self.btn_theme_toggle.setIcon(get_icon("fa5s.moon", TEXT_SECONDARY))
 
     def _setup_shortcuts(self) -> None:
         self.hotkey_mute = QShortcut(QKeySequence("Ctrl+Alt+M"), self)
@@ -293,50 +298,9 @@ class MainWindow(QMainWindow):
         self.hotkey_hud = QShortcut(QKeySequence("Alt+H"), self)
         self.hotkey_hud.activated.connect(self.toggle_compact_hud)
 
-        self.hotkey_j = QShortcut(QKeySequence("J"), self)
-        self.hotkey_j.activated.connect(self._navigate_next_flagged)
-
-        self.hotkey_k = QShortcut(QKeySequence("K"), self)
-        self.hotkey_k.activated.connect(self._navigate_prev_flagged)
-
         for i in range(5):
             sc = QShortcut(QKeySequence(f"Ctrl+{i+1}"), self)
             sc.activated.connect(lambda idx=i: self.switch_view(idx))
-
-    def _get_flagged_cards(self) -> list:
-        cards = list(self.view_dashboard._cards_by_id.values())
-        return [c for c in cards if c.card_state != "fluent"]
-
-    def _navigate_next_flagged(self) -> None:
-        flagged = self._get_flagged_cards()
-        if not flagged:
-            return
-        # Find currently expanded or focused card
-        current_idx = -1
-        for idx, c in enumerate(flagged):
-            if c.is_expanded or c.hasFocus():
-                current_idx = idx
-                break
-        next_idx = (current_idx + 1) % len(flagged)
-        card = flagged[next_idx]
-        card.setFocus()
-        if not card.is_expanded:
-            card.toggle_expand()
-
-    def _navigate_prev_flagged(self) -> None:
-        flagged = self._get_flagged_cards()
-        if not flagged:
-            return
-        current_idx = 0
-        for idx, c in enumerate(flagged):
-            if c.is_expanded or c.hasFocus():
-                current_idx = idx
-                break
-        prev_idx = (current_idx - 1 + len(flagged)) % len(flagged)
-        card = flagged[prev_idx]
-        card.setFocus()
-        if not card.is_expanded:
-            card.toggle_expand()
 
     def _setup_tray(self) -> None:
         self.tray = TrayManager(self)
@@ -344,6 +308,9 @@ class MainWindow(QMainWindow):
 
     def _connect_signals(self) -> None:
         bridge.status_changed.connect(self._on_status_changed)
+        # Wire HUD requests from Dashboard
+        self.view_dashboard.header_bar.hud_toggle_requested.connect(self.toggle_compact_hud)
+        self.view_dashboard.hero_banner.launch_hud_clicked.connect(self.toggle_compact_hud)
 
     def switch_view(self, index: int) -> None:
         """Switch current active view in QStackedWidget."""
@@ -352,7 +319,6 @@ class MainWindow(QMainWindow):
             if index < len(self.nav_buttons):
                 self.nav_buttons[index].setChecked(True)
             if index == 2:
-                # Refresh journal entries whenever user navigates to journal
                 self.view_journal.refresh_log_files()
 
     def toggle_mute(self) -> None:
@@ -362,18 +328,13 @@ class MainWindow(QMainWindow):
 
     def _on_status_changed(self, is_paused: bool) -> None:
         self._is_paused = is_paused
+        self.status_text.setText("MUTED" if is_paused else "LISTENING")
         if is_paused:
-            self.status_dot.setStyleSheet(f"background-color: {STATUS_PAUSED}; border-radius: 4px;")
-            self.status_text.setText("MUTED")
-            self.status_text.setStyleSheet(f"color: {STATUS_PAUSED}; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;")
-            self.mute_rail_btn.setText("RESUME")
-            self.mute_rail_btn.setIcon(get_icon("fa5s.microphone", color=STATUS_ACTIVE))
+            self.mute_rail_btn.setText("Muted (Resume)")
+            self.mute_rail_btn.setIcon(get_icon("fa5s.play", STATUS_PAUSED))
         else:
-            self.status_dot.setStyleSheet(f"background-color: {STATUS_ACTIVE}; border-radius: 4px;")
-            self.status_text.setText("LISTENING")
-            self.status_text.setStyleSheet(f"color: {STATUS_ACTIVE}; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;")
-            self.mute_rail_btn.setText("MUTE (CTRL+ALT+M)")
-            self.mute_rail_btn.setIcon(get_icon("fa5s.microphone-slash", color=STATUS_PAUSED))
+            self.mute_rail_btn.setText("Listening (Ctrl+Alt+M)")
+            self.mute_rail_btn.setIcon(get_icon("fa5s.microphone", STATUS_ACTIVE))
 
     def show_and_activate(self) -> None:
         """Restore window from tray, unminimize, and bring to focus."""

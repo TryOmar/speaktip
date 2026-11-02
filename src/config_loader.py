@@ -56,6 +56,8 @@ class CoachConfig(BaseModel):
 
 class UIConfig(BaseModel):
     toggle_hotkey: str = "ctrl+alt+m"
+    hud_hotkey: str = "alt+h"
+    theme_mode: str = "dark"
     enable_toasts: bool = True
     newest_first: bool = True
 

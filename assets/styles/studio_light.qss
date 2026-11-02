@@ -1,0 +1,193 @@
+/*
+================================================================================
+Studio Whisper Light — Consumer-Grade Minimalist Light Theme
+Derived from Speechify & Whisper Flow (Flow AI) Light Aesthetics.
+Strictly zero emojis anywhere in this document.
+================================================================================
+*/
+
+/* ── Global Window & Base Surfaces ── */
+QMainWindow, QDialog {
+    background-color: #F8FAFC;
+    color: #0F172A;
+    font-family: "Inter", "IBM Plex Sans Arabic", "Segoe UI", sans-serif;
+    font-size: 13px;
+}
+
+QWidget {
+    outline: none;
+}
+
+/* ── Left Navigation Rail (Speechify Benchmark) ── */
+QWidget#LeftNavRail {
+    background-color: #F1F5F9;
+    border-right: 1px solid #E2E8F0;
+    min-width: 220px;
+    max-width: 220px;
+}
+
+QPushButton#NavButton {
+    background-color: transparent;
+    color: #475569;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 8px 12px;
+    text-align: left;
+    font-family: "Inter", "IBM Plex Sans Arabic", sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+QPushButton#NavButton:hover {
+    background-color: #E2E8F0;
+    color: #0F172A;
+    border-color: #CBD5E1;
+}
+
+QPushButton#NavButton[active="true"] {
+    background-color: #EEF2FF;
+    color: #4F46E5;
+    border: 1px solid rgba(79, 70, 229, 0.25);
+    font-weight: 600;
+}
+
+/* ── Lower Sidebar Fluency Milestone Card ── */
+QFrame#MilestoneCard {
+    background-color: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    padding: 12px;
+}
+
+/* ── Header Metrics Bar & Capsule Pills ── */
+QFrame#HeaderMetricsBar {
+    background-color: #F8FAFC;
+    border-bottom: 1px solid #E2E8F0;
+    padding: 0 16px;
+    min-height: 56px;
+    max-height: 56px;
+}
+
+QFrame#MetricPill {
+    background-color: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 14px;
+    padding: 4px 12px;
+}
+
+QFrame#MetricPill:hover {
+    border-color: #4F46E5;
+    background-color: #EEF2FF;
+}
+
+/* ── Whisper Flow Hero Action Banner (Warm Cream Callout) ── */
+QFrame#HeroBannerCard {
+    background-color: #FEFCE8;
+    border: 1px solid #FEF08A;
+    border-radius: 12px;
+    padding: 18px 22px;
+}
+
+QPushButton#PrimaryActionButton {
+    background-color: #0F172A;
+    color: #FFFFFF;
+    border: none;
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-weight: 600;
+    font-size: 12px;
+}
+
+QPushButton#PrimaryActionButton:hover {
+    background-color: #334155;
+}
+
+QPushButton#SecondaryActionButton {
+    background-color: #FFFFFF;
+    color: #0F172A;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-weight: 600;
+    font-size: 12px;
+}
+
+QPushButton#SecondaryActionButton:hover {
+    background-color: #F8FAFC;
+    border-color: #4F46E5;
+}
+
+/* ── Timeline Row Card (Speechify 2-Column Benchmark) ── */
+QFrame#TimelineRowCard {
+    background-color: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin-bottom: 6px;
+}
+
+QFrame#TimelineRowCard:hover {
+    background-color: #F8FAFC;
+    border-color: #CBD5E1;
+}
+
+QFrame#TimelineRowCard[state="flagged"] {
+    border-left: 3px solid #D97706;
+}
+
+QFrame#TimelineRowCard[state="style-flag"] {
+    border-left: 3px solid #4F46E5;
+}
+
+/* ── Inputs & Filter Fields ── */
+QLineEdit, QTextEdit, QPlainTextEdit {
+    background-color: #FFFFFF;
+    color: #0F172A;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-family: "Inter", "IBM Plex Sans Arabic", sans-serif;
+    font-size: 12px;
+    selection-background-color: #4F46E5;
+}
+
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus {
+    border-color: #4F46E5;
+}
+
+/* ── Scrollbars (Ultra-Sleek 6px) ── */
+QScrollBar:vertical {
+    background: transparent;
+    width: 6px;
+    margin: 0;
+}
+
+QScrollBar::handle:vertical {
+    background: #CBD5E1;
+    min-height: 24px;
+    border-radius: 3px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #4F46E5;
+}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+    background: none;
+    height: 0;
+    width: 0;
+}
+
+/* ── Progress Bar ── */
+QProgressBar {
+    background-color: #E2E8F0;
+    border: 1px solid #CBD5E1;
+    border-radius: 3px;
+    text-align: center;
+}
+
+QProgressBar::chunk {
+    background-color: #059669;
+    border-radius: 2px;
+}

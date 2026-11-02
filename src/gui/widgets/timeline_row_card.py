@@ -1,0 +1,277 @@
+"""
+Timeline Row Card Widget
+========================
+Speechify & Whisper Flow inspired 2-column activity row:
+Left column (84px): Tabular timestamp + latency pill.
+Right column: Metadata context pill, [LATEST] badge, BiDi Arabic/English utterance,
+and expandable inline Coach Insight diff drawer.
+Strictly zero emojis.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+from typing import Optional
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from src.contracts import CoachFeedback, TranscriptSegment
+from src.gui.theme import (
+    ACCENT_PRIMARY,
+    BORDER_SUBTLE,
+    FONT_MONO,
+    FONT_UI,
+    STATUS_ACTIVE,
+    STATUS_ERROR,
+    STATUS_PAUSED,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    get_icon,
+)
+
+ARABIC_RE = re.compile(r'[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]')
+
+
+def has_arabic(text: str) -> bool:
+    """Return True if text contains any Arabic characters."""
+    return bool(ARABIC_RE.search(text))
+
+
+def format_bidi_text(text: str) -> str:
+    """Wraps mixed Arabic/English clauses in Unicode First-Strong Isolation (FSI/PDI) so punctuation never inverts."""
+    return f"\u2068{text}\u2069"
+
+
+class TimelineRowCard(QFrame):
+    """Speechify 2-column timeline activity card with inline grammar diff drawer."""
+
+    def __init__(
+        self,
+        segment: TranscriptSegment,
+        is_latest: bool = True,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.segment = segment
+        self.feedback: Optional[CoachFeedback] = None
+        self.is_latest = is_latest
+        self.is_expanded = False
+
+        self.setObjectName("TimelineRowCard")
+        self.setProperty("state", "normal")
+        self._init_ui()
+
+    def _init_ui(self) -> None:
+        root_layout = QHBoxLayout(self)
+        root_layout.setContentsMargins(12, 12, 14, 12)
+        root_layout.setSpacing(14)
+
+        # ── Left Column (Fixed 84px): Tabular Timestamp + STT Latency ──
+        left_col = QVBoxLayout()
+        left_col.setContentsMargins(0, 0, 0, 0)
+        left_col.setSpacing(4)
+        left_col.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+        # Tabular Monospace Time (e.g. 04:17 PM)
+        time_str = self.segment.timestamp.strftime("%I:%M %p")
+        self.lbl_time = QLabel(time_str)
+        self.lbl_time.setFixedWidth(84)
+        self.lbl_time.setStyleSheet(
+            f"color: {TEXT_MUTED}; font-family: {FONT_MONO}; font-size: 11px; font-weight: 600;"
+        )
+        left_col.addWidget(self.lbl_time)
+
+        # Latency Sub-label (Emerald < 400ms, Amber < 900ms, Crimson >= 900ms)
+        lat = self.segment.inference_latency_ms
+        lat_color = STATUS_ACTIVE if lat < 400 else (STATUS_PAUSED if lat < 900 else STATUS_ERROR)
+        self.lbl_latency = QLabel(f"{lat:.0f} ms")
+        self.lbl_latency.setFixedWidth(84)
+        self.lbl_latency.setStyleSheet(
+            f"color: {lat_color}; font-family: {FONT_MONO}; font-size: 10px; font-weight: 600;"
+        )
+        left_col.addWidget(self.lbl_latency)
+
+        root_layout.addLayout(left_col)
+
+        # ── Right Column: Metadata Row + Utterance + Expandable Diff Drawer ──
+        right_col = QVBoxLayout()
+        right_col.setContentsMargins(0, 0, 0, 0)
+        right_col.setSpacing(6)
+
+        # 1. Top Metadata Row
+        meta_row = QHBoxLayout()
+        meta_row.setSpacing(8)
+
+        # Context Capsule ("Dictated in Voice Coach" or "Coaching Verified")
+        self.capsule_context = QLabel(" Dictated in Voice Coach")
+        self.capsule_context.setStyleSheet(
+            f"color: {TEXT_MUTED}; font-family: {FONT_UI}; font-size: 10px; font-weight: 600;"
+        )
+        meta_row.addWidget(self.capsule_context)
+
+        # Language tag pill ([EN] or [AR])
+        lang = (self.segment.detected_language or "en").upper()
+        self.pill_lang = QLabel(f"[{lang}]")
+        self.pill_lang.setStyleSheet(
+            f"background-color: rgba(100, 116, 139, 0.15); color: {TEXT_MUTED}; "
+            f"border-radius: 4px; padding: 1px 5px; font-family: {FONT_MONO}; font-size: 9px; font-weight: 700;"
+        )
+        meta_row.addWidget(self.pill_lang)
+
+        # [LATEST] Indigo Pill
+        self.pill_latest = QLabel("LATEST")
+        self.pill_latest.setStyleSheet(
+            f"background-color: {ACCENT_PRIMARY}; color: #FFFFFF; "
+            f"border-radius: 4px; padding: 1px 6px; font-family: {FONT_MONO}; font-size: 9px; font-weight: 700;"
+        )
+        self.pill_latest.setVisible(self.is_latest)
+        meta_row.addWidget(self.pill_latest)
+
+        meta_row.addStretch()
+
+        # 1-Click Copy Button
+        self.btn_copy = QPushButton()
+        self.btn_copy.setFixedSize(22, 22)
+        self.btn_copy.setIcon(get_icon("fa5s.copy", TEXT_MUTED, scale_factor=0.8))
+        self.btn_copy.setStyleSheet(
+            f"QPushButton {{ background-color: transparent; border: none; border-radius: 4px; }} "
+            f"QPushButton:hover {{ background-color: rgba(255, 255, 255, 0.08); }}"
+        )
+        self.btn_copy.clicked.connect(self._copy_text)
+        meta_row.addWidget(self.btn_copy)
+
+        right_col.addLayout(meta_row)
+
+        # 2. Utterance Text Surface (QLabel)
+        self.lbl_text = QLabel()
+        self.lbl_text.setWordWrap(True)
+        self.lbl_text.setTextFormat(Qt.TextFormat.RichText)
+        self.text_lbl = self.lbl_text  # Backward compatibility alias
+        self.latest_badge = self.pill_latest  # Backward compatibility alias
+        self._render_text()
+        right_col.addWidget(self.lbl_text)
+
+        # 3. Expandable Coaching Insight Drawer
+        self.drawer = QFrame()
+        self.drawer.setStyleSheet(
+            f"background-color: rgba(15, 22, 35, 0.6); border: 1px solid {BORDER_SUBTLE}; "
+            f"border-radius: 6px; padding: 10px;"
+        )
+        self.drawer.hide()
+
+        drawer_layout = QVBoxLayout(self.drawer)
+        drawer_layout.setContentsMargins(8, 8, 8, 8)
+        drawer_layout.setSpacing(6)
+
+        # Top Drawer Row: Category Pill + Corrected text
+        d_top = QHBoxLayout()
+        d_top.setSpacing(8)
+
+        self.pill_category = QLabel("[GRAMMAR]")
+        self.pill_category.setStyleSheet(
+            f"background-color: rgba(245, 158, 11, 0.16); color: {STATUS_PAUSED}; "
+            f"border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 4px; "
+            f"padding: 1px 6px; font-family: {FONT_MONO}; font-size: 9px; font-weight: 700;"
+        )
+        d_top.addWidget(self.pill_category)
+
+        self.lbl_corrected = QLabel("")
+        self.lbl_corrected.setTextFormat(Qt.TextFormat.RichText)
+        self.lbl_corrected.setStyleSheet(f"font-size: 13px; font-family: {FONT_UI};")
+        d_top.addWidget(self.lbl_corrected, stretch=1)
+        drawer_layout.addLayout(d_top)
+
+        # Native Phrasing & Rule Explanation
+        self.lbl_rule = QLabel("")
+        self.lbl_rule.setWordWrap(True)
+        self.lbl_rule.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 12px; font-family: {FONT_UI}; line-height: 1.4;")
+        drawer_layout.addWidget(self.lbl_rule)
+
+        right_col.addWidget(self.drawer)
+        root_layout.addLayout(right_col, stretch=1)
+
+    def _render_text(self) -> None:
+        raw_text = self.segment.text
+        is_ar = has_arabic(raw_text)
+        ar_count = len(ARABIC_RE.findall(raw_text))
+        en_count = len(re.findall(r'[a-zA-Z]', raw_text))
+
+        if is_ar and ar_count >= en_count:
+            self.lbl_text.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        else:
+            self.lbl_text.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+
+        # Apply BiDi wrap
+        bidi_text = format_bidi_text(raw_text)
+
+        # If feedback exists with error_span, highlight inline
+        if self.feedback and self.feedback.has_error and self.feedback.error_span:
+            span = self.feedback.error_span
+            if span in bidi_text:
+                styled_span = (
+                    f'<span style="color: #F87171; text-decoration: line-through; '
+                    f'background-color: rgba(239, 68, 68, 0.15); padding: 0 2px;">{span}</span>'
+                )
+                bidi_text = bidi_text.replace(span, styled_span, 1)
+
+        html = (
+            f'<div style="font-family: {FONT_UI}; font-size: 14px; line-height: 22px; color: {TEXT_PRIMARY};">'
+            f'{bidi_text}</div>'
+        )
+        self.lbl_text.setText(html)
+
+    def set_latest(self, is_latest: bool) -> None:
+        """Toggle [LATEST] status pill badge."""
+        self.is_latest = is_latest
+        self.pill_latest.setVisible(is_latest)
+
+    def attach_feedback(self, feedback: CoachFeedback) -> None:
+        """Attach incoming coach feedback and reveal diff drawer if error flagged."""
+        self.feedback = feedback
+        if feedback.has_error:
+            self.setProperty("state", "flagged")
+            self.setStyleSheet("QFrame#TimelineRowCard { border-left: 3px solid #F59E0B; }")
+            self.capsule_context.setText(" Coaching Flagged")
+
+            cat = (feedback.category or "Grammar").upper()
+            self.pill_category.setText(f"[{cat}]")
+
+            corr = feedback.corrected
+            self.lbl_corrected.setText(
+                f'<span style="color: {STATUS_ACTIVE}; font-weight: 600;">{corr}</span>'
+            )
+
+            alt = feedback.better_native_alternative or ""
+            reason = feedback.reason or ""
+            rule_text = f'"{alt}" — {reason}' if alt else reason
+            self.lbl_rule.setText(rule_text)
+
+            self.drawer.show()
+            self.is_expanded = True
+        else:
+            self.setProperty("state", "normal")
+            self.capsule_context.setText(" Coaching Verified")
+            self.drawer.hide()
+            self.is_expanded = False
+
+        self._render_text()
+
+    def _copy_text(self) -> None:
+        txt = self.segment.text
+        if self.feedback and self.feedback.corrected:
+            txt = self.feedback.corrected
+        QApplication.clipboard().setText(txt)
+        self.btn_copy.setIcon(get_icon("fa5s.check", STATUS_ACTIVE, scale_factor=0.8))
+        QTimer.singleShot(1500, lambda: self.btn_copy.setIcon(get_icon("fa5s.copy", TEXT_MUTED, scale_factor=0.8)))

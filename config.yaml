@@ -25,5 +25,7 @@ coach:
   notification_cooldown_sec: 15
 ui:
   toggle_hotkey: ctrl+alt+m
+  hud_hotkey: alt+h
+  theme_mode: dark
   enable_toasts: true
   newest_first: true

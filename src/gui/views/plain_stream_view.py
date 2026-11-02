@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from src.contracts import TranscriptSegment
 from src.gui.bridge import bridge
+from src.gui.widgets.timeline_row_card import format_bidi_text
 from src.gui.theme import (
     ACCENT_PRIMARY,
     BG_ELEVATED,
@@ -55,7 +56,7 @@ class ParagraphBlock:
     def to_plain_text(self) -> str:
         time_str = self.timestamp.strftime("%H:%M:%S")
         body = " ".join(self.sentences)
-        return f"[{time_str}] {body}"
+        return f"[{time_str}] {format_bidi_text(body)}"
 
 
 class PlainStreamView(QWidget):
