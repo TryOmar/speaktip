@@ -2,16 +2,14 @@
 Timeline Row Card Widget
 ========================
 Speechify & Whisper Flow inspired 2-column activity row:
-Left column (84px): Tabular timestamp + latency pill.
-Right column: Metadata context pill, [LATEST] badge, BiDi Arabic/English utterance,
+Left column: Tabular timestamp + latency readout.
+Right column: Metadata context, [LATEST] badge, BiDi Arabic/English utterance,
 and expandable inline Coach Insight diff drawer.
 Strictly zero emojis.
 """
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
 import re
 from typing import Optional
 
@@ -29,7 +27,6 @@ from PySide6.QtWidgets import (
 from src.contracts import CoachFeedback, TranscriptSegment
 from src.gui.theme import (
     ACCENT_PRIMARY,
-    BORDER_SUBTLE,
     FONT_MONO,
     FONT_UI,
     STATUS_ACTIVE,
@@ -70,26 +67,27 @@ class TimelineRowCard(QFrame):
         self.is_expanded = False
 
         self.setObjectName("TimelineRowCard")
-        self.setProperty("state", "normal")
+        self.setProperty("hasError", "false")
         self._init_ui()
 
     def _init_ui(self) -> None:
         root_layout = QHBoxLayout(self)
-        root_layout.setContentsMargins(12, 12, 14, 12)
-        root_layout.setSpacing(14)
+        root_layout.setContentsMargins(16, 12, 16, 12)
+        root_layout.setSpacing(16)
 
-        # ── Left Column (Fixed 84px): Tabular Timestamp + STT Latency ──
+        # ── Left Column (Fixed 76px): Tabular Timestamp + STT Latency (Zero Box Clutter) ──
         left_col = QVBoxLayout()
         left_col.setContentsMargins(0, 0, 0, 0)
-        left_col.setSpacing(4)
+        left_col.setSpacing(3)
         left_col.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         # Tabular Monospace Time (e.g. 04:17 PM)
         time_str = self.segment.timestamp.strftime("%I:%M %p")
         self.lbl_time = QLabel(time_str)
-        self.lbl_time.setFixedWidth(84)
+        self.lbl_time.setObjectName("MutedText")
+        self.lbl_time.setFixedWidth(76)
         self.lbl_time.setStyleSheet(
-            f"color: {TEXT_MUTED}; font-family: {FONT_MONO}; font-size: 11px; font-weight: 600;"
+            f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 600;"
         )
         left_col.addWidget(self.lbl_time)
 
@@ -97,7 +95,7 @@ class TimelineRowCard(QFrame):
         lat = self.segment.inference_latency_ms
         lat_color = STATUS_ACTIVE if lat < 400 else (STATUS_PAUSED if lat < 900 else STATUS_ERROR)
         self.lbl_latency = QLabel(f"{lat:.0f} ms")
-        self.lbl_latency.setFixedWidth(84)
+        self.lbl_latency.setFixedWidth(76)
         self.lbl_latency.setStyleSheet(
             f"color: {lat_color}; font-family: {FONT_MONO}; font-size: 10px; font-weight: 600;"
         )
@@ -112,13 +110,13 @@ class TimelineRowCard(QFrame):
 
         # 1. Top Metadata Row
         meta_row = QHBoxLayout()
+        meta_row.setContentsMargins(0, 0, 0, 0)
         meta_row.setSpacing(8)
 
-        # Context Capsule ("Dictated in Voice Coach" or "Coaching Verified")
-        self.capsule_context = QLabel(" Dictated in Voice Coach")
-        self.capsule_context.setStyleSheet(
-            f"color: {TEXT_MUTED}; font-family: {FONT_UI}; font-size: 10px; font-weight: 600;"
-        )
+        # Source context capsule
+        self.capsule_context = QLabel("Dictated in Voice Coach")
+        self.capsule_context.setObjectName("MutedText")
+        self.capsule_context.setStyleSheet(f"font-size: 11px; font-weight: 600;")
         meta_row.addWidget(self.capsule_context)
 
         # Language tag pill ([EN] or [AR])
@@ -143,19 +141,20 @@ class TimelineRowCard(QFrame):
 
         # 1-Click Copy Button
         self.btn_copy = QPushButton()
-        self.btn_copy.setFixedSize(22, 22)
-        self.btn_copy.setIcon(get_icon("fa5s.copy", TEXT_MUTED, scale_factor=0.8))
+        self.btn_copy.setFixedSize(24, 24)
+        self.btn_copy.setIcon(get_icon("fa5s.copy", TEXT_MUTED, scale_factor=0.85))
         self.btn_copy.setStyleSheet(
-            f"QPushButton {{ background-color: transparent; border: none; border-radius: 4px; }} "
-            f"QPushButton:hover {{ background-color: rgba(255, 255, 255, 0.08); }}"
+            "QPushButton { background: transparent; border: none; border-radius: 4px; padding: 2px; } "
+            "QPushButton:hover { background-color: rgba(255, 255, 255, 0.08); }"
         )
         self.btn_copy.clicked.connect(self._copy_text)
         meta_row.addWidget(self.btn_copy)
 
         right_col.addLayout(meta_row)
 
-        # 2. Utterance Text Surface (QLabel)
+        # 2. Utterance Text Surface (Clean typography, word-wrapped, zero box borders)
         self.lbl_text = QLabel()
+        self.lbl_text.setObjectName("UtteranceLabel")
         self.lbl_text.setWordWrap(True)
         self.lbl_text.setTextFormat(Qt.TextFormat.RichText)
         self.text_lbl = self.lbl_text  # Backward compatibility alias
@@ -163,16 +162,13 @@ class TimelineRowCard(QFrame):
         self._render_text()
         right_col.addWidget(self.lbl_text)
 
-        # 3. Expandable Coaching Insight Drawer
+        # 3. Expandable Coaching Insight Drawer (Hidden when perfect)
         self.drawer = QFrame()
-        self.drawer.setStyleSheet(
-            f"background-color: rgba(15, 22, 35, 0.6); border: 1px solid {BORDER_SUBTLE}; "
-            f"border-radius: 6px; padding: 10px;"
-        )
+        self.drawer.setObjectName("CoachDrawer")
         self.drawer.hide()
 
         drawer_layout = QVBoxLayout(self.drawer)
-        drawer_layout.setContentsMargins(8, 8, 8, 8)
+        drawer_layout.setContentsMargins(12, 10, 12, 10)
         drawer_layout.setSpacing(6)
 
         # Top Drawer Row: Category Pill + Corrected text
@@ -189,14 +185,16 @@ class TimelineRowCard(QFrame):
 
         self.lbl_corrected = QLabel("")
         self.lbl_corrected.setTextFormat(Qt.TextFormat.RichText)
+        self.lbl_corrected.setWordWrap(True)
         self.lbl_corrected.setStyleSheet(f"font-size: 13px; font-family: {FONT_UI};")
         d_top.addWidget(self.lbl_corrected, stretch=1)
         drawer_layout.addLayout(d_top)
 
         # Native Phrasing & Rule Explanation
         self.lbl_rule = QLabel("")
+        self.lbl_rule.setObjectName("SecondaryText")
         self.lbl_rule.setWordWrap(True)
-        self.lbl_rule.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 12px; font-family: {FONT_UI}; line-height: 1.4;")
+        self.lbl_rule.setStyleSheet(f"font-size: 12px; font-family: {FONT_UI};")
         drawer_layout.addWidget(self.lbl_rule)
 
         right_col.addWidget(self.drawer)
@@ -216,18 +214,18 @@ class TimelineRowCard(QFrame):
         # Apply BiDi wrap
         bidi_text = format_bidi_text(raw_text)
 
-        # If feedback exists with error_span, highlight inline
+        # If feedback exists with error_span, highlight inline with strikethrough
         if self.feedback and self.feedback.has_error and self.feedback.error_span:
             span = self.feedback.error_span
             if span in bidi_text:
                 styled_span = (
                     f'<span style="color: #F87171; text-decoration: line-through; '
-                    f'background-color: rgba(239, 68, 68, 0.15); padding: 0 2px;">{span}</span>'
+                    f'background-color: rgba(239, 68, 68, 0.15); padding: 0 3px; border-radius: 2px;">{span}</span>'
                 )
                 bidi_text = bidi_text.replace(span, styled_span, 1)
 
         html = (
-            f'<div style="font-family: {FONT_UI}; font-size: 14px; line-height: 22px; color: {TEXT_PRIMARY};">'
+            f'<div style="font-family: {FONT_UI}; font-size: 14px; line-height: 22px;">'
             f'{bidi_text}</div>'
         )
         self.lbl_text.setText(html)
@@ -241,9 +239,10 @@ class TimelineRowCard(QFrame):
         """Attach incoming coach feedback and reveal diff drawer if error flagged."""
         self.feedback = feedback
         if feedback.has_error:
-            self.setProperty("state", "flagged")
-            self.setStyleSheet("QFrame#TimelineRowCard { border-left: 3px solid #F59E0B; }")
-            self.capsule_context.setText(" Coaching Flagged")
+            self.setProperty("hasError", "true")
+            self.style().unpolish(self)
+            self.style().polish(self)
+            self.capsule_context.setText("Coaching Flagged")
 
             cat = (feedback.category or "Grammar").upper()
             self.pill_category.setText(f"[{cat}]")
@@ -261,8 +260,10 @@ class TimelineRowCard(QFrame):
             self.drawer.show()
             self.is_expanded = True
         else:
-            self.setProperty("state", "normal")
-            self.capsule_context.setText(" Coaching Verified")
+            self.setProperty("hasError", "false")
+            self.style().unpolish(self)
+            self.style().polish(self)
+            self.capsule_context.setText("Coaching Verified")
             self.drawer.hide()
             self.is_expanded = False
 
@@ -273,5 +274,5 @@ class TimelineRowCard(QFrame):
         if self.feedback and self.feedback.corrected:
             txt = self.feedback.corrected
         QApplication.clipboard().setText(txt)
-        self.btn_copy.setIcon(get_icon("fa5s.check", STATUS_ACTIVE, scale_factor=0.8))
-        QTimer.singleShot(1500, lambda: self.btn_copy.setIcon(get_icon("fa5s.copy", TEXT_MUTED, scale_factor=0.8)))
+        self.btn_copy.setIcon(get_icon("fa5s.check", STATUS_ACTIVE, scale_factor=0.85))
+        QTimer.singleShot(1500, lambda: self.btn_copy.setIcon(get_icon("fa5s.copy", TEXT_MUTED, scale_factor=0.85)))

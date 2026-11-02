@@ -15,8 +15,9 @@ from pathlib import Path
 import re
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QGroupBox
 
+from src.coach_engine import _is_punctuation_only_diff
 from src.contracts import CoachFeedback, TranscriptSegment
 from src.gui.theme import DARK_PALETTE, LIGHT_PALETTE, ThemeManager, theme_manager
 from src.gui.views.dashboard_view import DashboardView
@@ -174,3 +175,52 @@ def test_strict_zero_emojis_across_entire_project():
                     violations.append(f"{p.relative_to(project_root)}: found emojis {matches}")
 
     assert not violations, f"Emoji violations found in production code:\n" + "\n".join(violations)
+
+
+def test_no_qgroupbox_clutter(qtbot, qapp):
+    """Verify DashboardView contains zero QGroupBox containers (eliminating boxed clutter)."""
+    dash = DashboardView()
+    qtbot.addWidget(dash)
+    group_boxes = dash.findChildren(QGroupBox)
+    assert len(group_boxes) == 0, f"Found {len(group_boxes)} QGroupBox widgets in DashboardView"
+
+
+def test_no_horizontal_scrollbars(qtbot, qapp):
+    """Verify timeline and coaching scroll areas strictly disallow horizontal scrollbars."""
+    dash = DashboardView()
+    qtbot.addWidget(dash)
+    assert dash.t_scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    assert dash.c_scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+
+
+def test_header_pill_uniform_heights(qtbot, qapp):
+    """Verify all metric capsule pills in HeaderMetricsBar have uniform 32px height."""
+    header = HeaderMetricsBar()
+    qtbot.addWidget(header)
+    for pill in [header.pill_flow, header.pill_words, header.pill_latency]:
+        assert pill.height() == 32 or pill.maximumHeight() == 32
+
+
+def test_light_mode_changes_workspace_background(qtbot, qapp):
+    """Verify ThemeManager switches palette background and root stylesheet tokens cleanly."""
+    tm = ThemeManager(initial_mode="dark")
+    dark_sheet = tm.load_stylesheet("dark")
+    assert DARK_PALETTE["BG_WINDOW"] in dark_sheet
+
+    light_sheet = tm.load_stylesheet("light")
+    assert LIGHT_PALETTE["BG_WINDOW"] in light_sheet
+    assert LIGHT_PALETTE["BG_HERO"] in light_sheet
+    assert DARK_PALETTE["BG_WINDOW"] != LIGHT_PALETTE["BG_WINDOW"]
+
+
+def test_punctuation_only_diff_ignored():
+    """Verify spoken audio punctuation and casing changes are correctly ignored."""
+    # Punctuation/casing differences only -> True (should ignore)
+    assert _is_punctuation_only_diff("I am fine.", "I am fine") is True
+    assert _is_punctuation_only_diff("hello world", "Hello, world!") is True
+    assert _is_punctuation_only_diff("Clear we go again.", "Clear. We go again.") is True
+
+    # Real grammar/word changes -> False (must flag)
+    assert _is_punctuation_only_diff("I am agree with you.", "I agree with you.") is False
+    assert _is_punctuation_only_diff("She go to school.", "She goes to school.") is False
+

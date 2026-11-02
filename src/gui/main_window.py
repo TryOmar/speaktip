@@ -144,9 +144,9 @@ class MainWindow(QMainWindow):
         brand_text_layout = QVBoxLayout()
         brand_text_layout.setSpacing(1)
         brand_title = QLabel("Voice Coach Pro")
-        brand_title.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {TEXT_PRIMARY}; font-family: {FONT_UI};")
+        brand_title.setObjectName("BrandTitle")
         brand_sub = QLabel("Speechify & Flow Edition")
-        brand_sub.setStyleSheet(f"font-size: 10px; font-weight: 600; color: {ACCENT_PRIMARY}; font-family: {FONT_MONO};")
+        brand_sub.setObjectName("BrandSubtitle")
         brand_text_layout.addWidget(brand_title)
         brand_text_layout.addWidget(brand_sub)
         brand_layout.addLayout(brand_text_layout)
@@ -189,15 +189,11 @@ class MainWindow(QMainWindow):
         mc_layout.setSpacing(6)
 
         lbl_mc_title = QLabel("FLUENCY ACCELERATOR")
-        lbl_mc_title.setStyleSheet(
-            f"color: {TEXT_MUTED}; font-size: 9px; font-weight: 700; font-family: {FONT_MONO}; letter-spacing: 0.8px;"
-        )
+        lbl_mc_title.setObjectName("CardTitle")
         mc_layout.addWidget(lbl_mc_title)
 
         self.lbl_milestone_val = QLabel("96.4% Clean Utterances")
-        self.lbl_milestone_val.setStyleSheet(
-            f"color: {TEXT_PRIMARY}; font-size: 12px; font-weight: 600; font-family: {FONT_UI};"
-        )
+        self.lbl_milestone_val.setObjectName("CardValue")
         mc_layout.addWidget(self.lbl_milestone_val)
 
         self.milestone_bar = QProgressBar()
@@ -234,7 +230,7 @@ class MainWindow(QMainWindow):
 
         # ── Right Stacked Content Area ──
         self.stack = QStackedWidget(self)
-        self.stack.setStyleSheet(f"background-color: {BG_PRIMARY};")
+        self.stack.setObjectName("CentralWorkspace")
 
         self.view_dashboard = DashboardView(self)
         self.view_plain = PlainStreamView(self)

@@ -30,7 +30,8 @@ logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT: str = (
     "You are an elite, concise Real-Time English Coach. You receive a single short spoken sentence or clause.\n"
-    "1. Ignore STT punctuation quirks, capitalization, Arabic words, and harmless spoken fillers ('um', 'uh', 'like', 'you know').\n"
+    "1. Ignore STT punctuation quirks, capitalization, Arabic words, and harmless spoken fillers ('um', 'uh', 'like', 'you know'). "
+    "NEVER flag missing periods, commas, run-on punctuation, or capitalization—the input comes from a microphone and has no spoken punctuation.\n"
     "2. Set has_error to true ONLY if there is a clear grammar, tense, preposition, article, or awkward phrasing error.\n"
     "3. Keep original and corrected focused strictly on the short clause (under 15 words).\n"
     "4. Populate error_span with the exact 1-5 wrong words from original, and corrected_span with the exact 1-5 fixed words in corrected.\n"
@@ -39,6 +40,13 @@ SYSTEM_PROMPT: str = (
     '{"has_error": bool, "original": str, "corrected": str, "error_span": str, "corrected_span": str, '
     '"category": str, "reason": str, "better_native_alternative": str}'
 )
+
+
+def _is_punctuation_only_diff(original: str, corrected: str) -> bool:
+    """Returns True if the only difference between original and corrected is punctuation or casing."""
+    clean_orig = re.sub(r'[^a-zA-Z0-9\s]', '', original).lower().split()
+    clean_corr = re.sub(r'[^a-zA-Z0-9\s]', '', corrected).lower().split()
+    return clean_orig == clean_corr
 
 
 def split_into_atomic_sentences(text: str, max_words: int = 18) -> list[str]:
@@ -108,7 +116,10 @@ def _call_ollama(model: str, text: str) -> tuple[CoachFeedback, str]:
         options={"temperature": 0.1},
     )
     raw: str = response["message"]["content"]
-    return CoachFeedback.model_validate_json(raw), raw
+    fb = CoachFeedback.model_validate_json(raw)
+    if fb.has_error and _is_punctuation_only_diff(fb.original, fb.corrected):
+        fb.has_error = False
+    return fb, raw
 
 
 def _call_groq(model: str, text: str, api_key: str) -> tuple[CoachFeedback, str]:
@@ -126,7 +137,10 @@ def _call_groq(model: str, text: str, api_key: str) -> tuple[CoachFeedback, str]
         temperature=0.1,
     )
     raw: str = response.choices[0].message.content or "{}"
-    return CoachFeedback.model_validate_json(raw), raw
+    fb = CoachFeedback.model_validate_json(raw)
+    if fb.has_error and _is_punctuation_only_diff(fb.original, fb.corrected):
+        fb.has_error = False
+    return fb, raw
 
 
 # ---------------------------------------------------------------------------

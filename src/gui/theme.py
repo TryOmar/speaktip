@@ -2,7 +2,8 @@
 Dual Theme & Design System Engine
 =================================
 Whisper Flow Crisp Light & Studio Obsidian Dark theme palettes,
-ThemeManager lifecycle, and qtawesome vector icon helpers.
+ThemeManager lifecycle with dynamic QSS template compiler, and
+qtawesome vector icon helpers.
 Strictly zero emojis are defined or loaded here.
 """
 
@@ -11,19 +12,23 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+# Exact Palette Tokens from Phase 5 Spec
 DARK_PALETTE: Dict[str, str] = {
     "BG_WINDOW": "#0B0F17",
-    "BG_RAIL": "#0F1623",
-    "BG_SURFACE": "#111827",
-    "BG_HERO": "#131C2E",
-    "BG_ELEVATED": "#1F2937",
+    "BG_RAIL": "#0E131F",
+    "BG_CARD": "#131B2E",
+    "BG_CARD_HOVER": "#182238",
+    "BG_HERO": "#131C31",
+    "BG_PILL": "#172033",
+    "BG_DIFF_BOX": "#0E1525",
     "BORDER_SUBTLE": "#1E293B",
-    "BORDER_FOCUS": "#3B82F6",
+    "BORDER_CARD": "#1E293B",
+    "BORDER_HERO": "#2563EB",  # 1px subtle blue
     "TEXT_PRIMARY": "#F8FAFC",
     "TEXT_SECONDARY": "#94A3B8",
     "TEXT_MUTED": "#64748B",
-    "ACCENT_PRIMARY": "#6366F1",
-    "ACCENT_BG_TINT": "rgba(99, 102, 241, 0.14)",
+    "ACCENT_PRIMARY": "#4F46E5",
+    "ACCENT_TEXT": "#818CF8",
     "STATUS_ACTIVE": "#10B981",
     "STATUS_PAUSED": "#F59E0B",
     "STATUS_ERROR": "#EF4444",
@@ -36,16 +41,19 @@ DARK_PALETTE: Dict[str, str] = {
 LIGHT_PALETTE: Dict[str, str] = {
     "BG_WINDOW": "#F8FAFC",
     "BG_RAIL": "#F1F5F9",
-    "BG_SURFACE": "#FFFFFF",
-    "BG_HERO": "#FEFCE8",          # Whisper Flow warm cream callout surface
-    "BG_ELEVATED": "#F1F5F9",
+    "BG_CARD": "#FFFFFF",
+    "BG_CARD_HOVER": "#F8FAFC",
+    "BG_HERO": "#EEF2FF",
+    "BG_PILL": "#F1F5F9",
+    "BG_DIFF_BOX": "#F8FAFC",
     "BORDER_SUBTLE": "#E2E8F0",
-    "BORDER_FOCUS": "#4F46E5",
+    "BORDER_CARD": "#E2E8F0",
+    "BORDER_HERO": "#C7D2FE",
     "TEXT_PRIMARY": "#0F172A",
     "TEXT_SECONDARY": "#475569",
     "TEXT_MUTED": "#64748B",
     "ACCENT_PRIMARY": "#4F46E5",
-    "ACCENT_BG_TINT": "#EEF2FF",
+    "ACCENT_TEXT": "#4338CA",
     "STATUS_ACTIVE": "#059669",
     "STATUS_PAUSED": "#D97706",
     "STATUS_ERROR": "#DC2626",
@@ -56,17 +64,17 @@ LIGHT_PALETTE: Dict[str, str] = {
 }
 
 # Typography Family Constants
-FONT_UI = '"Inter", "IBM Plex Sans Arabic", "Segoe UI", sans-serif'
+FONT_UI = '"Segoe UI Variable Text", "Inter", "IBM Plex Sans Arabic", "Segoe UI", sans-serif'
 FONT_MONO = '"JetBrains Mono", "Consolas", monospace'
 
 # Backward Compatibility Constants (Pointing to dark defaults)
 BG_CANVAS = DARK_PALETTE["BG_WINDOW"]
-BG_SURFACE = DARK_PALETTE["BG_SURFACE"]
-BG_ELEVATED = DARK_PALETTE["BG_ELEVATED"]
-BG_HOVER = "#1E293B"
-BG_INPUT = "#060911"
+BG_SURFACE = DARK_PALETTE["BG_CARD"]
+BG_ELEVATED = DARK_PALETTE["BG_CARD"]
+BG_HOVER = DARK_PALETTE["BG_CARD_HOVER"]
+BG_INPUT = DARK_PALETTE["BG_DIFF_BOX"]
 BORDER_SUBTLE = DARK_PALETTE["BORDER_SUBTLE"]
-BORDER_FOCUS = DARK_PALETTE["BORDER_FOCUS"]
+BORDER_FOCUS = DARK_PALETTE["ACCENT_PRIMARY"]
 TEXT_PRIMARY = DARK_PALETTE["TEXT_PRIMARY"]
 TEXT_SECONDARY = DARK_PALETTE["TEXT_SECONDARY"]
 TEXT_MUTED = DARK_PALETTE["TEXT_MUTED"]
@@ -82,12 +90,301 @@ STATUS_ERROR = STATUS_CRIMSON
 _STYLES_DIR = Path(__file__).resolve().parent.parent.parent / "assets" / "styles"
 _IMAGES_DIR = Path(__file__).resolve().parent.parent.parent / "assets" / "images"
 
+# Master QSS Template (Strictly selector-scoped, NO generic QFrame border inheritance)
+MASTER_QSS_TEMPLATE = """/*
+================================================================================
+Master Studio Stylesheet — Generated Dynamically from Tokens
+Strictly zero emojis.
+================================================================================
+*/
+
+* {
+    font-family: "Segoe UI Variable Text", "Inter", "Segoe UI", sans-serif;
+    outline: none;
+}
+
+QMainWindow, QWidget#CentralWorkspace, QWidget#DashboardView, QWidget#PlainStreamView, QWidget#JournalView, QWidget#AnalyticsView, QWidget#SettingsView, QScrollArea, QWidget#ScrollViewport {
+    background-color: {{BG_WINDOW}};
+    color: {{TEXT_PRIMARY}};
+    border: none;
+}
+
+/* Explicit Global Label Reset: NEVER put borders or backgrounds on labels */
+QLabel {
+    background: transparent;
+    border: none;
+    color: {{TEXT_PRIMARY}};
+    padding: 0px;
+}
+
+QSplitter::handle {
+    background-color: {{BORDER_SUBTLE}};
+    width: 1px;
+}
+
+/* ── Navigation Rail ── */
+QWidget#LeftNavRail {
+    background-color: {{BG_RAIL}};
+    border-right: 1px solid {{BORDER_SUBTLE}};
+    min-width: 220px;
+    max-width: 220px;
+}
+
+QLabel#BrandTitle {
+    color: {{TEXT_PRIMARY}};
+    font-size: 15px;
+    font-weight: 700;
+}
+
+QLabel#BrandSubtitle {
+    color: {{TEXT_MUTED}};
+    font-size: 11px;
+}
+
+QPushButton#NavButton {
+    background-color: transparent;
+    color: {{TEXT_SECONDARY}};
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 8px 12px;
+    text-align: left;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+QPushButton#NavButton:hover {
+    background-color: {{BG_CARD_HOVER}};
+    color: {{TEXT_PRIMARY}};
+}
+
+QPushButton#NavButton[active="true"], QPushButton#NavButton:checked {
+    background-color: {{BG_CARD}};
+    color: {{ACCENT_PRIMARY}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    font-weight: 600;
+}
+
+/* ── Milestone Card ── */
+QFrame#MilestoneCard {
+    background-color: {{BG_CARD}};
+    border: 1px solid {{BORDER_CARD}};
+    border-radius: 10px;
+    padding: 10px;
+}
+
+QLabel#CardTitle {
+    color: {{TEXT_MUTED}};
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+}
+
+QLabel#CardValue {
+    color: {{TEXT_PRIMARY}};
+    font-size: 12px;
+    font-weight: 600;
+}
+
+/* ── Header Metrics Bar ── */
+QFrame#HeaderMetricsBar {
+    background-color: transparent;
+    border: none;
+    min-height: 48px;
+    max-height: 48px;
+}
+
+QLabel#PageGreeting {
+    color: {{TEXT_PRIMARY}};
+    font-size: 18px;
+    font-weight: 700;
+}
+
+QFrame#MetricPill {
+    background-color: {{BG_PILL}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 16px;
+    min-height: 32px;
+    max-height: 32px;
+}
+
+/* ── Hero Banner Card ── */
+QFrame#HeroBannerCard {
+    background-color: {{BG_HERO}};
+    border: 1px solid {{BORDER_HERO}};
+    border-radius: 12px;
+    min-height: 88px;
+}
+
+/* ── Sleek Single-Line Audio Meter Bar ── */
+QFrame#AudioMeterBar {
+    background-color: {{BG_CARD}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 19px;
+    min-height: 38px;
+    max-height: 38px;
+}
+
+/* ── Buttons ── */
+QPushButton#PrimaryButton {
+    background-color: {{ACCENT_PRIMARY}};
+    color: #FFFFFF;
+    border: none;
+    border-radius: 8px;
+    font-weight: 600;
+    padding: 0px 14px;
+    min-height: 34px;
+}
+
+QPushButton#PrimaryButton:hover {
+    background-color: {{ACCENT_TEXT}};
+}
+
+QPushButton#SecondaryButton {
+    background-color: {{BG_CARD}};
+    color: {{TEXT_PRIMARY}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 8px;
+    font-weight: 600;
+    padding: 0px 14px;
+    min-height: 34px;
+}
+
+QPushButton#SecondaryButton:hover {
+    background-color: {{BG_CARD_HOVER}};
+}
+
+/* ── Timeline Cards & Drawers ── */
+QFrame#TimelineRowCard {
+    background-color: {{BG_CARD}};
+    border: 1px solid {{BORDER_CARD}};
+    border-radius: 10px;
+    padding: 14px 16px;
+}
+
+QFrame#TimelineRowCard:hover {
+    background-color: {{BG_CARD_HOVER}};
+}
+
+QFrame#TimelineRowCard[hasError="true"] {
+    background-color: {{BG_CARD}};
+    border: 1px solid {{BORDER_CARD}};
+    border-left: 3px solid #F59E0B;
+    border-radius: 10px;
+}
+
+QFrame#CoachDrawer {
+    background-color: {{BG_DIFF_BOX}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 8px;
+    padding: 10px 12px;
+}
+
+QFrame#CorrectionCard {
+    background-color: {{BG_CARD}};
+    border: 1px solid {{BORDER_CARD}};
+    border-radius: 10px;
+    padding: 14px;
+}
+
+/* ── Text Labels ── */
+QLabel#SectionHeader {
+    color: {{TEXT_MUTED}};
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.0px;
+}
+
+QLabel#SecondaryText {
+    color: {{TEXT_SECONDARY}};
+    font-size: 12px;
+}
+
+QLabel#MutedText {
+    color: {{TEXT_MUTED}};
+    font-size: 11px;
+}
+
+QLabel#UtteranceLabel {
+    color: {{TEXT_PRIMARY}};
+    font-size: 14px;
+    line-height: 22px;
+}
+
+/* ── Inputs ── */
+QLineEdit#SearchInput {
+    background-color: {{BG_CARD}};
+    color: {{TEXT_PRIMARY}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 12px;
+}
+
+QLineEdit#SearchInput:focus {
+    border-color: {{ACCENT_PRIMARY}};
+}
+
+/* ── Scrollbars (Ultra-Sleek 6px) ── */
+QScrollBar:vertical {
+    background: transparent;
+    width: 6px;
+    margin: 0;
+}
+
+QScrollBar::handle:vertical {
+    background: {{BORDER_SUBTLE}};
+    min-height: 24px;
+    border-radius: 3px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: {{ACCENT_PRIMARY}};
+}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+    background: none;
+    height: 0;
+    width: 0;
+}
+
+/* ── Progress Bar ── */
+QProgressBar {
+    background-color: {{BORDER_SUBTLE}};
+    border: none;
+    border-radius: 3px;
+}
+
+QProgressBar::chunk {
+    background-color: {{STATUS_ACTIVE}};
+    border-radius: 3px;
+}
+"""
+
+
+def compile_stylesheet(palette: Dict[str, str]) -> str:
+    """Compile master template QSS by replacing {{TOKEN}} with palette values."""
+    qss = MASTER_QSS_TEMPLATE
+    for token, val in palette.items():
+        qss = qss.replace(f"{{{{{token}}}}}", val)
+    return qss
+
 
 class ThemeManager:
-    """Manages active theme state and runtime QSS stylesheet application."""
+    """Manages active theme state and runtime QSS stylesheet compilation & application."""
 
     def __init__(self, initial_mode: str = "dark") -> None:
         self.current_mode: str = initial_mode if initial_mode in ("dark", "light") else "dark"
+        self._ensure_stylesheets_compiled()
+
+    def _ensure_stylesheets_compiled(self) -> None:
+        """Write compiled stylesheets to disk."""
+        try:
+            _STYLES_DIR.mkdir(parents=True, exist_ok=True)
+            (_STYLES_DIR / "studio_dark.qss").write_text(compile_stylesheet(DARK_PALETTE), encoding="utf-8")
+            (_STYLES_DIR / "studio_light.qss").write_text(compile_stylesheet(LIGHT_PALETTE), encoding="utf-8")
+        except Exception:
+            pass
 
     def get_palette(self) -> Dict[str, str]:
         """Return the active palette dictionary."""
@@ -101,20 +398,13 @@ class ThemeManager:
         return DARK_PALETTE.get(key, "#FFFFFF")
 
     def load_stylesheet(self, mode: Optional[str] = None) -> str:
-        """Load and return the QSS stylesheet for given mode (or active mode)."""
+        """Load and return the QSS stylesheet for given mode (compiled dynamically)."""
         target_mode = mode if mode in ("dark", "light") else self.current_mode
-        filename = f"studio_{target_mode}.qss"
-        qss_path = _STYLES_DIR / filename
-        if qss_path.exists():
-            return qss_path.read_text(encoding="utf-8")
-        # Fallback to dark
-        dark_path = _STYLES_DIR / "studio_dark.qss"
-        if dark_path.exists():
-            return dark_path.read_text(encoding="utf-8")
-        return ""
+        pal = DARK_PALETTE if target_mode == "dark" else LIGHT_PALETTE
+        return compile_stylesheet(pal)
 
     def apply_theme(self, target: Any, mode: Optional[str] = None) -> None:
-        """Apply QSS stylesheet to QApplication or top-level QWidget."""
+        """Apply compiled QSS stylesheet to QApplication or top-level QWidget."""
         if mode in ("dark", "light"):
             self.current_mode = mode
         qss = self.load_stylesheet(self.current_mode)
@@ -146,15 +436,12 @@ def get_icon(name: str, color_key: str = "TEXT_SECONDARY", scale_factor: float =
     """Safely obtain a vector icon via qtawesome with automatic token resolution and fallback."""
     try:
         import qtawesome as qta
-        # Resolve color from palette or explicit color argument
         target_color = color if color is not None else color_key
         pal = theme_manager.get_palette()
         resolved_color = pal.get(target_color, target_color)
-        # Attempt to load icon
         try:
             return qta.icon(name, color=resolved_color, scale_factor=scale_factor)
         except Exception:
-            # Fallback mappings if specific glyph is missing
             fallbacks = {
                 "mdi6.waveform": "fa5s.wave-square",
                 "mdi6.view-dashboard": "fa5s.home",

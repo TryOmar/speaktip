@@ -1,8 +1,9 @@
 """
-Waveform Meter Widget
-=====================
-60-FPS custom QPainter audio level and VAD probability visualizer.
-Shows real-time microphone energy bars and dynamic voice activity status.
+Waveform Meter Widget — Sleek AudioMeterBar
+===========================================
+Sleek 38px pill-styled audio input monitor with integrated mic status badge
+and 60-FPS custom QPainter anti-aliased energy bars.
+Strictly zero emojis.
 """
 
 from __future__ import annotations
@@ -10,17 +11,27 @@ from __future__ import annotations
 import collections
 import math
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen
-from PySide6.QtWidgets import QWidget
+from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent
+from PySide6.QtWidgets import QFrame, QWidget
 
-from src.gui.theme import ACCENT_PRIMARY, BG_PRIMARY, BG_SURFACE, BORDER_SUBTLE, STATUS_ACTIVE, STATUS_PAUSED, TEXT_SECONDARY
+from src.gui.theme import (
+    ACCENT_PRIMARY,
+    FONT_MONO,
+    STATUS_ACTIVE,
+    STATUS_PAUSED,
+    TEXT_MUTED,
+    TEXT_SECONDARY,
+)
 
 
-class WaveformMeterWidget(QWidget):
-    """Real-time scrolling audio waveform visualizer."""
+class WaveformMeterWidget(QFrame):
+    """Sleek 38px single-line audio meter bar with status and dynamic waveform bars."""
 
-    def __init__(self, parent: QWidget | None = None, num_bars: int = 48) -> None:
+    def __init__(self, parent: QWidget | None = None, num_bars: int = 36) -> None:
         super().__init__(parent)
+        self.setObjectName("AudioMeterBar")
+        self.setFixedHeight(38)
+
         self.num_bars = num_bars
         self._history: collections.deque[tuple[float, float]] = collections.deque(
             [(0.0, 0.0)] * num_bars, maxlen=num_bars
@@ -28,9 +39,6 @@ class WaveformMeterWidget(QWidget):
         self._current_rms = 0.0
         self._current_vad = 0.0
         self._is_paused = False
-
-        self.setMinimumHeight(64)
-        self.setMaximumHeight(80)
 
         # 60 FPS refresh timer
         self._timer = QTimer(self)
@@ -59,65 +67,81 @@ class WaveformMeterWidget(QWidget):
         """Update paused visual state."""
         self._is_paused = is_paused
         if is_paused:
-            self._history.extend([(0.0, 0.0)] * (self.num_bars // 4))
+            self._history.extend([(0.0, 0.0)] * (self.num_bars // 3))
+        self.update()
 
     def paintEvent(self, event: QPaintEvent) -> None:
+        super().paintEvent(event)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         w = self.width()
         h = self.height()
 
-        # Canvas background
-        painter.fillRect(0, 0, w, h, QColor(BG_SURFACE))
-
-        # Border
-        painter.setPen(QPen(QColor(BORDER_SUBTLE), 1))
-        painter.drawRoundedRect(0, 0, w - 1, h - 1, 8, 8)
+        # Status text on the left (fixed ~180px area)
+        painter.setFont(QFont(FONT_MONO, 8, QFont.Weight.Bold))
 
         if self._is_paused:
-            # Draw subtle paused message
             painter.setPen(QColor(STATUS_PAUSED))
             painter.drawText(
-                0, 0, w, h,
-                Qt.AlignmentFlag.AlignCenter,
-                "MICROPHONE PAUSED (CTRL+ALT+M TO RESUME)"
+                16, 0, 260, h,
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                "MIC MUTED • CTRL+ALT+M TO RESUME"
             )
+            waveform_start_x = 280
+        elif self._current_vad >= 0.5:
+            painter.setPen(QColor(STATUS_ACTIVE))
+            painter.drawText(
+                16, 0, 200, h,
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                "MIC ACTIVE • SPEECH DETECTED"
+            )
+            waveform_start_x = 210
+        else:
+            painter.setPen(QColor(TEXT_MUTED))
+            painter.drawText(
+                16, 0, 180, h,
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                "MIC INPUT • READY"
+            )
+            waveform_start_x = 180
+
+        # Draw anti-aliased capsule bars
+        available_w = w - waveform_start_x - 16
+        if available_w <= 30:
             return
 
-        # Bar layout
         bar_count = len(self._history)
         spacing = 4
-        total_spacing = spacing * (bar_count + 1)
-        bar_width = max(2.0, (w - total_spacing) / bar_count)
+        bar_w = 3.0
+        needed_w = bar_count * (bar_w + spacing)
 
+        # Right-align or center the bars in the remaining space
+        start_x = max(waveform_start_x, w - 16 - needed_w)
         center_y = h / 2.0
-        max_bar_height = (h - 16) / 2.0
+        max_h = (h - 14) / 2.0
 
         for i, (rms, vad) in enumerate(self._history):
-            bx = spacing + i * (bar_width + spacing)
-            # Apply logarithmic/perceptual boost
-            norm_rms = min(1.0, math.sqrt(rms) * 2.8)
-            bh = max(3.0, norm_rms * max_bar_height)
+            bx = start_x + i * (bar_w + spacing)
+            if bx + bar_w > w - 14:
+                break
 
-            # Color transitions from Cobalt to Emerald when speaking
-            if vad >= 0.5:
-                # Active speech detected
-                color = QColor(STATUS_ACTIVE)
+            norm_rms = min(1.0, math.sqrt(rms) * 2.8)
+            bh = max(2.0, norm_rms * max_h)
+
+            # Color transitions
+            if self._is_paused:
+                bar_color = QColor(100, 116, 139, 60)
+            elif vad >= 0.5:
+                bar_color = QColor(STATUS_ACTIVE)
             elif vad >= 0.2:
-                # Near threshold
-                color = QColor(ACCENT_PRIMARY)
+                bar_color = QColor(ACCENT_PRIMARY)
             else:
-                # Ambient / silence
-                color = QColor(59, 130, 246, 120)
+                bar_color = QColor(100, 116, 139, 100)
 
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(color)
+            painter.setBrush(bar_color)
             painter.drawRoundedRect(
-                bx, center_y - bh, bar_width, bh * 2,
-                bar_width / 2.0, bar_width / 2.0
+                bx, center_y - bh, bar_w, bh * 2,
+                bar_w / 2.0, bar_w / 2.0
             )
-
-        # Baseline centerline
-        painter.setPen(QPen(QColor(BORDER_SUBTLE), 1, Qt.PenStyle.DashLine))
-        painter.drawLine(0, int(center_y), w, int(center_y))

@@ -1,29 +1,51 @@
 /*
 ================================================================================
-Studio Obsidian Dark — Flagship Desktop Stylesheet
-Derived from Linear & Raycast Obsidian Design Systems.
-Strictly zero emojis anywhere in this document.
+Master Studio Stylesheet — Generated Dynamically from Tokens
+Strictly zero emojis.
 ================================================================================
 */
 
-/* ── Global Window & Base Surfaces ── */
-QMainWindow, QDialog {
-    background-color: #0B0F17;
-    color: #F8FAFC;
-    font-family: "Inter", "IBM Plex Sans Arabic", "Segoe UI", sans-serif;
-    font-size: 13px;
-}
-
-QWidget {
+* {
+    font-family: "Segoe UI Variable Text", "Inter", "Segoe UI", sans-serif;
     outline: none;
 }
 
-/* ── Left Navigation Rail (Speechify Benchmark) ── */
+QMainWindow, QWidget#CentralWorkspace, QWidget#DashboardView, QWidget#PlainStreamView, QWidget#JournalView, QWidget#AnalyticsView, QWidget#SettingsView, QScrollArea, QWidget#ScrollViewport {
+    background-color: #0B0F17;
+    color: #F8FAFC;
+    border: none;
+}
+
+/* Explicit Global Label Reset: NEVER put borders or backgrounds on labels */
+QLabel {
+    background: transparent;
+    border: none;
+    color: #F8FAFC;
+    padding: 0px;
+}
+
+QSplitter::handle {
+    background-color: #1E293B;
+    width: 1px;
+}
+
+/* ── Navigation Rail ── */
 QWidget#LeftNavRail {
-    background-color: #0F1623;
+    background-color: #0E131F;
     border-right: 1px solid #1E293B;
     min-width: 220px;
     max-width: 220px;
+}
+
+QLabel#BrandTitle {
+    color: #F8FAFC;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+QLabel#BrandSubtitle {
+    color: #64748B;
+    font-size: 11px;
 }
 
 QPushButton#NavButton {
@@ -33,126 +55,180 @@ QPushButton#NavButton {
     border-radius: 8px;
     padding: 8px 12px;
     text-align: left;
-    font-family: "Inter", "IBM Plex Sans Arabic", sans-serif;
     font-size: 13px;
     font-weight: 500;
 }
 
 QPushButton#NavButton:hover {
-    background-color: #1F2937;
+    background-color: #182238;
     color: #F8FAFC;
-    border-color: #1E293B;
 }
 
-QPushButton#NavButton[active="true"] {
-    background-color: rgba(99, 102, 241, 0.16);
-    color: #F8FAFC;
-    border: 1px solid rgba(99, 102, 241, 0.4);
+QPushButton#NavButton[active="true"], QPushButton#NavButton:checked {
+    background-color: #131B2E;
+    color: #4F46E5;
+    border: 1px solid #1E293B;
     font-weight: 600;
 }
 
-/* ── Lower Sidebar Fluency Milestone Card ── */
+/* ── Milestone Card ── */
 QFrame#MilestoneCard {
-    background-color: #111827;
+    background-color: #131B2E;
     border: 1px solid #1E293B;
     border-radius: 10px;
-    padding: 12px;
+    padding: 10px;
 }
 
-/* ── Header Metrics Bar & Capsule Pills ── */
+QLabel#CardTitle {
+    color: #64748B;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+}
+
+QLabel#CardValue {
+    color: #F8FAFC;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+/* ── Header Metrics Bar ── */
 QFrame#HeaderMetricsBar {
-    background-color: #0B0F17;
-    border-bottom: 1px solid #1E293B;
-    padding: 0 16px;
-    min-height: 56px;
-    max-height: 56px;
+    background-color: transparent;
+    border: none;
+    min-height: 48px;
+    max-height: 48px;
+}
+
+QLabel#PageGreeting {
+    color: #F8FAFC;
+    font-size: 18px;
+    font-weight: 700;
 }
 
 QFrame#MetricPill {
-    background-color: #111827;
+    background-color: #172033;
     border: 1px solid #1E293B;
-    border-radius: 14px;
-    padding: 4px 12px;
+    border-radius: 16px;
+    min-height: 32px;
+    max-height: 32px;
 }
 
-QFrame#MetricPill:hover {
-    border-color: #3B82F6;
-    background-color: #1F2937;
-}
-
-/* ── Whisper Flow Hero Action Banner ── */
+/* ── Hero Banner Card ── */
 QFrame#HeroBannerCard {
-    background-color: #131C2E;
-    border: 1px solid #1E293B;
+    background-color: #131C31;
+    border: 1px solid #2563EB;
     border-radius: 12px;
-    padding: 18px 22px;
+    min-height: 88px;
 }
 
-QPushButton#PrimaryActionButton {
-    background-color: #6366F1;
+/* ── Sleek Single-Line Audio Meter Bar ── */
+QFrame#AudioMeterBar {
+    background-color: #131B2E;
+    border: 1px solid #1E293B;
+    border-radius: 19px;
+    min-height: 38px;
+    max-height: 38px;
+}
+
+/* ── Buttons ── */
+QPushButton#PrimaryButton {
+    background-color: #4F46E5;
     color: #FFFFFF;
     border: none;
     border-radius: 8px;
-    padding: 8px 16px;
     font-weight: 600;
-    font-size: 12px;
+    padding: 0px 14px;
+    min-height: 34px;
 }
 
-QPushButton#PrimaryActionButton:hover {
-    background-color: #4F46E5;
+QPushButton#PrimaryButton:hover {
+    background-color: #818CF8;
 }
 
-QPushButton#SecondaryActionButton {
-    background-color: #1F2937;
+QPushButton#SecondaryButton {
+    background-color: #131B2E;
     color: #F8FAFC;
     border: 1px solid #1E293B;
     border-radius: 8px;
-    padding: 8px 14px;
     font-weight: 600;
-    font-size: 12px;
+    padding: 0px 14px;
+    min-height: 34px;
 }
 
-QPushButton#SecondaryActionButton:hover {
-    background-color: #374151;
-    border-color: #3B82F6;
+QPushButton#SecondaryButton:hover {
+    background-color: #182238;
 }
 
-/* ── Timeline Row Card (Speechify 2-Column Benchmark) ── */
+/* ── Timeline Cards & Drawers ── */
 QFrame#TimelineRowCard {
-    background-color: #111827;
+    background-color: #131B2E;
     border: 1px solid #1E293B;
-    border-radius: 8px;
-    padding: 12px 16px;
-    margin-bottom: 6px;
+    border-radius: 10px;
+    padding: 14px 16px;
 }
 
 QFrame#TimelineRowCard:hover {
-    background-color: #1F2937;
-    border-color: rgba(255, 255, 255, 0.12);
+    background-color: #182238;
 }
 
-QFrame#TimelineRowCard[state="flagged"] {
+QFrame#TimelineRowCard[hasError="true"] {
+    background-color: #131B2E;
+    border: 1px solid #1E293B;
     border-left: 3px solid #F59E0B;
+    border-radius: 10px;
 }
 
-QFrame#TimelineRowCard[state="style-flag"] {
-    border-left: 3px solid #6366F1;
+QFrame#CoachDrawer {
+    background-color: #0E1525;
+    border: 1px solid #1E293B;
+    border-radius: 8px;
+    padding: 10px 12px;
 }
 
-/* ── Inputs & Filter Fields ── */
-QLineEdit, QTextEdit, QPlainTextEdit {
-    background-color: #060911;
+QFrame#CorrectionCard {
+    background-color: #131B2E;
+    border: 1px solid #1E293B;
+    border-radius: 10px;
+    padding: 14px;
+}
+
+/* ── Text Labels ── */
+QLabel#SectionHeader {
+    color: #64748B;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.0px;
+}
+
+QLabel#SecondaryText {
+    color: #94A3B8;
+    font-size: 12px;
+}
+
+QLabel#MutedText {
+    color: #64748B;
+    font-size: 11px;
+}
+
+QLabel#UtteranceLabel {
+    color: #F8FAFC;
+    font-size: 14px;
+    line-height: 22px;
+}
+
+/* ── Inputs ── */
+QLineEdit#SearchInput {
+    background-color: #131B2E;
     color: #F8FAFC;
     border: 1px solid #1E293B;
     border-radius: 6px;
-    padding: 6px 10px;
-    font-family: "Inter", "IBM Plex Sans Arabic", sans-serif;
+    padding: 4px 10px;
     font-size: 12px;
-    selection-background-color: #6366F1;
 }
 
-QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus {
-    border-color: #3B82F6;
+QLineEdit#SearchInput:focus {
+    border-color: #4F46E5;
 }
 
 /* ── Scrollbars (Ultra-Sleek 6px) ── */
@@ -163,13 +239,13 @@ QScrollBar:vertical {
 }
 
 QScrollBar::handle:vertical {
-    background: #374151;
+    background: #1E293B;
     min-height: 24px;
     border-radius: 3px;
 }
 
 QScrollBar::handle:vertical:hover {
-    background: #6366F1;
+    background: #4F46E5;
 }
 
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
@@ -181,13 +257,12 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
 
 /* ── Progress Bar ── */
 QProgressBar {
-    background-color: #1F2937;
-    border: 1px solid #1E293B;
+    background-color: #1E293B;
+    border: none;
     border-radius: 3px;
-    text-align: center;
 }
 
 QProgressBar::chunk {
     background-color: #10B981;
-    border-radius: 2px;
+    border-radius: 3px;
 }

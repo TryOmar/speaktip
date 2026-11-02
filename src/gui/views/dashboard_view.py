@@ -2,11 +2,11 @@
 Dashboard View — Live Command Center
 =====================================
 Speechify & Whisper Flow inspired activity dashboard:
-- HeaderMetricsBar with user greeting and live metric capsules.
-- HeroBannerCard highlighting global hotkeys and stealth HUD CTA.
-- Compact 48px WaveformMeterWidget with VAD confidence.
+- HeaderMetricsBar with user greeting and live metric capsules (48px).
+- HeroBannerCard highlighting global hotkeys and stealth HUD CTA (88px).
+- Sleek AudioMeterBar with VAD status and 60-FPS waveform (38px).
 - Date-Grouped Timeline Feed ("TODAY") with 2-column BiDi activity rows.
-- Dedicated Pinned Grammar Corrections sidebar.
+- Dedicated Pinned Grammar Corrections feed.
 Strictly zero emojis.
 """
 
@@ -20,29 +20,18 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QPushButton,
     QScrollArea,
     QSplitter,
     QVBoxLayout,
     QWidget,
 )
 
-from src.contracts import AITelemetryRecord, CoachFeedback, TranscriptSegment
+from src.contracts import CoachFeedback, TranscriptSegment
 from src.gui.bridge import bridge
 from src.gui.theme import (
-    ACCENT_PRIMARY,
-    BG_PRIMARY,
-    BG_SURFACE,
-    BORDER_SUBTLE,
-    FONT_MONO,
     FONT_UI,
-    STATUS_ACTIVE,
-    STATUS_PAUSED,
     TEXT_MUTED,
-    TEXT_PRIMARY,
-    TEXT_SECONDARY,
     get_asset_path,
-    get_icon,
 )
 from src.gui.widgets.correction_card import CorrectionCard
 from src.gui.widgets.header_metrics_bar import HeaderMetricsBar
@@ -56,6 +45,7 @@ class DashboardView(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setObjectName("DashboardView")
 
         self._is_paused = False
         self._cards_by_id: dict[str, TimelineRowCard] = {}
@@ -67,122 +57,90 @@ class DashboardView(QWidget):
 
     def _init_ui(self) -> None:
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(18, 14, 18, 14)
-        main_layout.setSpacing(12)
+        main_layout.setContentsMargins(24, 18, 24, 18)
+        main_layout.setSpacing(14)
 
-        # ── 1. Top Header Metrics Bar (Speechify & Whisper Flow Header) ──
+        # ── 1. Top Header Metrics Bar (48px) ──
         self.header_bar = HeaderMetricsBar(self)
         main_layout.addWidget(self.header_bar)
 
-        # ── 2. Whisper Flow Hero Action Banner Card ──
+        # ── 2. Whisper Flow Hero Action Banner Card (88px) ──
         self.hero_banner = HeroBannerCard(self)
         main_layout.addWidget(self.hero_banner)
 
-        # ── 3. Compact Waveform & VAD Confidence Meter Strip (48px) ──
-        meter_card = QFrame()
-        meter_card.setStyleSheet(
-            f"background-color: {BG_SURFACE}; border: 1px solid {BORDER_SUBTLE}; "
-            f"border-radius: 8px; padding: 4px;"
-        )
-        meter_layout = QVBoxLayout(meter_card)
-        meter_layout.setContentsMargins(10, 4, 10, 4)
-        meter_layout.setSpacing(2)
-
-        meter_hdr = QHBoxLayout()
-        meter_title = QLabel("LIVE ACOUSTIC INPUT & VOICE ACTIVITY DETECTOR")
-        meter_title.setStyleSheet(
-            f"color: {TEXT_MUTED}; font-family: {FONT_MONO}; font-size: 10px; font-weight: 700; letter-spacing: 0.6px;"
-        )
-        meter_hdr.addWidget(meter_title)
-        meter_hdr.addStretch()
-        meter_layout.addLayout(meter_hdr)
-
+        # ── 3. Sleek Single-Line Audio Meter Bar (38px) ──
         self.waveform = WaveformMeterWidget(self)
-        self.waveform.setFixedHeight(48)
-        meter_layout.addWidget(self.waveform)
-        main_layout.addWidget(meter_card)
+        main_layout.addWidget(self.waveform)
 
-        # ── 4. Date Section Header & Utterance Search Filter ──
+        # ── 4. Main Splitter: Timeline Feed (Left) | Pinned Corrections (Right) ──
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setStyleSheet("QSplitter::handle { background-color: #1E293B; width: 1px; }")
+
+        # ── Left Column: Timeline Feed with Header ──
+        left_widget = QWidget()
+        left_layout = QVBoxLayout(left_widget)
+        left_layout.setContentsMargins(0, 0, 8, 0)
+        left_layout.setSpacing(10)
+
+        # Date section header & search bar
         date_bar = QHBoxLayout()
-        date_bar.setContentsMargins(4, 2, 4, 2)
+        date_bar.setContentsMargins(2, 0, 2, 0)
         date_bar.setSpacing(10)
 
-        lbl_date_section = QLabel("TODAY")
-        lbl_date_section.setStyleSheet(
-            f"color: {TEXT_MUTED}; font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; letter-spacing: 1.0px;"
-        )
+        lbl_date_section = QLabel("TODAY — ACTIVITY TIMELINE")
+        lbl_date_section.setObjectName("SectionHeader")
         date_bar.addWidget(lbl_date_section)
 
         date_bar.addStretch()
 
         self.search_filter = QLineEdit()
+        self.search_filter.setObjectName("SearchInput")
         self.search_filter.setPlaceholderText("Filter utterances...")
-        self.search_filter.setFixedWidth(200)
-        self.search_filter.setStyleSheet(
-            f"QLineEdit {{ background-color: {BG_SURFACE}; color: {TEXT_PRIMARY}; "
-            f"border: 1px solid {BORDER_SUBTLE}; border-radius: 6px; padding: 4px 8px; font-size: 11px; }} "
-            f"QLineEdit:focus {{ border-color: {ACCENT_PRIMARY}; }}"
-        )
+        self.search_filter.setFixedWidth(210)
         self.search_filter.textChanged.connect(self._filter_utterances)
         date_bar.addWidget(self.search_filter)
 
-        main_layout.addLayout(date_bar)
+        left_layout.addLayout(date_bar)
 
-        # ── 5. Main Splitter: Timeline Feed (Left) | Pinned Corrections (Right) ──
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setStyleSheet("QSplitter::handle { background: #1E293B; width: 2px; }")
-
-        # Left Container: Speechify Date-Grouped Timeline
-        transcript_container = QFrame()
-        transcript_container.setStyleSheet(
-            f"background-color: {BG_SURFACE}; border: 1px solid {BORDER_SUBTLE}; border-radius: 10px;"
-        )
-        t_layout = QVBoxLayout(transcript_container)
-        t_layout.setContentsMargins(12, 10, 12, 10)
-        t_layout.setSpacing(8)
-
-        t_header = QHBoxLayout()
-        t_title = QLabel("ACTIVITY TIMELINE STREAM")
-        t_title.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {TEXT_PRIMARY}; font-family: {FONT_MONO}; letter-spacing: 0.5px;")
-        t_header.addWidget(t_title)
-        t_header.addStretch()
-        t_layout.addLayout(t_header)
-
-        # Timeline scroll area
+        # Timeline scroll area (borderless, no horizontal scroll)
         self.t_scroll = QScrollArea()
         self.t_scroll.setWidgetResizable(True)
         self.t_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.t_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
         self.t_widget = QWidget()
+        self.t_widget.setObjectName("ScrollViewport")
         self.t_items_layout = QVBoxLayout(self.t_widget)
         self.t_items_layout.setContentsMargins(0, 0, 0, 0)
         self.t_items_layout.setSpacing(8)
         self.t_items_layout.addStretch()
         self.t_scroll.setWidget(self.t_widget)
-        t_layout.addWidget(self.t_scroll)
 
-        splitter.addWidget(transcript_container)
+        left_layout.addWidget(self.t_scroll, stretch=1)
+        splitter.addWidget(left_widget)
 
-        # Right Container: Pinned Grammar Corrections Feed
-        coach_container = QFrame()
-        coach_container.setStyleSheet(
-            f"background-color: {BG_SURFACE}; border: 1px solid {BORDER_SUBTLE}; border-radius: 10px;"
-        )
-        c_layout = QVBoxLayout(coach_container)
-        c_layout.setContentsMargins(12, 10, 12, 10)
-        c_layout.setSpacing(8)
+        # ── Right Column: Pinned Grammar Corrections Feed with Header ──
+        right_widget = QWidget()
+        right_layout = QVBoxLayout(right_widget)
+        right_layout.setContentsMargins(8, 0, 0, 0)
+        right_layout.setSpacing(10)
 
         c_header = QHBoxLayout()
-        c_title = QLabel("PINNED GRAMMAR CORRECTIONS")
-        c_title.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {TEXT_PRIMARY}; font-family: {FONT_MONO}; letter-spacing: 0.5px;")
-        c_header.addWidget(c_title)
+        c_header.setContentsMargins(2, 0, 2, 0)
+        lbl_corrections = QLabel("PINNED GRAMMAR CORRECTIONS")
+        lbl_corrections.setObjectName("SectionHeader")
+        c_header.addWidget(lbl_corrections)
         c_header.addStretch()
-        c_layout.addLayout(c_header)
+        right_layout.addLayout(c_header)
 
-        # Coaching scroll area
+        # Coaching scroll area (borderless, no horizontal scroll)
         self.c_scroll = QScrollArea()
         self.c_scroll.setWidgetResizable(True)
         self.c_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.c_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
         self.c_widget = QWidget()
+        self.c_widget.setObjectName("ScrollViewport")
         self.c_items_layout = QVBoxLayout(self.c_widget)
         self.c_items_layout.setContentsMargins(0, 0, 0, 0)
         self.c_items_layout.setSpacing(10)
@@ -197,23 +155,24 @@ class DashboardView(QWidget):
         empty_pix = QPixmap(str(get_asset_path("empty_state_log.png")))
         if not empty_pix.isNull():
             empty_img_label.setPixmap(
-                empty_pix.scaled(140, 140, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                empty_pix.scaled(130, 130, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
             )
         empty_layout.addWidget(empty_img_label, alignment=Qt.AlignmentFlag.AlignCenter)
 
         empty_text = QLabel("Listening for spoken English. Grammar corrections and native phrasing upgrades will pin here.")
-        empty_text.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11px; text-align: center; font-family: {FONT_UI};")
+        empty_text.setObjectName("MutedText")
+        empty_text.setStyleSheet(f"text-align: center; font-family: {FONT_UI}; font-size: 11px;")
         empty_text.setWordWrap(True)
         empty_layout.addWidget(empty_text, alignment=Qt.AlignmentFlag.AlignCenter)
 
         self.c_items_layout.addWidget(self.empty_state_frame)
         self.c_items_layout.addStretch()
         self.c_scroll.setWidget(self.c_widget)
-        c_layout.addWidget(self.c_scroll)
 
-        splitter.addWidget(coach_container)
-        splitter.setSizes([620, 360])  # ~65% / 35% ratio
+        right_layout.addWidget(self.c_scroll, stretch=1)
+        splitter.addWidget(right_widget)
 
+        splitter.setSizes([640, 360])  # ~65% / 35% ratio
         main_layout.addWidget(splitter, stretch=1)
 
     def _connect_signals(self) -> None:

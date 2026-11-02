@@ -24,7 +24,6 @@ from src.gui.theme import (
     BORDER_SUBTLE,
     FONT_MONO,
     FONT_UI,
-    STATUS_ACTIVE,
     TEXT_MUTED,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
@@ -41,75 +40,95 @@ class HeroBannerCard(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("HeroBannerCard")
+        self.setFixedHeight(88)
         self._is_paused: bool = False
         self._init_ui()
         self._connect_signals()
 
     def _init_ui(self) -> None:
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(20, 16, 20, 16)
-        layout.setSpacing(20)
+        layout.setContentsMargins(20, 14, 20, 14)
+        layout.setSpacing(16)
 
-        # ── Left Column: Headline & Subtitle Description ──
+        # ── Left Column: Headline with Keycaps & Subtitle Description ──
         text_col = QVBoxLayout()
+        text_col.setContentsMargins(0, 0, 0, 0)
         text_col.setSpacing(4)
+        text_col.setAlignment(Qt.AlignmentFlag.AlignVCenter)
 
-        lbl_headline = QLabel("Hold down Ctrl+Alt+M to toggle coaching anywhere")
-        lbl_headline.setStyleSheet(
-            f"color: {TEXT_PRIMARY}; font-family: {FONT_UI}; font-size: 15px; font-weight: 700;"
+        # Headline row
+        hl_row = QHBoxLayout()
+        hl_row.setSpacing(8)
+        hl_row.setContentsMargins(0, 0, 0, 0)
+
+        lbl_lead = QLabel("Hold down")
+        lbl_lead.setObjectName("BannerHeadline")
+        lbl_lead.setStyleSheet(f"font-size: 15px; font-weight: 700; font-family: {FONT_UI};")
+        hl_row.addWidget(lbl_lead)
+
+        # Keycap: Ctrl+Alt+M
+        keycap_mic = QLabel("Ctrl+Alt+M")
+        keycap_mic.setStyleSheet(
+            f"background-color: rgba(0, 0, 0, 0.22); color: {TEXT_PRIMARY}; "
+            f"border: 1px solid {BORDER_SUBTLE}; border-radius: 4px; "
+            f"padding: 2px 7px; font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; min-height: 20px;"
         )
-        text_col.addWidget(lbl_headline)
+        hl_row.addWidget(keycap_mic)
+
+        lbl_mid = QLabel("to toggle coaching or")
+        lbl_mid.setObjectName("BannerHeadline")
+        lbl_mid.setStyleSheet(f"font-size: 15px; font-weight: 700; font-family: {FONT_UI};")
+        hl_row.addWidget(lbl_mid)
+
+        # Keycap: Alt+H
+        keycap_hud = QLabel("Alt+H")
+        keycap_hud.setStyleSheet(
+            f"background-color: rgba(0, 0, 0, 0.22); color: {TEXT_PRIMARY}; "
+            f"border: 1px solid {BORDER_SUBTLE}; border-radius: 4px; "
+            f"padding: 2px 7px; font-family: {FONT_MONO}; font-size: 11px; font-weight: 700; min-height: 20px;"
+        )
+        hl_row.addWidget(keycap_hud)
+
+        lbl_tail = QLabel("for stealth HUD")
+        lbl_tail.setObjectName("BannerHeadline")
+        lbl_tail.setStyleSheet(f"font-size: 15px; font-weight: 700; font-family: {FONT_UI};")
+        hl_row.addWidget(lbl_tail)
+        hl_row.addStretch()
+
+        text_col.addLayout(hl_row)
 
         lbl_subtitle = QLabel(
-            "AI Voice Coach is actively transcribing your English and Arabic with instant clause-level grammar feedback."
+            "AI Voice Coach runs silently across all Windows apps. Dictate or speak naturally."
         )
+        lbl_subtitle.setObjectName("SecondaryText")
         lbl_subtitle.setWordWrap(True)
-        lbl_subtitle.setStyleSheet(
-            f"color: {TEXT_SECONDARY}; font-family: {FONT_UI}; font-size: 12px; line-height: 1.4;"
-        )
+        lbl_subtitle.setStyleSheet(f"font-size: 12px; font-family: {FONT_UI};")
         text_col.addWidget(lbl_subtitle)
 
         layout.addLayout(text_col, stretch=1)
 
-        # ── Right Column: Keycaps & Action Buttons ──
-        actions_col = QVBoxLayout()
-        actions_col.setSpacing(8)
-        actions_col.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-
-        # Keycap row
-        keycap_row = QHBoxLayout()
-        keycap_row.setSpacing(6)
-        keycap_row.setAlignment(Qt.AlignmentFlag.AlignRight)
-
-        for key_text in ["Ctrl + Alt + M", "Alt + H"]:
-            keycap = QLabel(key_text)
-            keycap.setStyleSheet(
-                f"background-color: rgba(0, 0, 0, 0.25); color: {TEXT_MUTED}; "
-                f"border: 1px solid {BORDER_SUBTLE}; border-radius: 5px; "
-                f"padding: 3px 7px; font-family: {FONT_MONO}; font-size: 10px; font-weight: 600;"
-            )
-            keycap_row.addWidget(keycap)
-        actions_col.addLayout(keycap_row)
-
-        # Buttons row
+        # ── Right Column: Action Buttons (Fixed height 34px) ──
         btn_row = QHBoxLayout()
-        btn_row.setSpacing(8)
-        btn_row.setAlignment(Qt.AlignmentFlag.AlignRight)
+        btn_row.setSpacing(10)
+        btn_row.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         self.btn_test_mic = QPushButton("Test Microphone")
-        self.btn_test_mic.setObjectName("SecondaryActionButton")
+        self.btn_test_mic.setObjectName("SecondaryButton")
+        self.btn_test_mic.setFixedHeight(34)
+        self.btn_test_mic.setMinimumWidth(135)
         self.btn_test_mic.setIcon(get_icon("fa5s.microphone", TEXT_SECONDARY, scale_factor=0.85))
         self.btn_test_mic.clicked.connect(self._toggle_mic)
         btn_row.addWidget(self.btn_test_mic)
 
         self.btn_launch_hud = QPushButton("Launch Stealth HUD")
-        self.btn_launch_hud.setObjectName("PrimaryActionButton")
+        self.btn_launch_hud.setObjectName("PrimaryButton")
+        self.btn_launch_hud.setFixedHeight(34)
+        self.btn_launch_hud.setMinimumWidth(155)
         self.btn_launch_hud.setIcon(get_icon("fa5s.external-link-alt", "#FFFFFF", scale_factor=0.85))
         self.btn_launch_hud.clicked.connect(self.launch_hud_clicked.emit)
         btn_row.addWidget(self.btn_launch_hud)
 
-        actions_col.addLayout(btn_row)
-        layout.addLayout(actions_col)
+        layout.addLayout(btn_row)
 
     def _connect_signals(self) -> None:
         bridge.status_changed.connect(self._on_status_changed)
