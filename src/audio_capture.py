@@ -16,7 +16,7 @@ import collections
 import logging
 import queue
 import threading
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 import sounddevice as sd
@@ -36,6 +36,8 @@ class AudioCaptureWorker(threading.Thread):
         stop_event: When set, the worker exits its run loop and cleans up.
         pause_event: When set, frames are discarded (muted mode).
         cfg: Audio configuration with VAD thresholds and timing params.
+        on_level_sample: Optional callback invoked with (rms: float, vad_prob: float)
+            for real-time GUI waveform visualization.
     """
 
     def __init__(
@@ -44,6 +46,7 @@ class AudioCaptureWorker(threading.Thread):
         stop_event: threading.Event,
         pause_event: threading.Event,
         cfg: AudioConfig,
+        on_level_sample: Optional[Callable[[float, float], None]] = None,
     ) -> None:
         super().__init__(daemon=True, name="AudioCaptureWorker")
 
@@ -51,6 +54,7 @@ class AudioCaptureWorker(threading.Thread):
         self.stop_event = stop_event
         self.pause_event = pause_event
         self.cfg = cfg
+        self.on_level_sample = on_level_sample
 
         # Derived constants
         self.chunk_samples: int = int(cfg.sample_rate * cfg.chunk_ms / 1000)
@@ -182,6 +186,13 @@ class AudioCaptureWorker(threading.Thread):
 
                 # ── VAD inference ───────────────────────────────────
                 prob = self._get_speech_probability(chunk)
+
+                if self.on_level_sample is not None:
+                    try:
+                        rms = float(np.sqrt(np.mean(chunk**2))) if len(chunk) > 0 else 0.0
+                        self.on_level_sample(rms, prob)
+                    except Exception:
+                        pass
 
                 if not is_speaking:
                     # Accumulate pre-roll regardless of VAD result

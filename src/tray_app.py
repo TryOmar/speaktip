@@ -91,11 +91,11 @@ class TrayApp:
                 default=True,
             ),
             MenuItem(
-                text="📖 Open Today's Journal",
+                text="Open Today's Journal",
                 action=self._on_open_journal,
             ),
             MenuItem(
-                text="❌ Quit Coach",
+                text="Quit Coach",
                 action=self._on_quit,
             ),
         )
@@ -103,8 +103,8 @@ class TrayApp:
     def _pause_label(self, _item: Any = None) -> str:
         """Dynamic label: changes based on current pause state."""
         if self._pause_event.is_set():
-            return "⏸️ Paused"
-        return "🎙️ Listening"
+            return "Paused"
+        return "Listening"
 
     # ------------------------------------------------------------------
     # Menu actions

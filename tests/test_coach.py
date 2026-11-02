@@ -112,9 +112,9 @@ class TestJournalWriter:
 
         content = expected_file.read_text(encoding="utf-8")
 
-        # Header present
-        assert "# 🧠 English Learning Journal" in content
-        assert "## 🎙️ Chronological Transcript" in content
+        # Header present (emoji-free)
+        assert "# English Learning Journal" in content
+        assert "## Chronological Transcript" in content
 
         # Transcript row present
         assert "14:30:00" in content
@@ -133,7 +133,7 @@ class TestJournalWriter:
         file_path = tmp_path / "english_learning_log_2026-11-02.md"
         content = file_path.read_text(encoding="utf-8")
 
-        assert "## 🎯 Coaching Corrections & Native Upgrades" in content
+        assert "## Coaching Corrections & Native Upgrades" in content
         assert "I am agree with you" in content
         assert "I agree with you" in content
         assert "I'm on the same page." in content
@@ -163,7 +163,7 @@ class TestJournalWriter:
         file_path = tmp_path / "english_learning_log_2026-11-02.md"
         content = file_path.read_text(encoding="utf-8")
 
-        assert content.count("## 🎯 Coaching Corrections") == 1
+        assert content.count("## Coaching Corrections") == 1
 
 
 # ===========================================================================

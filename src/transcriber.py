@@ -15,6 +15,7 @@ import logging
 import queue
 import threading
 import time
+from typing import Callable, Optional
 from datetime import datetime
 
 from faster_whisper import WhisperModel
@@ -76,12 +77,14 @@ class TranscriberWorker(threading.Thread):
         transcript_queue: queue.Queue[TranscriptSegment],
         stop_event: threading.Event,
         cfg: STTConfig,
+        on_transcript: Optional[Callable[[TranscriptSegment], None]] = None,
     ) -> None:
         super().__init__(daemon=True, name="TranscriberWorker")
         self.audio_queue = audio_queue
         self.transcript_queue = transcript_queue
         self.stop_event = stop_event
         self.cfg = cfg
+        self.on_transcript = on_transcript
 
         # Lock guards model access during hot-swap via reload_model()
         self._model_lock = threading.Lock()
@@ -200,6 +203,11 @@ class TranscriberWorker(threading.Thread):
                 result = self._transcribe(audio_seg)
                 if result is not None:
                     self.transcript_queue.put(result)
+                    if self.on_transcript is not None:
+                        try:
+                            self.on_transcript(result)
+                        except Exception:
+                            logger.exception("on_transcript callback failed")
                     logger.info(
                         "[%s p=%.2f %.0fms] %s",
                         result.detected_language,

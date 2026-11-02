@@ -63,12 +63,12 @@ class Notifier:
             )
             return False
 
-        # Build toast content
+        # Build toast content (strictly zero emojis)
         toast_body = (
-            f"💡 English Tip\n"
-            f'✅ Say: "{feedback.corrected}"\n'
-            f'❌ Not: "{feedback.original}"\n'
-            f"💬 {feedback.better_native_alternative} ({feedback.reason})"
+            f"[COACH TIP]\n"
+            f'RECOMMENDED: "{feedback.corrected}"\n'
+            f'ORIGINAL: "{feedback.original}"\n'
+            f"NATIVE PHRASING: {feedback.better_native_alternative} ({feedback.reason})"
         )
 
         toast = Toast(text_fields=[toast_body])

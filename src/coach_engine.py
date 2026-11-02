@@ -16,7 +16,7 @@ import queue
 import re
 import threading
 import time
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Callable, Optional, Protocol, runtime_checkable
 
 from src.config_loader import CoachConfig
 from src.contracts import CoachFeedback, TranscriptSegment
@@ -124,6 +124,7 @@ class CoachWorker(threading.Thread):
         notifier: Notifier,
         journal: JournalWriter,
         groq_api_key: str | None = None,
+        on_feedback: Optional[Callable[[CoachFeedback], None]] = None,
     ) -> None:
         super().__init__(daemon=True, name="CoachWorker")
         self.transcript_queue = transcript_queue
@@ -132,6 +133,7 @@ class CoachWorker(threading.Thread):
         self.notifier = notifier
         self.journal = journal
         self.groq_api_key = groq_api_key
+        self.on_feedback = on_feedback
 
         self._last_notification_time: float = 0.0
 
@@ -219,6 +221,12 @@ class CoachWorker(threading.Thread):
             except Exception:
                 logger.exception("LLM evaluation failed for: %s", segment.text)
                 continue
+
+            if self.on_feedback is not None:
+                try:
+                    self.on_feedback(feedback)
+                except Exception:
+                    logger.exception("on_feedback callback failed")
 
             # 4. Log correction if the LLM found an error
             if feedback.has_error:

@@ -20,11 +20,11 @@ from src.contracts import CoachFeedback, TranscriptSegment
 _LOGS_DIR = Path(__file__).resolve().parent.parent / "logs"
 
 _FILE_HEADER = """\
-# 🧠 English Learning Journal — {date}
+# English Learning Journal — {date}
 
 ---
 
-## 🎙️ Chronological Transcript
+## Chronological Transcript
 
 | Time | Language | Confidence | Latency (ms) | Utterance |
 |------|----------|------------|---------------|-----------|
@@ -34,7 +34,7 @@ _CORRECTIONS_HEADER = """\
 
 ---
 
-## 🎯 Coaching Corrections & Native Upgrades
+## Coaching Corrections & Native Upgrades
 
 | Time | Original Utterance | Corrected | Native Alternative | Grammar Rule / Reason |
 |------|--------------------|-----------|--------------------|----------------------|
@@ -83,7 +83,7 @@ class JournalWriter:
             # File already exists (e.g. process restarted same day).
             content = self._file_path.read_text(encoding="utf-8")
             self._corrections_header_written = (
-                "## 🎯 Coaching Corrections" in content
+                "## Coaching Corrections & Native Upgrades" in content
             )
 
         return self._file_path

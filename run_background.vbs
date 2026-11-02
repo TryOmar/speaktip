@@ -18,4 +18,4 @@ End If
 
 ' Run pythonw.exe completely hidden (window style 0, bWaitOnReturn False)
 WshShell.CurrentDirectory = strScriptDir
-WshShell.Run """" & strPythonw & """ """ & strMain & """", 0, False
+WshShell.Run """" & strPythonw & """ """ & strMain & """ --minimized", 0, False

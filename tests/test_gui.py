@@ -1,0 +1,304 @@
+"""
+GUI & Visual Identity Automated Test Suite
+==========================================
+Validates:
+  1. Strict Zero-Emoji Mandate across the entire codebase.
+  2. PySide6 MainWindow lifecycle, navigation rail, and view switching.
+  3. MetricCard, WaveformMeter, and CorrectionCard components.
+  4. JournalView parsing and filtering of Markdown journals.
+  5. AnalyticsView telemetry ingestion and chart updates.
+  6. SettingsView load and save operations.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+import re
+import sys
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
+
+from src.contracts import CoachFeedback, SystemTelemetry, TranscriptSegment
+from src.gui.bridge import bridge
+from src.gui.main_window import MainWindow
+from src.gui.views.analytics_view import AnalyticsView
+from src.gui.views.dashboard_view import DashboardView
+from src.gui.views.journal_view import JournalView
+from src.gui.views.settings_view import SettingsView
+from src.gui.widgets.correction_card import CorrectionCard
+from src.gui.widgets.metric_card import MetricCard
+from src.gui.widgets.waveform_meter import WaveformMeterWidget
+
+
+# ==============================================================================
+# 1. Strict Zero-Emoji Mandate Test
+# ==============================================================================
+
+EMOJI_PATTERN = re.compile(
+    "["
+    "\U0001F600-\U0001F64F"  # Emoticons
+    "\U0001F300-\U0001F5FF"  # Misc Symbols & Pictographs (💡, 🎙️, etc.)
+    "\U0001F680-\U0001F6FF"  # Transport & Map
+    "\U0001F900-\U0001F9FF"  # Supplemental Symbols & Pictographs
+    "\U0001FA00-\U0001FAFF"  # Extended Pictographs
+    "\U00002702-\U000027B0"  # Dingbats (✅, ❌, etc.)
+    "\U0001F3AF"              # Bullseye / Target 🎯
+    "]+",
+    flags=re.UNICODE,
+)
+
+
+def test_strict_zero_emojis_in_source_code():
+    """Ensure absolutely zero emojis exist anywhere in python source and styles."""
+    project_root = Path(__file__).resolve().parent.parent
+    scan_dirs = [project_root / "src", project_root / "assets" / "styles"]
+
+    violations = []
+    for s_dir in scan_dirs:
+        if not s_dir.exists():
+            continue
+        for file_path in s_dir.rglob("*"):
+            if file_path.suffix in (".py", ".qss"):
+                text = file_path.read_text(encoding="utf-8")
+                matches = EMOJI_PATTERN.findall(text)
+                if matches:
+                    violations.append(f"{file_path.name}: found emojis {matches}")
+
+    assert not violations, f"Emoji violations found in production code:\n" + "\n".join(violations)
+
+
+# ==============================================================================
+# 2. PySide6 GUI Components Tests (with qtbot)
+# ==============================================================================
+
+@pytest.fixture(scope="session")
+def qapp():
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication([])
+    yield app
+
+
+def test_main_window_init(qtbot, qapp):
+    """Test MainWindow creation, title, minimum size, and views stack."""
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    assert "Voice Transcriber & English Coach" in window.windowTitle()
+    assert window.minimumWidth() >= 1024
+    assert window.minimumHeight() >= 680
+    assert window.stack.count() == 4
+    assert isinstance(window.stack.widget(0), DashboardView)
+    assert isinstance(window.stack.widget(1), JournalView)
+    assert isinstance(window.stack.widget(2), AnalyticsView)
+    assert isinstance(window.stack.widget(3), SettingsView)
+
+
+def test_main_window_navigation(qtbot, qapp):
+    """Test switching between views via navigation buttons."""
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    # Initially view 0
+    assert window.stack.currentIndex() == 0
+
+    # Switch to view 1 (Journal)
+    window.switch_view(1)
+    assert window.stack.currentIndex() == 1
+    assert window.nav_buttons[1].isChecked()
+
+    # Switch to view 2 (Analytics)
+    window.switch_view(2)
+    assert window.stack.currentIndex() == 2
+    assert window.nav_buttons[2].isChecked()
+
+    # Switch to view 3 (Settings)
+    window.switch_view(3)
+    assert window.stack.currentIndex() == 3
+    assert window.nav_buttons[3].isChecked()
+
+
+def test_main_window_mute_toggle(qtbot, qapp):
+    """Test toggling mute state alters text and signals."""
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    assert not window._is_paused
+    assert window.status_text.text() == "LISTENING"
+
+    # Toggle Mute
+    window.toggle_mute()
+    assert window._is_paused
+    assert window.status_text.text() == "MUTED"
+
+    # Toggle back to Listen
+    window.toggle_mute()
+    assert not window._is_paused
+    assert window.status_text.text() == "LISTENING"
+
+
+def test_metric_card(qtbot, qapp):
+    """Test MetricCard readout updates."""
+    card = MetricCard("RTX 5060 VRAM", "1.20", unit="GB")
+    qtbot.addWidget(card)
+
+    assert card.title_label.text() == "RTX 5060 VRAM"
+    assert card.value_label.text() == "1.20"
+
+    card.set_value("2.45")
+    assert card.value_label.text() == "2.45"
+
+
+def test_waveform_meter_level_update(qtbot, qapp):
+    """Test waveform meter updates RMS and VAD state."""
+    meter = WaveformMeterWidget()
+    qtbot.addWidget(meter)
+
+    assert len(meter._history) > 0
+
+    meter.update_level(0.45, 0.88)
+    assert meter._current_vad == 0.88
+    assert meter._current_rms == 0.45
+
+    meter.update_level(0.01, 0.05)
+    assert meter._current_vad == 0.05
+    assert meter._current_rms == 0.01
+
+
+def test_correction_card(qtbot, qapp):
+    """Test CorrectionCard display of original and recommended phrasing."""
+    fb = CoachFeedback(
+        has_error=True,
+        original="I have go to the office yesterday.",
+        corrected="I went to the office yesterday.",
+        better_native_alternative="I was at the office yesterday.",
+        reason="Use simple past 'went' for finished past events.",
+    )
+    card = CorrectionCard(fb)
+    qtbot.addWidget(card)
+
+    assert "I have go to the office yesterday." in card.orig_val.text()
+    assert "I went to the office yesterday." in card.corr_val.text()
+    assert "I was at the office yesterday." in card.native_val.text()
+
+
+def test_journal_view_markdown_parsing(qtbot, tmp_path):
+    """Test JournalView parsing and filtering of markdown files."""
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir()
+
+    sample_md = """# English Learning Journal — 2026-11-02
+
+---
+
+## Chronological Transcript
+
+| Time | Language | Confidence | Latency (ms) | Utterance |
+|------|----------|------------|---------------|-----------|
+| 10:15:00 | en | 0.98 | 185 | I am working on the database query. |
+| 10:16:30 | en | 0.92 | 192 | We need to discuss about this issue. |
+
+---
+
+## Coaching Corrections & Native Upgrades
+
+| Time | Original Utterance | Corrected | Native Alternative | Grammar Rule / Reason |
+|------|--------------------|-----------|--------------------|----------------------|
+| 10:16:30 | We need to discuss about this issue. | We need to discuss this issue. | Let's look into this problem. | 'Discuss' is transitive; omit 'about'. |
+"""
+    log_file = logs_dir / "english_learning_log_2026-11-02.md"
+    log_file.write_text(sample_md, encoding="utf-8")
+
+    view = JournalView(logs_dir=logs_dir)
+    qtbot.addWidget(view)
+
+    assert view.corrections_table.rowCount() == 1
+    assert view.transcripts_table.rowCount() == 2
+
+    # Check parsed values
+    assert view.corrections_table.item(0, 1).text() == "We need to discuss about this issue."
+    assert view.corrections_table.item(0, 2).text() == "We need to discuss this issue."
+
+    # Test search filter
+    view.search_input.setText("database")
+    assert view.transcripts_table.rowCount() == 1
+    assert view.corrections_table.rowCount() == 0
+
+    view.search_input.setText("")
+    assert view.transcripts_table.rowCount() == 2
+    assert view.corrections_table.rowCount() == 1
+
+
+def test_analytics_view_telemetry(qtbot, qapp):
+    """Test AnalyticsView ingestion of SystemTelemetry."""
+    view = AnalyticsView()
+    qtbot.addWidget(view)
+
+    telem = SystemTelemetry(
+        cpu_percent=4.5,
+        ram_mb=1200.0,
+        vram_allocated_gb=2.15,
+        vram_total_gb=8.15,
+        average_stt_latency_ms=175.0,
+        english_accuracy_percent=95.5,
+    )
+
+    view._on_telemetry_updated(telem)
+
+    assert view.card_cpu.value_label.text() == "4.5"
+    assert view.card_vram.value_label.text() == "2.15"
+    assert view.card_latency.value_label.text() == "175"
+    assert view.card_accuracy.value_label.text() == "95.5"
+
+
+def test_settings_view_load_and_save(qtbot, tmp_path):
+    """Test SettingsView loading and updating config.yaml and .env."""
+    cfg_file = tmp_path / "config.yaml"
+    env_file = tmp_path / ".env"
+
+    initial_cfg = """
+audio:
+  sample_rate: 16000
+  chunk_ms: 30
+  vad_threshold: 0.6
+  silence_duration_ms: 1500
+  pre_roll_ms: 500
+stt:
+  model_size: small
+  device: cuda
+  compute_type: float16
+coach:
+  backend: groq
+  groq_model: qwen/qwen3.8-27b
+  min_english_words: 4
+  notification_cooldown_sec: 20
+ui:
+  toggle_hotkey: ctrl+alt+m
+  enable_toasts: true
+"""
+    cfg_file.write_text(initial_cfg.strip(), encoding="utf-8")
+    env_file.write_text("GROQ_API_KEY=test_key_12345\n", encoding="utf-8")
+
+    settings = SettingsView(config_path=cfg_file, env_path=env_file)
+    qtbot.addWidget(settings)
+
+    assert settings.vad_slider.value() == 60
+    assert settings.silence_spin.value() == 1500
+    assert settings.min_words_spin.value() == 4
+    assert settings.api_key_edit.text() == "test_key_12345"
+
+    # Modify and save
+    settings.vad_slider.setValue(75)
+    settings.silence_spin.setValue(1800)
+    settings.api_key_edit.setText("new_groq_key_999")
+    settings.save_settings()
+
+    # Verify files on disk
+    saved_cfg = cfg_file.read_text(encoding="utf-8")
+    assert "0.75" in saved_cfg
+    assert "1800" in saved_cfg
+
+    saved_env = env_file.read_text(encoding="utf-8")
+    assert "new_groq_key_999" in saved_env
