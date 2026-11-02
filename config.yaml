@@ -1,0 +1,30 @@
+###############################################################################
+# Voice Coach — Runtime Configuration
+###############################################################################
+
+audio:
+  sample_rate: 16000        # Hz — Whisper native sample rate
+  chunk_ms: 30              # Duration of each audio frame in milliseconds
+  vad_threshold: 0.5        # Silero VAD speech probability threshold
+  silence_duration_ms: 1200 # Silence gap before segment is finalized
+  pre_roll_ms: 450          # Pre-roll ring buffer length (captures onset syllables)
+  max_segment_sec: 30       # Hard cap on any single speech segment
+
+stt:
+  model_size: "small"       # Options: "base", "small", "large-v3-turbo"
+  device: "cuda"
+  compute_type: "float16"
+  initial_prompt: >-
+    Transcription of an informal bilingual conversation switching
+    between Egyptian/Spoken Arabic and English technical terms.
+
+coach:
+  backend: "groq"           # Options: "ollama", "groq"
+  ollama_model: "llama3.2:3b"
+  groq_model: "llama-3.3-70b-versatile"
+  min_english_words: 3      # Minimum English words to trigger LLM evaluation
+  notification_cooldown_sec: 15
+
+ui:
+  toggle_hotkey: "ctrl+alt+m"
+  enable_toasts: true

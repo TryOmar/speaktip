@@ -1,0 +1,228 @@
+"""
+Audio Capture Worker — Real-Time Microphone → VAD → AudioSegment Pipeline
+=========================================================================
+Captures 16 kHz mono audio via sounddevice, runs Silero VAD per chunk,
+and emits trimmed AudioSegment objects (with pre-roll) to a shared queue.
+
+Thread-safe design:
+    - sounddevice callback → internal Queue (thread boundary)
+    - Worker loop reads internal Queue, runs VAD, manages state machine
+    - Emitted AudioSegments go to the external audio_queue
+"""
+
+from __future__ import annotations
+
+import collections
+import logging
+import queue
+import threading
+from typing import Optional
+
+import numpy as np
+import sounddevice as sd
+import torch
+
+from src.config_loader import AudioConfig
+from src.contracts import AudioSegment
+
+logger = logging.getLogger(__name__)
+
+
+class AudioCaptureWorker(threading.Thread):
+    """Threaded audio capture with Silero VAD gating.
+
+    Args:
+        audio_queue: External queue to push completed AudioSegment objects.
+        stop_event: When set, the worker exits its run loop and cleans up.
+        pause_event: When set, frames are discarded (muted mode).
+        cfg: Audio configuration with VAD thresholds and timing params.
+    """
+
+    def __init__(
+        self,
+        audio_queue: queue.Queue,
+        stop_event: threading.Event,
+        pause_event: threading.Event,
+        cfg: AudioConfig,
+    ) -> None:
+        super().__init__(daemon=True, name="AudioCaptureWorker")
+
+        self.audio_queue = audio_queue
+        self.stop_event = stop_event
+        self.pause_event = pause_event
+        self.cfg = cfg
+
+        # Derived constants
+        self.chunk_samples: int = int(cfg.sample_rate * cfg.chunk_ms / 1000)
+        self.pre_roll_frames: int = int(cfg.pre_roll_ms / cfg.chunk_ms)
+        self.silence_frames_needed: int = int(cfg.silence_duration_ms / cfg.chunk_ms)
+        self.max_frames: int = int(cfg.max_segment_sec * 1000 / cfg.chunk_ms)
+
+        # Internal thread-safe channel from sounddevice callback → run loop
+        self._internal_queue: queue.Queue[np.ndarray] = queue.Queue()
+
+        # VAD model (loaded in run() to stay on the worker thread)
+        self._vad_model: Optional[object] = None
+
+    def _load_vad_model(self) -> None:
+        """Load Silero VAD model via torch hub."""
+        logger.info("Loading Silero VAD model …")
+        model, _utils = torch.hub.load(
+            "snakers4/silero-vad", "silero_vad", trust_repo=True
+        )
+        self._vad_model = model
+        logger.info("Silero VAD model loaded successfully.")
+
+    def _audio_callback(
+        self,
+        indata: np.ndarray,
+        frames: int,
+        time_info: object,
+        status: sd.CallbackFlags,
+    ) -> None:
+        """sounddevice InputStream callback — runs on PortAudio thread.
+
+        Simply copies the audio chunk into the internal queue. All heavy
+        processing happens on the worker thread in ``run()``.
+        """
+        if status:
+            logger.warning("sounddevice status: %s", status)
+        # indata shape: (frames, 1) — squeeze to 1-D and copy
+        self._internal_queue.put_nowait(indata[:, 0].copy())
+
+    def _get_speech_probability(self, chunk: np.ndarray) -> float:
+        """Run the Silero VAD model on a single chunk.
+
+        Silero VAD expects 512-sample windows at 16 kHz.  If our chunk is a
+        different size we process it in 512-sample windows and return the
+        maximum probability across all windows.
+        """
+        window_size = 512
+        if len(chunk) < window_size:
+            # Pad short chunks with silence
+            padded = np.zeros(window_size, dtype=np.float32)
+            padded[: len(chunk)] = chunk
+            tensor = torch.from_numpy(padded)
+            return float(self._vad_model(tensor, self.cfg.sample_rate))
+
+        max_prob = 0.0
+        for start in range(0, len(chunk) - window_size + 1, window_size):
+            window = chunk[start : start + window_size]
+            tensor = torch.from_numpy(window)
+            prob = float(self._vad_model(tensor, self.cfg.sample_rate))
+            max_prob = max(max_prob, prob)
+        return max_prob
+
+    def _finalize_segment(
+        self,
+        pre_roll: collections.deque,
+        speech_frames: list[np.ndarray],
+    ) -> None:
+        """Concatenate pre-roll + speech frames into an AudioSegment, push to queue."""
+        all_frames = list(pre_roll) + speech_frames
+        if not all_frames:
+            return
+
+        pcm = np.concatenate(all_frames).astype(np.float32)
+        duration = len(pcm) / self.cfg.sample_rate
+        segment = AudioSegment(pcm_data=pcm, duration_sec=duration)
+
+        try:
+            self.audio_queue.put_nowait(segment)
+            logger.info(
+                "Emitted AudioSegment: %.2f s (%d samples)", duration, len(pcm)
+            )
+        except queue.Full:
+            logger.warning("audio_queue full — dropping segment (%.2f s)", duration)
+
+    def run(self) -> None:
+        """Main worker loop: read chunks, run VAD, emit segments."""
+        self._load_vad_model()
+
+        # State machine
+        pre_roll_buffer: collections.deque[np.ndarray] = collections.deque(
+            maxlen=self.pre_roll_frames
+        )
+        speech_frames: list[np.ndarray] = []
+        is_speaking: bool = False
+        silence_counter: int = 0
+
+        stream = sd.InputStream(
+            samplerate=self.cfg.sample_rate,
+            channels=1,
+            dtype="float32",
+            blocksize=self.chunk_samples,
+            callback=self._audio_callback,
+        )
+
+        with stream:
+            logger.info(
+                "Audio capture started (chunk=%d samples, sr=%d Hz)",
+                self.chunk_samples,
+                self.cfg.sample_rate,
+            )
+            while not self.stop_event.is_set():
+                # Drain internal queue with a short timeout so we can
+                # re-check stop_event periodically.
+                try:
+                    chunk = self._internal_queue.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+
+                # ── Pause gate ──────────────────────────────────────
+                if self.pause_event.is_set():
+                    # Discard data; reset state so we don't carry stale
+                    # speech across a pause/unpause cycle.
+                    if is_speaking:
+                        speech_frames.clear()
+                        is_speaking = False
+                        silence_counter = 0
+                        pre_roll_buffer.clear()
+                    continue
+
+                # ── VAD inference ───────────────────────────────────
+                prob = self._get_speech_probability(chunk)
+
+                if not is_speaking:
+                    # Accumulate pre-roll regardless of VAD result
+                    pre_roll_buffer.append(chunk)
+
+                    if prob >= self.cfg.vad_threshold:
+                        # Speech onset — start accumulating
+                        is_speaking = True
+                        silence_counter = 0
+                        speech_frames = []
+                        speech_frames.append(chunk)
+                        logger.debug("Speech onset detected (prob=%.3f)", prob)
+                else:
+                    # Currently in speech
+                    speech_frames.append(chunk)
+
+                    if prob < self.cfg.vad_threshold:
+                        silence_counter += 1
+                    else:
+                        silence_counter = 0
+
+                    # Check finalization conditions
+                    total_frames = len(speech_frames)
+                    if (
+                        silence_counter >= self.silence_frames_needed
+                        or total_frames >= self.max_frames
+                    ):
+                        reason = (
+                            "silence timeout"
+                            if silence_counter >= self.silence_frames_needed
+                            else "max length"
+                        )
+                        logger.debug(
+                            "Finalizing segment (%s, %d frames)", reason, total_frames
+                        )
+                        self._finalize_segment(pre_roll_buffer, speech_frames)
+
+                        # Reset state
+                        speech_frames = []
+                        is_speaking = False
+                        silence_counter = 0
+                        pre_roll_buffer.clear()
+
+        logger.info("AudioCaptureWorker stopped.")
