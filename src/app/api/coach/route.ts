@@ -120,8 +120,8 @@ export async function POST(req: NextRequest) {
           
           // Try requested model first, fallback if unavailable
           const modelsToTry = [model, ...GROQ_FALLBACK_MODELS.filter((m) => m !== model)];
-          let lastErr: any = null;
-          let completion: any = null;
+          let lastErr: unknown = null;
+          let completion: Groq.Chat.Completions.ChatCompletion | null = null;
 
           for (const m of modelsToTry) {
             try {
@@ -136,14 +136,17 @@ export async function POST(req: NextRequest) {
               });
               effectiveModel = m;
               break;
-            } catch (err: any) {
+            } catch (err: unknown) {
               lastErr = err;
               console.warn(`Groq model ${m} failed, trying fallback...`);
             }
           }
 
           if (!completion) {
-            throw lastErr || new Error('All Groq models failed');
+            if (lastErr instanceof Error) {
+              throw lastErr;
+            }
+            throw new Error('All Groq models failed');
           }
 
           rawResponse = completion.choices[0]?.message?.content || '{}';
@@ -184,8 +187,9 @@ export async function POST(req: NextRequest) {
         ) {
           parsedFeedback.has_error = false;
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error('Coaching inference error for clause:', clause, err);
+        const errMessage = err instanceof Error ? err.message : 'Inference error';
         parsedFeedback = {
           has_error: false,
           original: clause,
@@ -193,7 +197,7 @@ export async function POST(req: NextRequest) {
           error_span: '',
           corrected_span: '',
           category: 'Error',
-          reason: err.message || 'Inference error',
+          reason: errMessage,
           better_native_alternative: clause,
         };
       }
@@ -271,8 +275,9 @@ export async function POST(req: NextRequest) {
       result: results[0] ?? null,
       clientUtteranceId: clientUtteranceId ?? null,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('API /api/coach error:', error);
-    return NextResponse.json({ error: error.message || 'Internal server error' }, { status: 500 });
+    const message = error instanceof Error ? error.message : 'Internal server error';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

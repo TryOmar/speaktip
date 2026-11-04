@@ -3,12 +3,15 @@
 import { useState, useEffect, useRef } from 'react';
 
 export function useAudioMeter(isListening: boolean, externalStream?: MediaStream | null) {
-  const [audioLevel, setAudioLevel] = useState(0); // 0.0 to 1.0
+  const [rawAudioLevel, setRawAudioLevel] = useState(0); // 0.0 to 1.0
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const isExternalStreamRef = useRef(false);
   const animFrameRef = useRef<number | null>(null);
+
+  // Derive audioLevel: if not listening, level is always 0 without triggering cascading setState in effects.
+  const audioLevel = isListening ? rawAudioLevel : 0;
 
   useEffect(() => {
     if (!isListening) {
@@ -21,7 +24,12 @@ export function useAudioMeter(isListening: boolean, externalStream?: MediaStream
         audioContextRef.current.close().catch(() => {});
         audioContextRef.current = null;
       }
-      setAudioLevel(0);
+      return;
+    }
+
+    // If caller explicitly passed null for externalStream, wait for it to be provided
+    // rather than opening a competing duplicate microphone stream.
+    if (externalStream === null) {
       return;
     }
 
@@ -51,7 +59,14 @@ export function useAudioMeter(isListening: boolean, externalStream?: MediaStream
         }
 
         mediaStreamRef.current = stream;
-        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        type WindowWithWebkitAudio = Window & {
+          webkitAudioContext?: typeof AudioContext;
+        };
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as WindowWithWebkitAudio).webkitAudioContext;
+        if (!AudioCtx) return;
+
         const ctx = new AudioCtx();
         audioContextRef.current = ctx;
 
@@ -75,7 +90,7 @@ export function useAudioMeter(isListening: boolean, externalStream?: MediaStream
           }
           const avg = sum / dataArray.length;
           const normalized = Math.min(1.0, Math.max(0.0, avg / 128.0));
-          setAudioLevel(normalized);
+          setRawAudioLevel(normalized);
 
           animFrameRef.current = requestAnimationFrame(updateMeter);
         };
@@ -86,7 +101,7 @@ export function useAudioMeter(isListening: boolean, externalStream?: MediaStream
       }
     }
 
-    initAudioMeter();
+    void initAudioMeter();
 
     return () => {
       isMounted = false;

@@ -72,13 +72,14 @@ export function useVoiceRecorder() {
 
   // Clean up all object URLs and hardware resources on unmount.
   useEffect(() => {
+    const finalUrls = finalUrlsRef.current;
     return () => {
       revokeTimer();
       revokeLiveRecordingUrls();
-      for (const url of finalUrlsRef.current) {
+      for (const url of finalUrls) {
         URL.revokeObjectURL(url);
       }
-      finalUrlsRef.current.clear();
+      finalUrls.clear();
       if (internalStreamRef.current) {
         internalStreamRef.current.getTracks().forEach((track) => track.stop());
         internalStreamRef.current = null;

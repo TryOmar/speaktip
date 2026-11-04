@@ -250,10 +250,6 @@ function buildDisplayTokens(targetText: string): DisplayToken[] {
     .filter((token) => token.normalized.length > 0);
 }
 
-function countWords(text: string): number {
-  return normalizeText(text).length;
-}
-
 function buildResult(
   targetText: string,
   spokenText: string,

@@ -2,6 +2,62 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 
+interface SpeechRecognitionResultItem {
+  transcript: string;
+  confidence?: number;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  [index: number]: SpeechRecognitionResultItem;
+  length: number;
+}
+
+interface SpeechRecognitionResultListLike {
+  [index: number]: SpeechRecognitionResultLike;
+  length: number;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: SpeechRecognitionResultListLike;
+}
+
+interface SpeechRecognitionErrorEventLike {
+  error: string;
+  message?: string;
+}
+
+interface SpeechRecognitionInstance {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  maxAlternatives: number;
+  start(): void;
+  stop(): void;
+  abort(): void;
+  onstart: (() => void) | null;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  onsoundstart: (() => void) | null;
+  onspeechstart: (() => void) | null;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
+
+interface WakeLockSentinelLike {
+  release(): Promise<void>;
+}
+
+declare global {
+  interface Window {
+    __activeWebSpeechInstance?: SpeechRecognitionInstance;
+    SpeechRecognition?: SpeechRecognitionConstructor;
+    webkitSpeechRecognition?: SpeechRecognitionConstructor;
+  }
+}
+
 interface UseWebSpeechSTTOptions {
   onFinalUtterance: (text: string, startMs?: number, endMs?: number) => void;
   getRecordingOffsetMs?: () => number;
@@ -28,16 +84,10 @@ interface ClauseBoundary {
   wordCount: number;
 }
 
-/**
- * Finds a safe place to flush a leading clause while the learner keeps
- * speaking. The remaining words stay in the live interim buffer and become
- * the next block, so nothing is duplicated.
- */
 function findClauseBoundary(text: string): ClauseBoundary | null {
   const words = wordsOf(text);
   if (words.length < 6) return null;
 
-  // A real sentence ending is the strongest signal.
   for (let index = 0; index < words.length; index++) {
     if (/[.!?]["')\]]?$/.test(words[index]) && index + 1 >= 4) {
       return { wordCount: index + 1 };
@@ -70,6 +120,30 @@ function findClauseBoundary(text: string): ClauseBoundary | null {
   return null;
 }
 
+function teardownRecognitionInstance(instance: SpeechRecognitionInstance | null | undefined) {
+  if (!instance) return;
+  try {
+    instance.onstart = null;
+    instance.onresult = null;
+    instance.onerror = null;
+    instance.onend = null;
+    instance.onsoundstart = null;
+    instance.onspeechstart = null;
+  } catch {
+    // ignore
+  }
+  try {
+    instance.abort();
+  } catch {
+    // ignore
+  }
+  try {
+    instance.stop();
+  } catch {
+    // ignore
+  }
+}
+
 export function useWebSpeechSTT({
   onFinalUtterance,
   getRecordingOffsetMs,
@@ -78,21 +152,41 @@ export function useWebSpeechSTT({
 }: UseWebSpeechSTTOptions) {
   const [isListening, setIsListening] = useState(false);
   const [interimText, setInterimText] = useState('');
-  const [isSupported, setIsSupported] = useState(true);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isSupported] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  });
+  const [errorMessage, setErrorMessage] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
+      return 'Web Speech API is not supported in this browser. Please use Google Chrome or Microsoft Edge.';
+    }
+    return null;
+  });
 
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const wantsToListenRef = useRef(false);
+  const isEngineActiveRef = useRef(false);
   const isExplicitStopRef = useRef(false);
   const onFinalCallbackRef = useRef(onFinalUtterance);
   const getOffsetRef = useRef(getRecordingOffsetMs);
+  const langRef = useRef(lang);
   const enabledRef = useRef(enabled);
 
   const speechOnsetMsRef = useRef<number | null>(null);
   const emittedWordCountRef = useRef(0);
   const interimTextRef = useRef('');
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isListeningRef = useRef(false);
+  const restartTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stabilityTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const watchdogIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const consecutiveRestartFailuresRef = useRef(0);
+  const lastActivityTimestampRef = useRef(0);
+  const lastErrorRef = useRef<string | null>(null);
   const recognitionGenerationRef = useRef(0);
+  const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
+  const createAndStartInstanceRef = useRef<(reason?: string) => void>(() => {});
+  const scheduleRestartRef = useRef<(reason: string) => void>(() => {});
 
   useEffect(() => {
     onFinalCallbackRef.current = onFinalUtterance;
@@ -103,30 +197,27 @@ export function useWebSpeechSTT({
   }, [getRecordingOffsetMs]);
 
   useEffect(() => {
-    enabledRef.current = enabled;
-  }, [enabled]);
-
-  useEffect(() => {
-    isListeningRef.current = isListening;
-  }, [isListening]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const SpeechRecognition =
-        (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      if (!SpeechRecognition) {
-        setIsSupported(false);
-        setErrorMessage(
-          'Web Speech API is not supported in this browser. Please use Google Chrome or Microsoft Edge.'
-        );
-      }
-    }
-  }, []);
+    langRef.current = lang;
+  }, [lang]);
 
   const clearSilenceTimer = useCallback(() => {
     if (silenceTimerRef.current) {
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = null;
+    }
+  }, []);
+
+  const clearRestartTimeout = useCallback(() => {
+    if (restartTimeoutRef.current) {
+      clearTimeout(restartTimeoutRef.current);
+      restartTimeoutRef.current = null;
+    }
+  }, []);
+
+  const clearStabilityTimer = useCallback(() => {
+    if (stabilityTimerRef.current) {
+      clearTimeout(stabilityTimerRef.current);
+      stabilityTimerRef.current = null;
     }
   }, []);
 
@@ -141,8 +232,6 @@ export function useWebSpeechSTT({
           ? speechOnsetMsRef.current
           : Math.max(0, now - 1000);
 
-      // Mandatory pre-roll and a short tail. Without the pre-roll the first
-      // 1-2 words are already gone by the time Web Speech emits onresult.
       const safeStartMs = Math.max(0, onset - PREROLL_MS);
       const safeEndMs = Math.max(safeStartMs + 400, now + POSTROLL_MS);
 
@@ -171,6 +260,23 @@ export function useWebSpeechSTT({
     [emitClause]
   );
 
+  const flushPendingInterimBeforeRestart = useCallback(() => {
+    const pending = interimTextRef.current.trim();
+    if (!pending) return;
+    const words = wordsOf(pending);
+    if (words.length === 1 && isFillerOnly(words[0])) {
+      interimTextRef.current = '';
+      setInterimText('');
+      return;
+    }
+    if (words.length > 0) {
+      const offset = getOffsetRef.current ? getOffsetRef.current() : 0;
+      emitClause(pending, words.length, offset);
+      interimTextRef.current = '';
+      setInterimText('');
+    }
+  }, [emitClause]);
+
   const resetTranscriptState = useCallback(() => {
     clearSilenceTimer();
     emittedWordCountRef.current = 0;
@@ -179,54 +285,128 @@ export function useWebSpeechSTT({
     setInterimText('');
   }, [clearSilenceTimer]);
 
-  const startListening = useCallback(() => {
-    if (typeof window === 'undefined') return;
-
-    const SpeechRecognition =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-
-    if (!SpeechRecognition) {
-      setIsSupported(false);
-      setErrorMessage('Speech recognition is supported only in Chrome or Edge.');
-      return;
-    }
-
-    const previousRecognition = recognitionRef.current;
-    if (previousRecognition) {
-      // Detach handlers before aborting so a late onend cannot restart the
-      // old recognizer after the new one has started.
-      previousRecognition.onresult = null;
-      previousRecognition.onend = null;
-      previousRecognition.onerror = null;
-      previousRecognition.onsoundstart = null;
-      previousRecognition.onspeechstart = null;
+  const requestWakeLock = async () => {
+    if (typeof navigator !== 'undefined' && 'wakeLock' in navigator) {
       try {
-        previousRecognition.abort();
+        if (!wakeLockRef.current) {
+          const navWakeLock = (
+            navigator as unknown as {
+              wakeLock?: { request(type: string): Promise<WakeLockSentinelLike> };
+            }
+          ).wakeLock;
+          if (navWakeLock) {
+            wakeLockRef.current = await navWakeLock.request('screen');
+          }
+        }
       } catch {
         // ignore
       }
     }
+  };
+
+  const releaseWakeLock = async () => {
+    if (wakeLockRef.current) {
+      try {
+        await wakeLockRef.current.release();
+      } catch {
+        // ignore
+      }
+      wakeLockRef.current = null;
+    }
+  };
+
+  const scheduleRestart = useCallback((reason: string) => {
+    if (!wantsToListenRef.current || !enabledRef.current || isExplicitStopRef.current) {
+      setIsListening(false);
+      return;
+    }
+
+    clearRestartTimeout();
+    clearStabilityTimer();
+
+    // Respect offline status
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setErrorMessage('Network connection lost. Waiting for connection...');
+      restartTimeoutRef.current = setTimeout(() => {
+        scheduleRestartRef.current('offline-retry');
+      }, 3000);
+      return;
+    }
+
+    consecutiveRestartFailuresRef.current += 1;
+
+    if (consecutiveRestartFailuresRef.current > 12) {
+      setErrorMessage('Microphone session could not be maintained due to network limits. Please restart session.');
+      wantsToListenRef.current = false;
+      isEngineActiveRef.current = false;
+      setIsListening(false);
+      return;
+    }
+
+    const wasNetworkError =
+      lastErrorRef.current === 'network' || lastErrorRef.current === 'audio-capture';
+    const failures = consecutiveRestartFailuresRef.current;
+
+    // Network errors wait longer (1.2s to 5s) to allow Chromium speech socket to clear cleanly.
+    const delay = wasNetworkError
+      ? Math.min(1200 * Math.pow(1.5, failures), 5000)
+      : failures === 1
+        ? 150
+        : Math.min(300 * Math.pow(1.4, failures), 3000);
+
+    setIsListening(true);
+
+    restartTimeoutRef.current = setTimeout(() => {
+      restartTimeoutRef.current = null;
+      if (wantsToListenRef.current && enabledRef.current && !isExplicitStopRef.current) {
+        createAndStartInstanceRef.current(`retry-${failures}-${reason}`);
+      }
+    }, delay);
+  }, [clearRestartTimeout, clearStabilityTimer]);
+
+  useEffect(() => {
+    scheduleRestartRef.current = scheduleRestart;
+  }, [scheduleRestart]);
+
+  const createAndStartInstance = useCallback((_reason: string = 'normal') => {
+    void _reason;
+    if (typeof window === 'undefined') return;
+    if (!wantsToListenRef.current || !enabledRef.current) return;
+
+    const SpeechRecognition =
+      window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      setErrorMessage('Speech recognition is supported only in Chrome or Edge.');
+      return;
+    }
+
+    // Comprehensive global & local teardown to prevent concurrent socket collisions
+    if (recognitionRef.current) {
+      teardownRecognitionInstance(recognitionRef.current);
+      recognitionRef.current = null;
+    }
+    if (window.__activeWebSpeechInstance) {
+      teardownRecognitionInstance(window.__activeWebSpeechInstance);
+      window.__activeWebSpeechInstance = undefined;
+    }
 
     const generation = recognitionGenerationRef.current + 1;
     recognitionGenerationRef.current = generation;
-
-    clearSilenceTimer();
-    emittedWordCountRef.current = 0;
-    speechOnsetMsRef.current = null;
-    interimTextRef.current = '';
-    setInterimText('');
-    setErrorMessage(null);
+    isEngineActiveRef.current = false;
+    clearRestartTimeout();
+    clearStabilityTimer();
+    lastErrorRef.current = null;
 
     try {
       const recognition = new SpeechRecognition();
       recognition.continuous = true;
       recognition.interimResults = true;
-      recognition.lang = lang;
+      recognition.lang = langRef.current;
       recognition.maxAlternatives = 1;
 
-      isExplicitStopRef.current = false;
-
       const markSpeechOnset = () => {
+        lastActivityTimestampRef.current = Date.now();
         if (speechOnsetMsRef.current === null) {
           speechOnsetMsRef.current = getOffsetRef.current ? getOffsetRef.current() : 0;
         }
@@ -237,16 +417,30 @@ export function useWebSpeechSTT({
 
       recognition.onstart = () => {
         if (generation !== recognitionGenerationRef.current) return;
+        isEngineActiveRef.current = true;
         setIsListening(true);
-        isListeningRef.current = true;
+        lastActivityTimestampRef.current = Date.now();
+        void requestWakeLock();
+
+        // Start stability timer: only reset failure counter if session survives 5s without error
+        clearStabilityTimer();
+        stabilityTimerRef.current = setTimeout(() => {
+          stabilityTimerRef.current = null;
+          if (generation === recognitionGenerationRef.current) {
+            consecutiveRestartFailuresRef.current = 0;
+          }
+        }, 5000);
       };
 
-      recognition.onresult = (event: any) => {
+      recognition.onresult = (event: SpeechRecognitionEventLike) => {
         if (generation !== recognitionGenerationRef.current || isExplicitStopRef.current) {
           return;
         }
+        lastActivityTimestampRef.current = Date.now();
+        consecutiveRestartFailuresRef.current = 0; // Successful result resets error count immediately
+
         const nowOffset = getOffsetRef.current ? getOffsetRef.current() : 0;
-        const results = Array.from(event.results as ArrayLike<any>);
+        const results = Array.from({ length: event.results.length }, (_, i) => event.results[i]);
 
         let finalText = '';
         let interim = '';
@@ -282,11 +476,9 @@ export function useWebSpeechSTT({
           const finalWords = wordsOf(finalText);
           const pendingFinalWords = finalWords.slice(emittedWordCountRef.current);
 
-          if (pendingFinalWords.length > 0) {
+          if (pendingFinalWords.length > 1 || (pendingFinalWords.length === 1 && !isFillerOnly(pendingFinalWords[0]))) {
             const finalRemainder = pendingFinalWords.join(' ');
-            if (pendingFinalWords.length > 1 || !isFillerOnly(finalRemainder)) {
-              emitClause(finalRemainder, pendingFinalWords.length, nowOffset);
-            }
+            emitClause(finalRemainder, pendingFinalWords.length, nowOffset);
           }
 
           const remainingWords = allWords.slice(emittedWordCountRef.current);
@@ -298,7 +490,6 @@ export function useWebSpeechSTT({
 
         if (pendingWords.length === 0) return;
 
-        // Instant clause block while the learner keeps speaking.
         const boundary = findClauseBoundary(pendingText);
         if (boundary) {
           const clause = pendingWords.slice(0, boundary.wordCount).join(' ');
@@ -309,8 +500,6 @@ export function useWebSpeechSTT({
           return;
         }
 
-        // A natural pause is the second commit signal. Keep the recognizer
-        // running so the next sentence starts immediately.
         clearSilenceTimer();
         silenceTimerRef.current = setTimeout(() => {
           silenceTimerRef.current = null;
@@ -324,103 +513,192 @@ export function useWebSpeechSTT({
         }, SILENCE_FLUSH_MS);
       };
 
-      recognition.onerror = (event: any) => {
+      recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
         if (generation !== recognitionGenerationRef.current) return;
         if (event.error === 'no-speech' || event.error === 'aborted') {
           return;
         }
-        if (event.error === 'not-allowed') {
+        lastErrorRef.current = event.error;
+
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           setErrorMessage(
             'Microphone access was denied. Please allow microphone permission in your browser.'
           );
+          wantsToListenRef.current = false;
+          isEngineActiveRef.current = false;
           setIsListening(false);
-          isListeningRef.current = false;
           isExplicitStopRef.current = true;
           return;
         }
-        console.warn('SpeechRecognition event error:', event.error);
+        // Do NOT call scheduleRestart here. Let onend handle the single scheduled restart.
       };
 
       recognition.onend = () => {
         if (generation !== recognitionGenerationRef.current) return;
-        if (!isExplicitStopRef.current && enabledRef.current) {
-          // Commit anything still in the interim buffer before restarting the
-          // recognizer (Chrome ends sessions periodically during long speech).
-          flushPending(2);
-          resetTranscriptState();
-          window.setTimeout(() => {
-            if (
-              generation === recognitionGenerationRef.current &&
-              !isExplicitStopRef.current &&
-              enabledRef.current
-            ) {
-              try {
-                recognition.start();
-              } catch {
-                setIsListening(false);
-                isListeningRef.current = false;
-              }
-            }
-          }, 120);
-        } else {
+        isEngineActiveRef.current = false;
+        clearStabilityTimer();
+
+        flushPendingInterimBeforeRestart();
+
+        if (!wantsToListenRef.current || isExplicitStopRef.current || !enabledRef.current) {
           setIsListening(false);
-          isListeningRef.current = false;
           clearSilenceTimer();
-          interimTextRef.current = '';
-          setInterimText('');
+          resetTranscriptState();
+          return;
         }
+
+        // Single restart gate via onend
+        scheduleRestart('onend-auto-recover');
       };
 
       recognitionRef.current = recognition;
-      recognition.start();
-    } catch (error: any) {
-      console.error('Failed to start speech recognition:', error);
-      setErrorMessage(error?.message || 'Could not start microphone');
+      window.__activeWebSpeechInstance = recognition;
+
+      try {
+        recognition.start();
+      } catch (err) {
+        console.warn('recognition.start() sync exception:', err);
+        scheduleRestart('start-exception');
+      }
+    } catch (error: unknown) {
+      console.error('Failed to instantiate speech recognition:', error);
+      const message = error instanceof Error ? error.message : 'Could not start microphone';
+      setErrorMessage(message);
       setIsListening(false);
-      isListeningRef.current = false;
+      isEngineActiveRef.current = false;
     }
-  }, [lang, emitClause, clearSilenceTimer, flushPending, resetTranscriptState]);
+  }, [clearRestartTimeout, clearSilenceTimer, clearStabilityTimer, emitClause, flushPending, flushPendingInterimBeforeRestart, resetTranscriptState, scheduleRestart]);
+
+  useEffect(() => {
+    createAndStartInstanceRef.current = createAndStartInstance;
+  }, [createAndStartInstance]);
+
+  const startListening = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    isExplicitStopRef.current = false;
+    wantsToListenRef.current = true;
+    setErrorMessage(null);
+
+    resetTranscriptState();
+    createAndStartInstance('user-start');
+
+    if (!watchdogIntervalRef.current) {
+      watchdogIntervalRef.current = setInterval(() => {
+        if (!wantsToListenRef.current || !enabledRef.current || isExplicitStopRef.current) {
+          return;
+        }
+
+        const now = Date.now();
+        const inactiveDuration = now - lastActivityTimestampRef.current;
+
+        // Do not interrupt active backoff timers
+        if (restartTimeoutRef.current) {
+          return;
+        }
+
+        if (!isEngineActiveRef.current) {
+          scheduleRestart('watchdog-revive-dead-engine');
+          return;
+        }
+
+        // Proactive idle refresh at 55s before Chrome's 60s hard cutoff
+        if (isEngineActiveRef.current && inactiveDuration > 55000 && lastErrorRef.current === null) {
+          if (interimTextRef.current.trim() === '') {
+            lastActivityTimestampRef.current = now;
+            createAndStartInstance('watchdog-proactive-refresh');
+          }
+        }
+      }, 5000);
+    }
+  }, [createAndStartInstance, resetTranscriptState, scheduleRestart]);
 
   const stopListening = useCallback(() => {
     isExplicitStopRef.current = true;
-    flushPending(2);
+    wantsToListenRef.current = false;
+    isEngineActiveRef.current = false;
+    flushPending(1);
     clearSilenceTimer();
+    clearRestartTimeout();
+    clearStabilityTimer();
 
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
+    if (watchdogIntervalRef.current) {
+      clearInterval(watchdogIntervalRef.current);
+      watchdogIntervalRef.current = null;
     }
 
+    if (recognitionRef.current) {
+      teardownRecognitionInstance(recognitionRef.current);
+      recognitionRef.current = null;
+    }
+    if (window.__activeWebSpeechInstance) {
+      teardownRecognitionInstance(window.__activeWebSpeechInstance);
+      window.__activeWebSpeechInstance = undefined;
+    }
+
+    void releaseWakeLock();
     setIsListening(false);
-    isListeningRef.current = false;
-    interimTextRef.current = '';
-    setInterimText('');
-  }, [clearSilenceTimer, flushPending]);
+    resetTranscriptState();
+  }, [clearRestartTimeout, clearSilenceTimer, clearStabilityTimer, flushPending, resetTranscriptState]);
+
+  useEffect(() => {
+    enabledRef.current = enabled;
+    if (!enabled && wantsToListenRef.current) {
+      stopListening();
+    }
+  }, [enabled, stopListening]);
 
   const toggleListening = useCallback(() => {
-    if (isListeningRef.current) {
+    if (isListening) {
       stopListening();
     } else {
       startListening();
     }
-  }, [startListening, stopListening]);
+  }, [isListening, startListening, stopListening]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void requestWakeLock();
+        if (wantsToListenRef.current && enabledRef.current && !isExplicitStopRef.current) {
+          if (!isEngineActiveRef.current && !restartTimeoutRef.current) {
+            createAndStartInstance('visibility-resumed');
+          }
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [createAndStartInstance]);
 
   useEffect(() => {
     return () => {
       isExplicitStopRef.current = true;
+      wantsToListenRef.current = false;
+      isEngineActiveRef.current = false;
       clearSilenceTimer();
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.abort();
-        } catch {
-          // ignore
-        }
+      clearRestartTimeout();
+      clearStabilityTimer();
+
+      if (watchdogIntervalRef.current) {
+        clearInterval(watchdogIntervalRef.current);
+        watchdogIntervalRef.current = null;
       }
+
+      if (recognitionRef.current) {
+        teardownRecognitionInstance(recognitionRef.current);
+        recognitionRef.current = null;
+      }
+      if (window.__activeWebSpeechInstance) {
+        teardownRecognitionInstance(window.__activeWebSpeechInstance);
+        window.__activeWebSpeechInstance = undefined;
+      }
+
+      void releaseWakeLock();
     };
-  }, [clearSilenceTimer]);
+  }, [clearRestartTimeout, clearSilenceTimer, clearStabilityTimer]);
 
   return {
     isListening,

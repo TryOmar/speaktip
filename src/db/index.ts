@@ -72,8 +72,12 @@ sqlite.exec(`
 `);
 
 // Safe migrations for existing SQLite databases
+interface SqliteColumnInfo {
+  name: string;
+}
+
 try {
-  const utterancesCols = (sqlite.pragma('table_info(utterances)') as any[]).map((c: any) => c.name);
+  const utterancesCols = (sqlite.pragma('table_info(utterances)') as SqliteColumnInfo[]).map((c) => c.name);
   if (!utterancesCols.includes('audio_url')) {
     sqlite.exec('ALTER TABLE utterances ADD COLUMN audio_url TEXT;');
   }
@@ -84,7 +88,7 @@ try {
     sqlite.exec('ALTER TABLE utterances ADD COLUMN audio_end_ms INTEGER;');
   }
 
-  const sessionsCols = (sqlite.pragma('table_info(sessions)') as any[]).map((c: any) => c.name);
+  const sessionsCols = (sqlite.pragma('table_info(sessions)') as SqliteColumnInfo[]).map((c) => c.name);
   if (!sessionsCols.includes('audio_url')) {
     sqlite.exec('ALTER TABLE sessions ADD COLUMN audio_url TEXT;');
   }
