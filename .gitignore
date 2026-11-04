@@ -24,6 +24,9 @@
 .DS_Store
 *.pem
 
+# design inspection working files
+.taste-skill/
+
 # debug
 npm-debug.log*
 yarn-debug.log*
@@ -39,3 +42,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local runtime data (sqlite database + voice recordings)
+/data/
+*.db
+*.db-wal
+*.db-shm

@@ -1,69 +1,733 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Info, Mic } from 'lucide-react';
+import { useWebSpeechSTT } from '@/hooks/useWebSpeechSTT';
+import { useAudioMeter } from '@/hooks/useAudioMeter';
+import { useVoiceRecorder } from '@/hooks/useVoiceRecorder';
+import { useTTS } from '@/components/TTSProvider';
+import { AudioReviewPlayer } from '@/components/AudioReviewPlayer';
+import { PracticeScriptReader } from '@/components/PracticeScriptReader';
+import { SentenceBlockCard } from '@/components/SentenceBlockCard';
+import { StudioControlBar } from '@/components/StudioControlBar';
+import { Collapse } from '@/components/ui/Collapse';
+import { soundCue } from '@/lib/sound/cues';
+import { extensionFromMime } from '@/lib/audio/format';
+import type { CoachFeedback, SentenceBlock } from '@/lib/coach/types';
+import {
+  backendStore,
+  langStore,
+  modelStore,
+  soundStore,
+  usePreference,
+} from '@/lib/preferences';
+
+function createTempId(): string {
+  return `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+interface CoachResult {
+  utteranceId: string;
+  clause: string;
+  feedback: CoachFeedback;
+  audioStartMs?: number | null;
+  audioEndMs?: number | null;
+  timestamp?: string;
+}
+
+const TEST_VOICE_EVENT = 'voice-coach:test-voice';
+
+export default function PracticePage() {
+  const [items, setItems] = useState<SentenceBlock[]>([]);
+  const [scriptText, setScriptText] = useState('');
+  const [isUploadingAudio, setIsUploadingAudio] = useState(false);
+  const [activeVoiceBlockId, setActiveVoiceBlockId] = useState<string | null>(
+    null
+  );
+  const [isPracticeRecording, setIsPracticeRecording] = useState(false);
+  const [mainSessionPaused, setMainSessionPaused] = useState(false);
+  const [teleprompterOpen, setTeleprompterOpen] = useState(false);
+
+  const sessionIdRef = useRef('');
+  const uploadedRecordingRef = useRef<{
+    recordingId: string;
+    audioUrl: string;
+    sessionId: string;
+  } | null>(null);
+  const takeBlockIdsRef = useRef<Set<string>>(new Set());
+  const takeUtterancesRef = useRef<
+    Array<{ utteranceId: string; audioStartMs?: number; audioEndMs?: number }>
+  >([]);
+
+  // Settings from localStorage (live) and the server (API key).
+  const backend = usePreference(backendStore).value;
+  const model = usePreference(modelStore).value;
+  const lang = usePreference(langStore).value;
+  const soundEnabled = usePreference(soundStore).value;
+  const [apiKey, setApiKey] = useState('');
+
+  const {
+    isRecording: recorderIsRecording,
+    isPaused: recorderIsPaused,
+    recordingDuration,
+    audioUrl: recordingAudioUrl,
+    stream: recordingStream,
+    startRecording,
+    stopRecording,
+    pauseRecording,
+    resumeRecording,
+    resetRecording,
+    getRecordingOffsetMs,
+    getLiveRecordingUrl,
+  } = useVoiceRecorder();
+  const tts = useTTS();
+
+  const practiceModeRef = useRef(false);
+  const mainSessionPausedRef = useRef(false);
+  const pausedRecorderForPracticeRef = useRef(false);
+  const wasListeningBeforePracticeRef = useRef(false);
+  const resumeAfterTtsRef = useRef(false);
+  const ttsWasSpeakingRef = useRef(false);
+
+  useEffect(() => {
+    fetch('/api/settings')
+      .then((res) => res.json())
+      .then((data) => {
+        if (typeof window !== 'undefined') {
+          const savedKey = localStorage.getItem('voice_coach_groq_api_key');
+          if (savedKey) {
+            setApiKey(savedKey);
+          } else if (data.apiKey) {
+            setApiKey(data.apiKey);
+            localStorage.setItem('voice_coach_groq_api_key', data.apiKey);
+          }
+        }
+      })
+      .catch((err) => console.warn('Could not sync settings:', err));
+
+    if (!sessionIdRef.current) {
+      sessionIdRef.current = `sess_${Date.now()}`;
+    }
+  }, []);
+
+  const evaluateSentence = useCallback(
+    async (
+      text: string,
+      startMs: number,
+      endMs: number,
+      tempId: string,
+      liveAudioUrl: string | null
+    ) => {
+      try {
+        const res = await fetch('/api/coach', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text,
+            backend,
+            model,
+            apiKey: apiKey || undefined,
+            sessionId: sessionIdRef.current || undefined,
+            audioStartMs: Math.round(startMs),
+            audioEndMs: Math.round(endMs),
+            clientUtteranceId: tempId,
+          }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.error) {
+          throw new Error(data.error || `Coach request failed (${res.status})`);
+        }
+
+        const results: CoachResult[] = Array.isArray(data.results)
+          ? data.results.filter((result: CoachResult) => !!result?.feedback)
+          : [];
+
+        if (results.length === 0) {
+          setItems((prev) =>
+            prev.map((item) =>
+              item.id === tempId
+                ? {
+                    ...item,
+                    status: 'error',
+                    errorMessage:
+                      'This block did not contain enough speech to evaluate.',
+                  }
+                : item
+            )
+          );
+          return;
+        }
+
+        const hasError = results.some(
+          (result) => result.feedback.has_error
+        );
+
+        for (const result of results) {
+          takeUtterancesRef.current.push({
+            utteranceId: result.utteranceId,
+            audioStartMs:
+              typeof result.audioStartMs === 'number'
+                ? result.audioStartMs
+                : Math.round(startMs),
+            audioEndMs:
+              typeof result.audioEndMs === 'number'
+                ? result.audioEndMs
+                : Math.round(endMs),
+          });
+        }
+
+        setItems((prev) => {
+          const index = prev.findIndex((item) => item.id === tempId);
+          if (index < 0) return prev;
+
+          const existing = prev[index];
+          const replacements: SentenceBlock[] = results.map(
+            (result, resultIndex) => {
+              const resultStart =
+                typeof result.audioStartMs === 'number'
+                  ? result.audioStartMs
+                  : Math.round(startMs);
+              const resultEnd =
+                typeof result.audioEndMs === 'number'
+                  ? result.audioEndMs
+                  : Math.round(endMs);
+              const id =
+                resultIndex === 0 ? tempId : `${tempId}_${resultIndex}`;
+
+              if (resultIndex > 0) takeBlockIdsRef.current.add(id);
+
+              return {
+                id,
+                utteranceId: result.utteranceId,
+                original: result.clause,
+                feedback: result.feedback,
+                status: 'ready',
+                audioStartMs: resultStart,
+                audioEndMs: Math.max(resultStart + 250, resultEnd),
+                audioUrl: existing.audioUrl ?? null,
+                liveAudioUrl: existing.liveAudioUrl ?? liveAudioUrl,
+                timestamp: result.timestamp ?? new Date().toISOString(),
+                isStarred: existing.isStarred,
+              };
+            }
+          );
+
+          const next = [...prev];
+          next.splice(index, 1, ...replacements);
+          return next;
+        });
+
+        if (hasError && soundEnabled) {
+          soundCue.playCorrectionChime();
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : null;
+        console.error('Coaching API failed:', error);
+        setItems((prev) =>
+          prev.map((item) =>
+            item.id === tempId
+              ? {
+                  ...item,
+                  status: 'error',
+                  errorMessage:
+                    message ||
+                    'Could not reach the coaching engine. Is the API key configured?',
+                }
+              : item
+          )
+        );
+      }
+    },
+    [apiKey, backend, model, soundEnabled]
+  );
+
+  const handleFinalUtterance = useCallback(
+    (text: string, startMs?: number, endMs?: number) => {
+      const clean = text.trim();
+      if (!clean) return;
+
+      if (!sessionIdRef.current) {
+        sessionIdRef.current = `sess_${Date.now()}`;
+      }
+
+      const tempId = createTempId();
+      takeBlockIdsRef.current.add(tempId);
+
+      const start = typeof startMs === 'number' ? startMs : 0;
+      const end =
+        typeof endMs === 'number' ? Math.max(endMs, start + 400) : start + 900;
+      const liveAudioUrl = getLiveRecordingUrl();
+
+      const optimistic: SentenceBlock = {
+        id: tempId,
+        original: clean,
+        feedback: null,
+        status: 'evaluating',
+        audioStartMs: Math.round(start),
+        audioEndMs: Math.round(end),
+        audioUrl: null,
+        liveAudioUrl,
+        timestamp: new Date().toISOString(),
+        isStarred: false,
+      };
+
+      setItems((prev) => [optimistic, ...prev]);
+      void evaluateSentence(clean, start, end, tempId, liveAudioUrl);
+    },
+    [evaluateSentence, getLiveRecordingUrl]
+  );
+
+  const {
+    isListening,
+    interimText,
+    isSupported,
+    errorMessage,
+    startListening,
+    stopListening,
+    toggleListening,
+  } = useWebSpeechSTT({
+    onFinalUtterance: handleFinalUtterance,
+    getRecordingOffsetMs,
+    lang,
+  });
+
+  const { audioLevel } = useAudioMeter(isListening, recordingStream);
+
+  const pauseMainSessionForPractice = useCallback((): boolean => {
+    if (mainSessionPausedRef.current) return true;
+
+    let pausedAnything = false;
+
+    if (isListening) {
+      wasListeningBeforePracticeRef.current = true;
+      stopListening();
+      pausedAnything = true;
+    }
+
+    if (recorderIsRecording && !recorderIsPaused) {
+      pauseRecording();
+      pausedRecorderForPracticeRef.current = true;
+      pausedAnything = true;
+    }
+
+    if (pausedAnything) {
+      mainSessionPausedRef.current = true;
+      setMainSessionPaused(true);
+    }
+
+    return pausedAnything;
+  }, [
+    isListening,
+    stopListening,
+    recorderIsPaused,
+    recorderIsRecording,
+    pauseRecording,
+  ]);
+
+  const resumeMainSessionAfterPractice = useCallback(() => {
+    if (!mainSessionPausedRef.current) return;
+
+    if (pausedRecorderForPracticeRef.current) {
+      resumeRecording();
+      pausedRecorderForPracticeRef.current = false;
+    }
+
+    if (wasListeningBeforePracticeRef.current) {
+      startListening();
+      wasListeningBeforePracticeRef.current = false;
+    }
+
+    mainSessionPausedRef.current = false;
+    setMainSessionPaused(false);
+  }, [startListening, resumeRecording]);
+
+  const handleSpeak = useCallback(
+    (text: string, playingId: string) => {
+      if (!text.trim()) return;
+
+      const paused = pauseMainSessionForPractice();
+      resumeAfterTtsRef.current = paused && !practiceModeRef.current;
+
+      const started = tts.speak(text, playingId);
+      if (!started) {
+        resumeAfterTtsRef.current = false;
+        if (!practiceModeRef.current) resumeMainSessionAfterPractice();
+      }
+    },
+    [pauseMainSessionForPractice, resumeMainSessionAfterPractice, tts]
+  );
+
+  useEffect(() => {
+    const handleTestVoice = (event: Event) => {
+      const custom = event as CustomEvent<{ text?: string }>;
+      event.preventDefault();
+      const text = custom.detail?.text ?? '';
+      if (text) handleSpeak(text, 'voice-test');
+    };
+
+    window.addEventListener(TEST_VOICE_EVENT, handleTestVoice);
+    return () => window.removeEventListener(TEST_VOICE_EVENT, handleTestVoice);
+  }, [handleSpeak]);
+
+  useEffect(() => {
+    if (tts.isSpeaking) {
+      ttsWasSpeakingRef.current = true;
+      return;
+    }
+
+    if (ttsWasSpeakingRef.current) {
+      ttsWasSpeakingRef.current = false;
+      if (resumeAfterTtsRef.current) {
+        resumeAfterTtsRef.current = false;
+        if (!practiceModeRef.current) {
+          resumeMainSessionAfterPractice();
+        }
+      }
+    }
+  }, [tts.isSpeaking, resumeMainSessionAfterPractice]);
+
+  const handleShadowRecordingStart = useCallback(() => {
+    practiceModeRef.current = true;
+    setIsPracticeRecording(true);
+    pauseMainSessionForPractice();
+  }, [pauseMainSessionForPractice]);
+
+  const handleShadowRecordingStop = useCallback(() => {
+    practiceModeRef.current = false;
+    setIsPracticeRecording(false);
+    tts.stop();
+    resumeAfterTtsRef.current = false;
+    resumeMainSessionAfterPractice();
+  }, [resumeMainSessionAfterPractice, tts]);
+
+  const handleToggleMic = async () => {
+    if (isPracticeRecording || tts.isSpeaking) return;
+
+    if (isListening) {
+      toggleListening();
+      if (soundEnabled) soundCue.playMicStop();
+
+      const takeBlockIds = new Set(takeBlockIdsRef.current);
+      const takeUtterances = [...takeUtterancesRef.current];
+
+      try {
+        const result = await stopRecording();
+        if (result.url) {
+          setItems((prev) =>
+            prev.map((item) =>
+              takeBlockIds.has(item.id)
+                ? { ...item, audioUrl: result.url }
+                : item
+            )
+          );
+        }
+
+        if (result.blob && result.blob.size > 0) {
+          setIsUploadingAudio(true);
+          const uploadSessionId = sessionIdRef.current;
+          uploadedRecordingRef.current = null;
+
+          const ext = extensionFromMime(result.blob.type || result.mimeType);
+          const formData = new FormData();
+          formData.append('audio', result.blob, `recording.${ext}`);
+          formData.append('sessionId', uploadSessionId);
+          formData.append(
+            'durationSeconds',
+            result.durationSeconds.toString()
+          );
+          if (takeUtterances.length > 0) {
+            formData.append(
+              'utteranceUpdates',
+              JSON.stringify(takeUtterances)
+            );
+          }
+
+          fetch('/api/recordings', {
+            method: 'POST',
+            body: formData,
+          })
+            .then((res) => res.json())
+            .then((uploadData) => {
+              if (uploadData.recordingId) {
+                uploadedRecordingRef.current = {
+                  recordingId: uploadData.recordingId,
+                  audioUrl: uploadData.audioUrl ?? '',
+                  sessionId: uploadSessionId,
+                };
+              }
+              if (uploadData.audioUrl) {
+                setItems((prev) =>
+                  prev.map((item) =>
+                    takeBlockIds.has(item.id)
+                      ? { ...item, audioUrl: uploadData.audioUrl }
+                      : item
+                  )
+                );
+              }
+            })
+            .catch((err) =>
+              console.warn('Could not auto-upload recording:', err)
+            )
+            .finally(() => setIsUploadingAudio(false));
+        }
+      } catch (err) {
+        console.warn('Voice recording stop error:', err);
+      }
+    } else {
+      if (!sessionIdRef.current) {
+        sessionIdRef.current = `sess_${Date.now()}`;
+      }
+      takeBlockIdsRef.current = new Set();
+      takeUtterancesRef.current = [];
+      setActiveVoiceBlockId(null);
+
+      try {
+        await startRecording();
+        // Start the cue only after the encoder warm-up so the first syllable
+        // is not competing with the chime or Opus initialization.
+        if (soundEnabled) soundCue.playMicStart();
+      } catch (recErr) {
+        console.warn(
+          'Voice recorder start failed, continuing with STT:',
+          recErr
+        );
+      }
+      toggleListening();
+    }
+  };
+
+  const handleResetSession = () => {
+    const uploaded = uploadedRecordingRef.current;
+    if (uploaded?.recordingId) {
+      const { recordingId } = uploaded;
+      void fetch(`/api/recordings/${recordingId}`, {
+        method: 'DELETE',
+      }).catch((err) =>
+        console.warn('Could not delete abandoned recording:', err)
+      );
+    }
+    uploadedRecordingRef.current = null;
+
+    tts.stop();
+    resumeAfterTtsRef.current = false;
+    practiceModeRef.current = false;
+    mainSessionPausedRef.current = false;
+    pausedRecorderForPracticeRef.current = false;
+    wasListeningBeforePracticeRef.current = false;
+    setIsPracticeRecording(false);
+    setMainSessionPaused(false);
+
+    resetRecording();
+    setItems([]);
+    takeBlockIdsRef.current = new Set();
+    takeUtterancesRef.current = [];
+    sessionIdRef.current = `sess_${Date.now()}`;
+    setActiveVoiceBlockId(null);
+  };
+
+  const handleToggleStar = useCallback(async (block: SentenceBlock) => {
+    if (!block.utteranceId) return;
+    const nextStarred = !block.isStarred;
+
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === block.id ? { ...item, isStarred: nextStarred } : item
+      )
+    );
+
+    try {
+      const res = await fetch('/api/journal', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          utteranceId: block.utteranceId,
+          isStarred: nextStarred,
+        }),
+      });
+      if (!res.ok) throw new Error(`Star request failed (${res.status})`);
+    } catch (err) {
+      console.error('Failed to toggle star:', err);
+      setItems((prev) =>
+        prev.map((item) =>
+          item.id === block.id ? { ...item, isStarred: !nextStarred } : item
+        )
+      );
+    }
+  }, []);
+
+  const handleRetry = useCallback(
+    (block: SentenceBlock) => {
+      const nextId = createTempId();
+      takeBlockIdsRef.current.add(nextId);
+
+      setItems((prev) =>
+        prev.map((item) =>
+          item.id === block.id
+            ? {
+                ...item,
+                id: nextId,
+                utteranceId: undefined,
+                status: 'evaluating',
+                feedback: null,
+                errorMessage: undefined,
+              }
+            : item
+        )
+      );
+
+      void evaluateSentence(
+        block.original,
+        block.audioStartMs,
+        block.audioEndMs,
+        nextId,
+        block.liveAudioUrl ?? null
+      );
+    },
+    [evaluateSentence]
+  );
+
+  const readyItems = items.filter(
+    (item) => item.status === 'ready' && !!item.feedback
+  );
+  const sessionErrors = readyItems.filter(
+    (item) => item.feedback?.has_error
+  ).length;
+  const accuracyRate =
+    readyItems.length > 0
+      ? Math.round(
+          ((readyItems.length - sessionErrors) / readyItems.length) * 100
+        )
+      : null;
+  const isProcessing = items.some((item) => item.status === 'evaluating');
+
+  const listeningLabel = tts.isSpeaking
+    ? 'AI voice playing, main mic paused'
+    : isPracticeRecording
+      ? 'Shadowing active, main mic paused'
+      : mainSessionPaused
+        ? 'Main mic paused for practice'
+        : isListening
+          ? 'Live microphone, speak naturally'
+          : 'Microphone paused';
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <div className="mx-auto w-full max-w-6xl px-4 pb-8 pt-5 sm:px-6 sm:pt-8">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
+          Practice room
+        </h1>
+        <p className="mt-1 text-sm text-muted">
+          Record a take, review each sentence, then shadow the native phrasing.
+        </p>
+      </div>
+
+      <div className="mt-4 sm:mt-5">
+        <StudioControlBar
+          isListening={isListening}
+          isSupported={isSupported}
+          isSpeaking={tts.isSpeaking}
+          isPracticeRecording={isPracticeRecording}
+          isMainPaused={mainSessionPaused}
+          isProcessing={isProcessing}
+          isUploadingAudio={isUploadingAudio}
+          isRecording={recorderIsRecording}
+          isRecorderPaused={recorderIsPaused}
+          recordingDuration={recordingDuration}
+          audioLevel={audioLevel}
+          interimText={interimText}
+          accuracyRate={accuracyRate}
+          sentenceCount={items.length}
+          teleprompterOpen={teleprompterOpen}
+          onToggleTeleprompter={() =>
+            setTeleprompterOpen((open) => !open)
+          }
+          onToggleMic={handleToggleMic}
+          errorMessage={errorMessage}
+        >
+          <AudioReviewPlayer
+            audioUrl={recordingAudioUrl}
+            isRecording={recorderIsRecording}
+            recordingDuration={recordingDuration}
+            onReset={handleResetSession}
+          />
+        </StudioControlBar>
+      </div>
+
+      <Collapse
+        open={teleprompterOpen}
+        id="teleprompter-panel"
+        className="mt-3"
+      >
+        <PracticeScriptReader
+          scriptText={scriptText}
+          onScriptTextChange={setScriptText}
+          onClose={() => setTeleprompterOpen(false)}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+      </Collapse>
+
+      <section className="mt-6 sm:mt-8" aria-labelledby="review-heading">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2
+            id="review-heading"
+            className="text-sm font-medium text-ink"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            Sentence review
+          </h2>
+          <span className="tnum text-xs text-muted">
+            {items.length} {items.length === 1 ? 'sentence' : 'sentences'}
+          </span>
         </div>
-      </main>
+
+        <div className="mt-3">
+          {items.length === 0 ? (
+            <div className="flex flex-col items-center rounded-xl border border-line bg-surface px-6 py-14 text-center">
+              <Mic className="h-5 w-5 text-faint" aria-hidden="true" />
+              <p className="mt-3 text-sm font-medium text-ink">
+                No sentences yet
+              </p>
+              <p className="mt-1 max-w-sm text-xs leading-5 text-muted">
+                Press the microphone and speak naturally. Each sentence will
+                appear here with a correction and a shadowing drill.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {items.map((block, index) => (
+                <SentenceBlockCard
+                  key={block.id}
+                  block={block}
+                  index={items.length - index}
+                  tts={tts}
+                  onSpeak={handleSpeak}
+                  onToggleStar={handleToggleStar}
+                  onRetry={handleRetry}
+                  onShadowRecordingStart={handleShadowRecordingStart}
+                  onShadowRecordingStop={handleShadowRecordingStop}
+                  activeVoiceBlockId={activeVoiceBlockId}
+                  setActiveVoiceBlockId={setActiveVoiceBlockId}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {mainSessionPaused && !tts.isSpeaking && !isPracticeRecording && (
+        <div className="mt-4 flex items-center gap-2 text-xs text-muted">
+          <Info className="h-3.5 w-3.5 shrink-0 text-faint" aria-hidden="true" />
+          <span>
+            The main microphone is paused while you practice. It resumes
+            automatically when playback ends.
+          </span>
+        </div>
+      )}
+
+      {listeningLabel && (
+        <span className="sr-only" aria-live="polite">
+          {listeningLabel}
+        </span>
+      )}
     </div>
   );
 }
