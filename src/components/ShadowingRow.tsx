@@ -90,6 +90,8 @@ interface ShadowingRowProps {
   /** The sentence the learner shadows. Rendered exactly once. */
   targetText: string;
   targetId: string;
+  /** Utterance database id to persist shadowing drills. */
+  utteranceId?: string;
   /** TTS id used by the row's speaker button so karaoke stays in sync. */
   playingId: string;
   tts: BrowserTTSController;
@@ -145,6 +147,7 @@ function statusTitle(token: ShadowWordToken): string | undefined {
 export function ShadowingRow({
   targetText,
   targetId,
+  utteranceId,
   playingId,
   tts,
   onSpeak,
@@ -164,6 +167,10 @@ export function ShadowingRow({
   const [phase, setPhase] = useState<ShadowPhase>('idle');
   const [liveResult, setLiveResult] = useState<ShadowingResult | null>(null);
   const [finalResult, setFinalResult] = useState<ShadowingResult | null>(null);
+  const [savedScore, setSavedScore] = useState<{
+    accuracyPercent: number;
+    isPassed: boolean;
+  } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isAttemptPlaying, setIsAttemptPlaying] = useState(false);
 
@@ -196,6 +203,32 @@ export function ShadowingRow({
   useEffect(() => {
     stopRecordingRef.current = recorder.stopRecording;
   }, [recorder.stopRecording]);
+
+  useEffect(() => {
+    if (!utteranceId) return;
+    let isMounted = true;
+    fetch(`/api/shadowing?utteranceId=${encodeURIComponent(utteranceId)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (!isMounted || !data.success || !Array.isArray(data.attempts) || data.attempts.length === 0) {
+          return;
+        }
+        const sorted = [...data.attempts].sort(
+          (a, b) => (b.accuracyPercent ?? 0) - (a.accuracyPercent ?? 0)
+        );
+        const best = sorted[0];
+        if (best) {
+          setSavedScore({
+            accuracyPercent: best.accuracyPercent,
+            isPassed: Boolean(best.isPassed),
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, [utteranceId]);
 
   const emptyResult = useMemo(
     () => evaluateShadowingInterim(targetText, ''),
@@ -298,9 +331,31 @@ export function ShadowingRow({
     // tail audio for manually stopped or silence-stopped attempts.
     await stopRecognition();
 
-    setFinalResult(
-      evaluateShadowing(targetTextRef.current, spokenTextRef.current)
+    const result = evaluateShadowing(
+      targetTextRef.current,
+      spokenTextRef.current
     );
+    setFinalResult(result);
+
+    if (utteranceId) {
+      setSavedScore({
+        accuracyPercent: result.accuracyPercent,
+        isPassed: result.isPassed,
+      });
+      void fetch('/api/shadowing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          utteranceId,
+          targetText: targetTextRef.current,
+          spokenText: spokenTextRef.current,
+          accuracyPercent: result.accuracyPercent,
+          isPassed: result.isPassed,
+          missingWordsCount: result.missingCount,
+          wrongWordsCount: result.wrongCount,
+        }),
+      }).catch((err) => console.warn('Could not persist shadowing attempt:', err));
+    }
 
     try {
       await stopRecordingRef.current();
@@ -310,7 +365,7 @@ export function ShadowingRow({
 
     updatePhase('idle');
     onRecordingStopRef.current?.();
-  }, [clearTailTimer, stopRecognition, updatePhase]);
+  }, [clearTailTimer, stopRecognition, updatePhase, utteranceId]);
 
   const startRecognition = useCallback(() => {
     const SpeechRecognition = getSpeechRecognitionCtor();
@@ -532,6 +587,26 @@ export function ShadowingRow({
         )}
 
         <div className="flex shrink-0 items-center gap-0.5">
+          {wordState === 'idle' && !finalResult && savedScore && (
+            <span
+              className={cn(
+                PILL_CLASS,
+                savedScore.isPassed
+                  ? 'border border-positive/30 bg-positive-tint text-positive'
+                  : 'border border-rule bg-surface2 text-muted'
+              )}
+              title={`Previous score: ${savedScore.accuracyPercent}%`}
+            >
+              {savedScore.isPassed && (
+                <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+              )}
+              <span className="tnum text-[11px] font-semibold">{savedScore.accuracyPercent}%</span>
+              <span className="sr-only">
+                {`Previous score: ${savedScore.accuracyPercent}%`}
+              </span>
+            </span>
+          )}
+
           {wordState === 'live' && (
             <span
               className={cn(PILL_CLASS, 'border border-line bg-surface2 text-muted')}

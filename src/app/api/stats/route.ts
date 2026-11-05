@@ -39,6 +39,24 @@ export async function GET() {
       .groupBy(schema.feedback.category)
       .all();
 
+    // Shadowing metrics
+    const shadowingStatsRes = db
+      .select({
+        totalAttempts: sql<number>`count(*)`,
+        totalPassed: sql<number>`sum(case when ${schema.shadowingAttempts.isPassed} = 1 then 1 else 0 end)`,
+        avgAccuracy: sql<number>`avg(${schema.shadowingAttempts.accuracyPercent})`,
+      })
+      .from(schema.shadowingAttempts)
+      .get();
+
+    const totalShadowingAttempts = shadowingStatsRes?.totalAttempts || 0;
+    const totalShadowingPassed = shadowingStatsRes?.totalPassed || 0;
+    const avgShadowingAccuracy = Math.round(shadowingStatsRes?.avgAccuracy || 0);
+    const shadowingPassRate =
+      totalShadowingAttempts > 0
+        ? Math.round((totalShadowingPassed / totalShadowingAttempts) * 100)
+        : 0;
+
     return NextResponse.json({
       success: true,
       stats: {
@@ -48,6 +66,12 @@ export async function GET() {
         accuracyPercent,
         avgLatencyMs: avgLatency,
         categories: categoryRows,
+        shadowing: {
+          totalAttempts: totalShadowingAttempts,
+          totalPassed: totalShadowingPassed,
+          avgAccuracy: avgShadowingAccuracy,
+          passRate: shadowingPassRate,
+        },
       },
     });
   } catch (error: unknown) {

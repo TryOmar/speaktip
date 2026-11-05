@@ -10,6 +10,12 @@ interface StatsData {
   accuracyPercent: number;
   avgLatencyMs: number;
   categories: { category: string; count: number }[];
+  shadowing?: {
+    totalAttempts: number;
+    totalPassed: number;
+    avgAccuracy: number;
+    passRate: number;
+  };
 }
 
 export default function AnalyticsPage() {
@@ -142,6 +148,64 @@ export default function AnalyticsPage() {
                     </div>
                   );
                 })}
+              </div>
+            )}
+          </section>
+
+          {/* Shadowing Mastery Section */}
+          <section
+            className="mt-4 rounded-xl border border-line bg-surface"
+            aria-labelledby="shadowing-heading"
+          >
+            <header className="border-b border-rule px-4 py-3">
+              <h2
+                id="shadowing-heading"
+                className="text-sm font-medium text-ink"
+              >
+                Shadowing & Pronunciation Mastery
+              </h2>
+              <p className="mt-0.5 text-xs text-muted">
+                Word-for-word spoken accuracy during shadowing drills.
+              </p>
+            </header>
+
+            {!stats.shadowing || stats.shadowing.totalAttempts === 0 ? (
+              <p className="px-4 py-10 text-center text-sm text-muted">
+                No shadowing drills recorded yet. Click the mic icon next to any correction on the practice page to practice speaking it.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
+                <div className="rounded-lg border border-line bg-surface2/60 p-3">
+                  <p className="text-xs text-muted">Drills completed</p>
+                  <p className="tnum mt-1.5 text-xl font-semibold tracking-tight text-ink sm:text-2xl">
+                    {stats.shadowing.totalAttempts}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-faint">Recorded attempts</p>
+                </div>
+
+                <div className="rounded-lg border border-line bg-surface2/60 p-3">
+                  <p className="text-xs text-muted">Drills passed</p>
+                  <p className="tnum mt-1.5 text-xl font-semibold tracking-tight text-positive sm:text-2xl">
+                    {stats.shadowing.totalPassed}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-faint">&ge;85% accuracy</p>
+                </div>
+
+                <div className="rounded-lg border border-line bg-surface2/60 p-3">
+                  <p className="text-xs text-muted">Pass rate</p>
+                  <p className="tnum mt-1.5 text-xl font-semibold tracking-tight text-positive sm:text-2xl">
+                    {stats.shadowing.passRate}%
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-faint">Overall pass ratio</p>
+                </div>
+
+                <div className="rounded-lg border border-line bg-surface2/60 p-3">
+                  <p className="text-xs text-muted">Avg word match</p>
+                  <p className="tnum mt-1.5 text-xl font-semibold tracking-tight text-ink sm:text-2xl">
+                    {stats.shadowing.avgAccuracy}%
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-faint">Word alignment score</p>
+                </div>
               </div>
             )}
           </section>

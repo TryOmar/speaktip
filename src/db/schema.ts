@@ -44,3 +44,15 @@ export const feedback = sqliteTable('feedback', {
   backendUsed: text('backend_used').default('groq'),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
 });
+
+export const shadowingAttempts = sqliteTable('shadowing_attempts', {
+  id: text('id').primaryKey(),
+  utteranceId: text('utterance_id').references(() => utterances.id).notNull(),
+  targetText: text('target_text').notNull(),
+  spokenText: text('spoken_text').notNull(),
+  accuracyPercent: integer('accuracy_percent').notNull(),
+  isPassed: integer('is_passed', { mode: 'boolean' }).notNull(),
+  missingWordsCount: integer('missing_words_count').default(0),
+  wrongWordsCount: integer('wrong_words_count').default(0),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+});

@@ -36,10 +36,17 @@ interface JournalEntry {
   reason: string;
   betterNativeAlternative: string;
   latencyMs: number;
+  shadowing?: {
+    bestAccuracy: number;
+    isPassed: boolean;
+    attemptsCount: number;
+  } | null;
 }
 
 const FILTER_OPTIONS = [
   { value: 'ALL', label: 'All' },
+  { value: 'NEEDS_PRACTICE', label: 'Needs practice' },
+  { value: 'MASTERED', label: 'Mastered' },
   { value: 'ERRORS', label: 'Errors' },
   { value: 'FLUENT', label: 'Fluent' },
   { value: 'Grammar', label: 'Grammar' },
@@ -214,6 +221,12 @@ export default function JournalPage() {
 
   const filteredEntries = entries.filter((entry) => {
     if (categoryFilter === 'ALL') return true;
+    if (categoryFilter === 'NEEDS_PRACTICE') {
+      return entry.hasError && (!entry.shadowing || !entry.shadowing.isPassed);
+    }
+    if (categoryFilter === 'MASTERED') {
+      return entry.shadowing?.isPassed === true;
+    }
     if (categoryFilter === 'ERRORS') return entry.hasError;
     if (categoryFilter === 'FLUENT') return !entry.hasError;
     return entry.category === categoryFilter;
@@ -349,6 +362,24 @@ export default function JournalPage() {
                       ) : (
                         <span className="text-positive">Fluent</span>
                       )}
+
+                      {entry.shadowing ? (
+                        <span
+                          className={cn(
+                            'rounded-sm px-1.5 py-0.5 text-[10px] font-medium leading-4',
+                            entry.shadowing.isPassed
+                              ? 'bg-positive-tint text-positive'
+                              : 'bg-warning-tint text-warning'
+                          )}
+                          title={`${entry.shadowing.attemptsCount} practice attempts recorded`}
+                        >
+                          Shadowed {entry.shadowing.bestAccuracy}%
+                        </span>
+                      ) : entry.hasError ? (
+                        <span className="rounded-sm bg-surface2 px-1.5 py-0.5 text-[10px] text-faint">
+                          Not practiced
+                        </span>
+                      ) : null}
 
                       {typeof entry.audioStartMs === 'number' && (
                         <span className="tnum text-faint">

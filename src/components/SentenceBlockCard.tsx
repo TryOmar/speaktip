@@ -274,6 +274,7 @@ export function SentenceBlockCard({
             }
             targetText={feedback?.original || block.original}
             targetId={`${block.id}:corrected`}
+            utteranceId={block.utteranceId}
             playingId={correctedTtsId}
             tts={tts}
             onSpeak={onSpeak}
@@ -338,6 +339,7 @@ export function SentenceBlockCard({
             <ShadowingRow
               targetText={correctedText}
               targetId={`${block.id}:corrected`}
+              utteranceId={block.utteranceId}
               playingId={correctedTtsId}
               tts={tts}
               onSpeak={onSpeak}
@@ -358,6 +360,7 @@ export function SentenceBlockCard({
             <ShadowingRow
               targetText={nativeAlternative}
               targetId={`${block.id}:native`}
+              utteranceId={block.utteranceId}
               playingId={nativeTtsId}
               tts={tts}
               onSpeak={onSpeak}

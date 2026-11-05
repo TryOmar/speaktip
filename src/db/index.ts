@@ -67,6 +67,18 @@ sqlite.exec(`
     created_at INTEGER NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS shadowing_attempts (
+    id TEXT PRIMARY KEY,
+    utterance_id TEXT NOT NULL REFERENCES utterances(id),
+    target_text TEXT NOT NULL,
+    spoken_text TEXT NOT NULL,
+    accuracy_percent INTEGER NOT NULL,
+    is_passed INTEGER NOT NULL,
+    missing_words_count INTEGER DEFAULT 0,
+    wrong_words_count INTEGER DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+
   INSERT OR IGNORE INTO users (id, name, created_at)
   VALUES ('local_user', 'Local User', ${Date.now()});
 `);

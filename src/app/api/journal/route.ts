@@ -3,7 +3,7 @@ import { db, schema } from '@/db';
 import { purgeSession } from '@/db/recordings';
 import { recordingIdFromUrl } from '@/lib/audio/format';
 import { removeRecordingFile } from '@/lib/audio/storage';
-import { desc, eq, and, like, isNotNull } from 'drizzle-orm';
+import { desc, eq, and, like, isNotNull, sql } from 'drizzle-orm';
 
 export async function GET(req: NextRequest) {
   try {
@@ -46,7 +46,36 @@ export async function GET(req: NextRequest) {
       .limit(limit)
       .all();
 
-    return NextResponse.json({ success: true, count: rows.length, data: rows });
+    // Attach best shadowing attempt per utterance in O(1) time
+    const shadowingBestRes = db
+      .select({
+        utteranceId: schema.shadowingAttempts.utteranceId,
+        bestAccuracy: sql<number>`max(${schema.shadowingAttempts.accuracyPercent})`,
+        anyPassed: sql<number>`max(case when ${schema.shadowingAttempts.isPassed} = 1 then 1 else 0 end)`,
+        attemptsCount: sql<number>`count(*)`,
+      })
+      .from(schema.shadowingAttempts)
+      .groupBy(schema.shadowingAttempts.utteranceId)
+      .all();
+
+    const shadowingMap = new Map<
+      string,
+      { bestAccuracy: number; isPassed: boolean; attemptsCount: number }
+    >();
+    for (const s of shadowingBestRes) {
+      shadowingMap.set(s.utteranceId, {
+        bestAccuracy: s.bestAccuracy,
+        isPassed: s.anyPassed === 1,
+        attemptsCount: s.attemptsCount,
+      });
+    }
+
+    const data = rows.map((r) => ({
+      ...r,
+      shadowing: shadowingMap.get(r.utteranceId) ?? null,
+    }));
+
+    return NextResponse.json({ success: true, count: data.length, data });
   } catch (error: unknown) {
     console.error('API /api/journal error:', error);
     const message = error instanceof Error ? error.message : 'Internal server error';
