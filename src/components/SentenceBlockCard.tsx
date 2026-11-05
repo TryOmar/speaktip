@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -76,6 +76,8 @@ function isSameSentence(a: string, b: string): boolean {
   return normalize(a) === normalize(b);
 }
 
+const FILLER_REGEX = /\b(um+|uh+|er+|ah+|like|you know|basically|actually|so yeah|i mean)\b/gi;
+
 export function SentenceBlockCard({
   block,
   index,
@@ -119,6 +121,12 @@ export function SentenceBlockCard({
   const startSec = Math.max(0, (block.audioStartMs ?? 0) / 1000);
   const endSec = Math.max(startSec + 0.4, (block.audioEndMs ?? 0) / 1000);
   const correctedText = feedback?.corrected || block.original;
+
+  const detectedFillers = useMemo(() => {
+    const text = block.original || '';
+    const matches = text.match(FILLER_REGEX);
+    return matches ? Array.from(new Set(matches.map((m) => m.toLowerCase()))) : [];
+  }, [block.original]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -212,6 +220,15 @@ export function SentenceBlockCard({
           {feedback?.latency_ms ? (
             <span className="tnum text-faint">{feedback.latency_ms}ms</span>
           ) : null}
+
+          {detectedFillers.length > 0 && (
+            <span
+              className="rounded-sm border border-line bg-surface2 px-1.5 py-0.5 text-[10px] text-faint"
+              title={`Spoken filler detected: ${detectedFillers.join(', ')}`}
+            >
+              {detectedFillers.length} {detectedFillers.length === 1 ? 'filler' : 'fillers'}
+            </span>
+          )}
 
           {isVoicePlaying && <EqBars className="text-positive" />}
         </div>

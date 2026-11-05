@@ -25,6 +25,8 @@ interface StudioControlBarProps {
   interimText: string;
   accuracyRate: number | null;
   sentenceCount: number;
+  wordsPerMinute?: number | null;
+  fillerCount?: number;
   teleprompterOpen: boolean;
   onToggleTeleprompter: () => void;
   onToggleMic: () => void;
@@ -54,6 +56,8 @@ export function StudioControlBar({
   interimText,
   accuracyRate,
   sentenceCount,
+  wordsPerMinute,
+  fillerCount = 0,
   teleprompterOpen,
   onToggleTeleprompter,
   onToggleMic,
@@ -158,6 +162,53 @@ export function StudioControlBar({
             </span>
             <span>{sentenceCount === 1 ? 'sentence' : 'sentences'}</span>
           </span>
+
+          {typeof wordsPerMinute === 'number' && wordsPerMinute > 0 && (
+            <>
+              <span className="h-3 w-px bg-line" aria-hidden="true" />
+              <span
+                className="inline-flex items-baseline gap-1 whitespace-nowrap"
+                title={
+                  wordsPerMinute < 110
+                    ? 'Pace: Slow & deliberate'
+                    : wordsPerMinute > 165
+                      ? 'Pace: Rapid / rushed'
+                      : 'Pace: Natural conversational speed'
+                }
+              >
+                <span
+                  className={cn(
+                    'tnum text-sm font-medium',
+                    wordsPerMinute < 110
+                      ? 'text-warning'
+                      : wordsPerMinute > 165
+                        ? 'text-info'
+                        : 'text-positive'
+                  )}
+                >
+                  {wordsPerMinute}
+                </span>
+                <span className="text-[11px] text-faint">WPM</span>
+              </span>
+            </>
+          )}
+
+          {typeof fillerCount === 'number' && fillerCount > 0 && (
+            <>
+              <span className="h-3 w-px bg-line" aria-hidden="true" />
+              <span
+                className="inline-flex items-baseline gap-1 whitespace-nowrap"
+                title={`${fillerCount} filler ${fillerCount === 1 ? 'word' : 'words'} detected (e.g. um, uh, like)`}
+              >
+                <span className="tnum text-sm font-medium text-warning">
+                  {fillerCount}
+                </span>
+                <span className="text-[11px] text-faint">
+                  {fillerCount === 1 ? 'filler' : 'fillers'}
+                </span>
+              </span>
+            </>
+          )}
         </div>
 
         <div className="order-last w-full min-w-0 lg:order-2 lg:w-auto lg:flex-1 lg:border-l lg:border-line lg:pl-4">

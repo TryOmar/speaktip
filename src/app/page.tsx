@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Info, Mic } from 'lucide-react';
 import { useWebSpeechSTT } from '@/hooks/useWebSpeechSTT';
 import { useAudioMeter } from '@/hooks/useAudioMeter';
@@ -36,6 +36,7 @@ interface CoachResult {
 }
 
 const TEST_VOICE_EVENT = 'voice-coach:test-voice';
+const FILLER_REGEX = /\b(um+|uh+|er+|ah+|like|you know|basically|actually|so yeah|i mean)\b/gi;
 
 export default function PracticePage() {
   const [items, setItems] = useState<SentenceBlock[]>([]);
@@ -601,6 +602,31 @@ export default function PracticePage() {
       : null;
   const isProcessing = items.some((item) => item.status === 'evaluating');
 
+  const totalSessionWords = useMemo(() => {
+    let count = 0;
+    for (const item of items) {
+      count += item.original.trim().split(/\s+/).filter(Boolean).length;
+    }
+    if (interimText.trim()) {
+      count += interimText.trim().split(/\s+/).filter(Boolean).length;
+    }
+    return count;
+  }, [items, interimText]);
+
+  const wordsPerMinute = useMemo(() => {
+    if (recordingDuration < 4 || totalSessionWords < 3) return null;
+    return Math.round((totalSessionWords / recordingDuration) * 60);
+  }, [recordingDuration, totalSessionWords]);
+
+  const fillerCount = useMemo(() => {
+    let count = 0;
+    for (const item of items) {
+      const matches = item.original.match(FILLER_REGEX);
+      if (matches) count += matches.length;
+    }
+    return count;
+  }, [items]);
+
   const listeningLabel = tts.isSpeaking
     ? 'AI voice playing, main mic paused'
     : isPracticeRecording
@@ -638,6 +664,8 @@ export default function PracticePage() {
           interimText={interimText}
           accuracyRate={accuracyRate}
           sentenceCount={items.length}
+          wordsPerMinute={wordsPerMinute}
+          fillerCount={fillerCount}
           teleprompterOpen={teleprompterOpen}
           onToggleTeleprompter={() =>
             setTeleprompterOpen((open) => !open)
