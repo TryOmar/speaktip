@@ -16,6 +16,7 @@ import { extensionFromMime } from '@/lib/audio/format';
 import type { CoachFeedback, SentenceBlock } from '@/lib/coach/types';
 import {
   backendStore,
+  coachModeStore,
   langStore,
   modelStore,
   soundStore,
@@ -59,10 +60,16 @@ export default function PracticePage() {
   const takeUtterancesRef = useRef<
     Array<{ utteranceId: string; audioStartMs?: number; audioEndMs?: number }>
   >([]);
+  const itemsRef = useRef<SentenceBlock[]>([]);
+
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   // Settings from localStorage (live) and the server (API key).
   const backend = usePreference(backendStore).value;
   const model = usePreference(modelStore).value;
+  const coachMode = usePreference(coachModeStore).value;
   const lang = usePreference(langStore).value;
   const soundEnabled = usePreference(soundStore).value;
   const [apiKey, setApiKey] = useState('');
@@ -120,6 +127,11 @@ export default function PracticePage() {
       liveAudioUrl: string | null
     ) => {
       try {
+        const recentContext = itemsRef.current
+          .slice(0, 3)
+          .map((item) => item.original)
+          .reverse();
+
         const res = await fetch('/api/coach', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -127,6 +139,8 @@ export default function PracticePage() {
             text,
             backend,
             model,
+            mode: coachMode,
+            recentContext,
             apiKey: apiKey || undefined,
             sessionId: sessionIdRef.current || undefined,
             audioStartMs: Math.round(startMs),
@@ -240,7 +254,7 @@ export default function PracticePage() {
         );
       }
     },
-    [apiKey, backend, model, soundEnabled]
+    [apiKey, backend, coachMode, model, soundEnabled]
   );
 
   const handleFinalUtterance = useCallback(

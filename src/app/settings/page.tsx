@@ -5,6 +5,7 @@ import { Check, CheckCircle2, Save } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import {
   backendStore,
+  coachModeStore,
   langStore,
   modelStore,
   soundStore,
@@ -14,6 +15,7 @@ import {
 export default function SettingsPage() {
   const backendPref = usePreference(backendStore);
   const modelPref = usePreference(modelStore);
+  const coachModePref = usePreference(coachModeStore);
   const langPref = usePreference(langStore);
   const soundPref = usePreference(soundStore);
 
@@ -21,6 +23,7 @@ export default function SettingsPage() {
   // "follow the stored preference", which also keeps the SSR markup stable.
   const [backendDraft, setBackendDraft] = useState<string | null>(null);
   const [modelDraft, setModelDraft] = useState<string | null>(null);
+  const [coachModeDraft, setCoachModeDraft] = useState<string | null>(null);
   const [langDraft, setLangDraft] = useState<string | null>(null);
   const [soundDraft, setSoundDraft] = useState<boolean | null>(null);
 
@@ -30,6 +33,7 @@ export default function SettingsPage() {
 
   const backend = backendDraft ?? backendPref.value;
   const model = modelDraft ?? modelPref.value;
+  const coachMode = coachModeDraft ?? coachModePref.value;
   const lang = langDraft ?? langPref.value;
   const soundEnabled = soundDraft ?? soundPref.value;
 
@@ -58,12 +62,14 @@ export default function SettingsPage() {
   const handleSave = () => {
     backendPref.set(backend);
     modelPref.set(model.trim());
+    coachModePref.set(coachMode);
     langPref.set(lang);
     soundPref.set(soundEnabled);
     localStorage.setItem('voice_coach_groq_api_key', apiKey.trim());
 
     setBackendDraft(null);
     setModelDraft(null);
+    setCoachModeDraft(null);
     setLangDraft(null);
     setSoundDraft(null);
 
@@ -191,6 +197,63 @@ export default function SettingsPage() {
             </p>
           </section>
         )}
+
+        <section className="space-y-3 p-4 sm:p-5">
+          <div>
+            <h2 className="text-sm font-medium text-ink">Coaching focus & style</h2>
+            <p className="mt-0.5 text-xs text-muted">
+              Select the target environment and tone for your voice corrections.
+            </p>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-3">
+            {[
+              {
+                id: 'conversational',
+                title: 'Conversational',
+                desc: 'Everyday native idioms, authentic phrasing, and casual fluency.',
+              },
+              {
+                id: 'professional',
+                title: 'Professional',
+                desc: 'Executive polish, workplace clarity, and concise diplomatic tone.',
+              },
+              {
+                id: 'ielts',
+                title: 'IELTS / Academic',
+                desc: 'Formal grammatical precision, band-score lexical variety, and connectors.',
+              },
+            ].map((option) => {
+              const active = coachMode === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setCoachModeDraft(option.id)}
+                  aria-pressed={active}
+                  className={cn(
+                    'rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)]',
+                    active
+                      ? 'border-faint bg-surface2 shadow-xs'
+                      : 'border-line hover:bg-surface2'
+                  )}
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-ink">
+                      {option.title}
+                    </span>
+                    {active && (
+                      <Check className="h-3.5 w-3.5 text-positive" aria-hidden="true" />
+                    )}
+                  </span>
+                  <span className="mt-1 block text-[11px] leading-4 text-muted">
+                    {option.desc}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
         <section className="space-y-2 p-4 sm:p-5">
           <label htmlFor="model-select" className="text-sm font-medium text-ink">

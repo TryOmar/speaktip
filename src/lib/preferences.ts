@@ -90,6 +90,13 @@ export const soundStore = createPreferenceStore<boolean>(
   (value) => (value ? 'true' : 'false')
 );
 
+export const coachModeStore = createPreferenceStore<string>(
+  'voice_coach_mode',
+  'conversational',
+  (raw) => raw || 'conversational',
+  (value) => value
+);
+
 export function usePreference<T>(
   store: PreferenceStore<T>
 ): { value: T; set: (value: T) => void } {

@@ -3,7 +3,7 @@ import Groq from 'groq-sdk';
 import crypto from 'crypto';
 import { db, schema } from '@/db';
 import { ensureSession } from '@/db/recordings';
-import { SYSTEM_PROMPT, CoachFeedback } from '@/lib/coach/prompt';
+import { buildCoachSystemPrompt, CoachFeedback } from '@/lib/coach/prompt';
 import { splitIntoAtomicSentences } from '@/lib/coach/sentenceSplitter';
 import { isPunctuationOnlyDiff, cleanJsonStr } from '@/lib/coach/diffValidator';
 
@@ -26,6 +26,8 @@ export async function POST(req: NextRequest) {
       audioStartMs,
       audioEndMs,
       clientUtteranceId,
+      mode = 'conversational',
+      recentContext = [],
     } = body;
 
     if (!text || typeof text !== 'string' || text.trim().length === 0) {
@@ -104,6 +106,20 @@ export async function POST(req: NextRequest) {
       let parsedFeedback: CoachFeedback | null = null;
       let effectiveModel = model;
 
+      const systemPrompt = buildCoachSystemPrompt(
+        typeof mode === 'string' ? mode : 'conversational'
+      );
+      let userMessage = clause;
+      if (Array.isArray(recentContext) && recentContext.length > 0) {
+        const cleanContext = recentContext
+          .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+          .slice(-3)
+          .join(' ... ');
+        if (cleanContext) {
+          userMessage = `[Previous context: ${cleanContext}]\nTarget clause: "${clause}"`;
+        }
+      }
+
       try {
         if (backend === 'groq') {
           const groqKey = apiKey || process.env.GROQ_API_KEY;
@@ -128,8 +144,8 @@ export async function POST(req: NextRequest) {
               completion = await groq.chat.completions.create({
                 model: m,
                 messages: [
-                  { role: 'system', content: SYSTEM_PROMPT },
-                  { role: 'user', content: clause },
+                  { role: 'system', content: systemPrompt },
+                  { role: 'user', content: userMessage },
                 ],
                 response_format: { type: 'json_object' },
                 temperature: 0.1,
@@ -159,8 +175,8 @@ export async function POST(req: NextRequest) {
             body: JSON.stringify({
               model: model || 'llama3.2',
               messages: [
-                { role: 'system', content: SYSTEM_PROMPT },
-                { role: 'user', content: clause },
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userMessage },
               ],
               format: 'json',
               stream: false,
