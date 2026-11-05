@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { RotateCcw, X } from 'lucide-react';
+import { useState, useRef, useEffect } from 'react';
+import { RotateCcw, X, Play, Pause, ArrowUp } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
 import { cn } from '@/lib/cn';
 
@@ -49,6 +49,34 @@ export function PracticeScriptReader({
   onClose,
 }: PracticeScriptReaderProps) {
   const [fontSize, setFontSize] = useState<FontSize>('base');
+  const [isAutoScrolling, setIsAutoScrolling] = useState(false);
+  const [scrollSpeed, setScrollSpeed] = useState<number>(1.0);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isAutoScrolling) return;
+    let animId: number;
+    let lastTime = performance.now();
+
+    const scrollLoop = (now: number) => {
+      const delta = now - lastTime;
+      lastTime = now;
+      if (scrollContainerRef.current) {
+        // ~28 pixels per second at 1.0x
+        const pixelsToScroll = (28 * scrollSpeed * delta) / 1000;
+        scrollContainerRef.current.scrollTop += pixelsToScroll;
+      }
+      animId = requestAnimationFrame(scrollLoop);
+    };
+
+    animId = requestAnimationFrame(scrollLoop);
+    return () => cancelAnimationFrame(animId);
+  }, [isAutoScrolling, scrollSpeed]);
+
+  const handleResetScroll = () => {
+    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    setIsAutoScrolling(false);
+  };
 
   const wordCount = scriptText.trim()
     ? scriptText.trim().split(/\s+/).filter(Boolean).length
@@ -77,30 +105,83 @@ export function PracticeScriptReader({
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           {scriptText.trim().length > 0 && (
-            <div
-              className="mr-1 flex items-center gap-0.5 rounded-md border border-line bg-ground p-0.5"
-              role="group"
-              aria-label="Teleprompter text size"
-            >
-              {FONT_SIZES.map((size) => (
+            <>
+              {/* Auto scroll toggle & speed */}
+              <div className="flex items-center gap-0.5 rounded-md border border-line bg-ground p-0.5">
                 <button
-                  key={size}
                   type="button"
-                  onClick={() => setFontSize(size)}
-                  aria-pressed={fontSize === size}
+                  onClick={() => setIsAutoScrolling(!isAutoScrolling)}
+                  aria-pressed={isAutoScrolling}
+                  title={isAutoScrolling ? 'Pause auto-scroll' : 'Start auto-scroll'}
                   className={cn(
-                    'h-6 min-w-6 rounded px-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)]',
-                    fontSize === size
-                      ? 'bg-active text-ink'
-                      : 'text-muted hover:text-ink'
+                    'flex h-6 items-center gap-1 rounded px-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)]',
+                    isAutoScrolling
+                      ? 'bg-positive text-white'
+                      : 'text-muted hover:text-ink hover:bg-surface2'
                   )}
                 >
-                  {FONT_LABEL[size]}
+                  {isAutoScrolling ? (
+                    <>
+                      <Pause className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+                      <span className="text-[11px]">Scroll</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+                      <span className="text-[11px]">Scroll</span>
+                    </>
+                  )}
                 </button>
-              ))}
-            </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setScrollSpeed((prev) =>
+                      prev === 0.8 ? 1.0 : prev === 1.0 ? 1.4 : 0.8
+                    )
+                  }
+                  title="Scroll speed"
+                  className="h-6 rounded px-1 text-[10px] font-medium text-muted hover:text-ink transition-colors"
+                >
+                  {scrollSpeed}×
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleResetScroll}
+                  title="Scroll to top"
+                  className="flex h-6 w-6 items-center justify-center rounded text-muted hover:text-ink hover:bg-surface2 transition-colors"
+                >
+                  <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+
+              {/* Font size picker */}
+              <div
+                className="flex items-center gap-0.5 rounded-md border border-line bg-ground p-0.5"
+                role="group"
+                aria-label="Teleprompter text size"
+              >
+                {FONT_SIZES.map((size) => (
+                  <button
+                    key={size}
+                    type="button"
+                    onClick={() => setFontSize(size)}
+                    aria-pressed={fontSize === size}
+                    className={cn(
+                      'h-6 min-w-6 rounded px-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)]',
+                      fontSize === size
+                        ? 'bg-active text-ink'
+                        : 'text-muted hover:text-ink'
+                    )}
+                  >
+                    {FONT_LABEL[size]}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
 
           {onClose && (
@@ -160,7 +241,10 @@ export function PracticeScriptReader({
         </label>
 
         {scriptText.trim().length > 0 && (
-          <div className="max-h-64 overflow-y-auto rounded-lg bg-ground px-4 py-3">
+          <div
+            ref={scrollContainerRef}
+            className="max-h-64 overflow-y-auto rounded-lg bg-ground px-4 py-3 scroll-smooth"
+          >
             <p
               className={cn(
                 'whitespace-pre-wrap tracking-normal text-ink',

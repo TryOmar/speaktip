@@ -18,6 +18,13 @@ import {
 import { IconButton } from '@/components/ui/IconButton';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { EqBars } from '@/components/ui/EqBars';
+import { cn } from '@/lib/cn';
+
+export interface AudioTimelineMarker {
+  startMs: number;
+  hasError: boolean;
+  label?: string;
+}
 
 export interface AudioPlayerHandle {
   playSegment: (startMs: number, endMs: number, utteranceId?: string) => void;
@@ -33,6 +40,7 @@ interface AudioReviewPlayerProps {
   onActiveUtteranceChange?: (utteranceId: string | null) => void;
   onReset?: () => void;
   activeUtteranceTitle?: string | null;
+  markers?: AudioTimelineMarker[];
 }
 
 function formatTime(seconds: number): string {
@@ -54,6 +62,7 @@ export const AudioReviewPlayer = forwardRef<
     onActiveUtteranceChange,
     onReset,
     activeUtteranceTitle,
+    markers = [],
   },
   ref
 ) {
@@ -263,6 +272,30 @@ export const AudioReviewPlayer = forwardRef<
               style={{ width: `${progressPercent}%` }}
             />
           </div>
+
+          {/* Sentence & correction timeline markers */}
+          {effectiveDuration > 0 &&
+            markers.map((marker, idx) => {
+              const markerPercent = Math.min(
+                100,
+                Math.max(0, (marker.startMs / 1000 / effectiveDuration) * 100)
+              );
+              return (
+                <div
+                  key={idx}
+                  style={{ left: `${markerPercent}%` }}
+                  title={
+                    marker.label ||
+                    (marker.hasError ? 'Correction' : 'Accurate sentence')
+                  }
+                  className={cn(
+                    'pointer-events-none absolute top-1/2 h-2.5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full z-0 transition-opacity',
+                    marker.hasError ? 'bg-negative' : 'bg-positive'
+                  )}
+                />
+              );
+            })}
+
           <input
             type="range"
             min={0}

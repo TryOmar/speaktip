@@ -641,6 +641,18 @@ export default function PracticePage() {
     return count;
   }, [items]);
 
+  const audioMarkers = useMemo(() => {
+    return items
+      .filter((item) => typeof item.audioStartMs === 'number' && item.audioStartMs >= 0)
+      .map((item) => ({
+        startMs: item.audioStartMs,
+        hasError: Boolean(item.feedback?.has_error),
+        label: item.feedback?.has_error
+          ? `Correction: ${item.feedback.category || 'Error'}`
+          : 'Accurate delivery',
+      }));
+  }, [items]);
+
   const listeningLabel = tts.isSpeaking
     ? 'AI voice playing, main mic paused'
     : isPracticeRecording
@@ -691,6 +703,7 @@ export default function PracticePage() {
             audioUrl={recordingAudioUrl}
             isRecording={recorderIsRecording}
             recordingDuration={recordingDuration}
+            markers={audioMarkers}
             onReset={handleResetSession}
           />
         </StudioControlBar>

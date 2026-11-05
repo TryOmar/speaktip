@@ -219,6 +219,30 @@ export default function JournalPage() {
     document.body.removeChild(link);
   };
 
+  const exportAnkiCsv = () => {
+    const today = new Date().toISOString().split('T')[0];
+    const errors = entries.filter((entry) => entry.hasError);
+    if (errors.length === 0) return;
+
+    let tsv = '#separator:tab\n#html:true\n';
+    errors.forEach((entry) => {
+      const front = `<b>Original:</b> "${entry.original.replace(/\t/g, ' ')}"<br><small style="color:#888;">Category: ${entry.category}</small>`;
+      const back = `<b>Correction:</b> <span style="color:#10b981;">${entry.corrected.replace(/\t/g, ' ')}</span><br><b>Native alternative:</b> ${entry.betterNativeAlternative.replace(/\t/g, ' ')}<br><br><small><b>Why:</b> ${entry.reason.replace(/\t/g, ' ')}</small>`;
+      tsv += `${front}\t${back}\n`;
+    });
+
+    const blob = new Blob([tsv], {
+      type: 'text/tab-separated-values;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `anki_voice_coach_${today}.tsv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   const filteredEntries = entries.filter((entry) => {
     if (categoryFilter === 'ALL') return true;
     if (categoryFilter === 'NEEDS_PRACTICE') {
@@ -244,15 +268,28 @@ export default function JournalPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={exportMarkdown}
-          disabled={entries.length === 0}
-          className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md border border-line bg-surface px-3 text-xs font-medium text-ink transition-colors hover:bg-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)] disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
-        >
-          <Download className="h-4 w-4" aria-hidden="true" />
-          Export markdown
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={exportAnkiCsv}
+            disabled={entries.filter((e) => e.hasError).length === 0}
+            title="Export corrections into Anki-ready flashcards (TSV format)"
+            className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md border border-line bg-surface px-3 text-xs font-medium text-ink transition-colors hover:bg-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)] disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Export to Anki
+          </button>
+
+          <button
+            type="button"
+            onClick={exportMarkdown}
+            disabled={entries.length === 0}
+            className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md border border-line bg-surface px-3 text-xs font-medium text-ink transition-colors hover:bg-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)] disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Export markdown
+          </button>
+        </div>
       </div>
 
       <div className="mt-4 flex flex-col gap-3 rounded-xl border border-line bg-surface p-3 md:flex-row md:items-center">
