@@ -946,3 +946,133 @@ test('Clean Instance Re-creation: recovery and restart paths discard dead instan
 
   engine.stop();
 });
+
+test('Idle Session Rolling: periodic notifyVoiceActivity(false) polling during continuous silence does not prevent rolling', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    idleRollTimeoutMs: 50,
+    restartDebounceMs: 10,
+  });
+
+  engine.start();
+  assert.strictEqual(instances.length, 1);
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateAudioStart();
+
+  // Simulate 16 FPS audio energy monitor calling notifyVoiceActivity(false) repeatedly during silence
+  const interval = setInterval(() => {
+    engine.notifyVoiceActivity(false);
+  }, 10);
+
+  // Wait 80ms past 50ms idleRollTimeout
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  clearInterval(interval);
+
+  // Assert: inst1 was aborted and instance rolled despite continuous false polling ticks
+  assert.strictEqual(inst1.abortCallCount, 1, 'Periodic polling must not constantly postpone idle roll timer');
+  assert.ok(instances.length >= 2, 'Fresh instance created via idle roll');
+
+  engine.stop();
+});
+
+test('Lifelong Deaf Auto-Heal: voice onset after silence pause does not trigger instant deaf abort on first syllable', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    deafVoiceTimeoutMs: 50,
+    recoveryCooldownMs: 100,
+    restartDebounceMs: 10,
+    idleRollTimeoutMs: 5000,
+  });
+
+  engine.start();
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateAudioStart();
+
+  // Burst 1: brief 30ms sound
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  engine.notifyVoiceActivity(false);
+
+  // Silence pause of 800ms (> 700ms hangover)
+  await new Promise((resolve) => setTimeout(resolve, 800));
+
+  // User begins speaking again after silence: Frame 1 of new speech
+  engine.notifyVoiceActivity(true);
+
+  // Assert: instance is NOT aborted on the first syllable / burst!
+  assert.strictEqual(inst1.abortCallCount, 0, 'First syllable after silence pause must not trigger premature deaf abort');
+
+  // Now user sustains sound without words for 60ms (> 50ms deafVoiceTimeoutMs)
+  await new Promise((resolve) => setTimeout(resolve, 65));
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // Assert: auto-heal triggers only after sustained sound
+  assert.strictEqual(inst1.abortCallCount, 1, 'Auto-heal triggers after true sustained voice energy');
+  assert.ok(instances.length >= 2);
+
+  engine.stop();
+});
+
+test('Idle Session Rolling: speech followed by final result resets idle timer to count from end of speech', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    idleRollTimeoutMs: 70,
+    restartDebounceMs: 10,
+  });
+
+  engine.start();
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateAudioStart();
+
+  // Wait 40ms into session
+  await new Promise((resolve) => setTimeout(resolve, 40));
+
+  // At 40ms, user speaks interim words, then finalizes at 50ms
+  inst1.simulateResult([{ transcript: 'This is a quick test phrase', isFinal: false }]);
+  assert.strictEqual(engine.isQuiescent(), false);
+
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  inst1.simulateResult([{ transcript: 'This is a quick test phrase.', isFinal: true }]);
+  assert.strictEqual(engine.getDraftText(), '');
+  assert.strictEqual(engine.isQuiescent(), true);
+
+  // Wait 35ms (total time ~85ms > 70ms session start, but only 35ms since speech ended)
+  await new Promise((resolve) => setTimeout(resolve, 35));
+
+  // Assert: instance is NOT rolled yet because only 35ms of silence elapsed since speech
+  assert.strictEqual(inst1.abortCallCount, 0, 'Rolling must wait for full idleRollTimeoutMs of silence after speech');
+
+  // Wait remaining 45ms (now > 70ms since speech ended)
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  // Assert: now idle rolling executes
+  assert.strictEqual(inst1.abortCallCount, 1, 'Rolling triggers once 70ms of silence has passed after speech');
+  assert.ok(instances.length >= 2);
+
+  engine.stop();
+});

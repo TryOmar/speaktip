@@ -234,6 +234,7 @@ export class SpeechRecognitionEngine {
   private coldStartTimer: ReturnType<typeof setTimeout> | null = null;
   private idleRollTimer: ReturnType<typeof setTimeout> | null = null;
   private deafVoiceCheckTimer: ReturnType<typeof setTimeout> | null = null;
+  private voiceHangoverTimer: ReturnType<typeof setTimeout> | null = null;
 
   private hasAudioPipeStarted = false;
   private sessionStartedAt = 0;
@@ -343,6 +344,7 @@ export class SpeechRecognitionEngine {
       if (newPhase === 'blocked' || newPhase === 'idle') {
         this.clearIdleRollTimer();
         this.clearDeafVoiceCheckTimer();
+        this.clearVoiceHangoverTimer();
       }
       this.onPhaseChange?.(newPhase);
     }
@@ -359,8 +361,12 @@ export class SpeechRecognitionEngine {
     if (this.draftText !== draft) {
       this.draftText = draft;
       this.onDraftChange?.(draft);
-      if (draft.trim() === '' && this.isQuiescent()) {
-        this.armIdleRollTimer();
+      if (draft.trim() === '') {
+        if (this.isQuiescent()) {
+          this.armIdleRollTimer();
+        }
+      } else {
+        this.clearIdleRollTimer();
       }
     }
   }
@@ -408,12 +414,27 @@ export class SpeechRecognitionEngine {
     }
   }
 
+  private clearVoiceHangoverTimer() {
+    if (this.voiceHangoverTimer) {
+      clearTimeout(this.voiceHangoverTimer);
+      this.voiceHangoverTimer = null;
+    }
+  }
+
   private armIdleRollTimer(overrideMs?: number) {
-    this.clearIdleRollTimer();
-    const timeout = overrideMs ?? this.idleRollTimeoutMs;
-    if (timeout <= 0 || !this.wantsToListen || this.isExplicitStop || !this.isEngineActive) {
+    if (!this.wantsToListen || this.isExplicitStop || !this.isEngineActive) {
+      this.clearIdleRollTimer();
       return;
     }
+
+    if (overrideMs === undefined && this.idleRollTimer !== null) {
+      // Countdown is already active and running; do not reset on polling ticks
+      return;
+    }
+
+    this.clearIdleRollTimer();
+    const timeout = overrideMs ?? this.idleRollTimeoutMs;
+    if (timeout <= 0) return;
 
     this.idleRollTimer = setTimeout(() => {
       this.checkAndExecuteIdleRoll();
@@ -428,6 +449,19 @@ export class SpeechRecognitionEngine {
     if (!this.isQuiescent()) {
       // Quiescence violated: strictly suppress rolling and re-check after delay
       this.armIdleRollTimer(Math.min(5000, this.idleRollTimeoutMs));
+      return;
+    }
+
+    const now = Date.now();
+    const timeSinceTranscription =
+      this.lastTranscriptionAt > 0 ? now - this.lastTranscriptionAt : Infinity;
+    const timeSinceVoice =
+      this.lastVoiceDetectedAt !== null ? now - this.lastVoiceDetectedAt : Infinity;
+    const timeSinceSpeech = Math.min(timeSinceTranscription, timeSinceVoice);
+
+    if (timeSinceSpeech < this.idleRollTimeoutMs) {
+      const remaining = Math.max(1000, this.idleRollTimeoutMs - timeSinceSpeech);
+      this.armIdleRollTimer(remaining);
       return;
     }
 
@@ -492,6 +526,7 @@ export class SpeechRecognitionEngine {
     this.clearRestartTimer();
     this.clearIdleRollTimer();
     this.clearDeafVoiceCheckTimer();
+    this.clearVoiceHangoverTimer();
 
     this.discardRecognitionInstance(true);
 
@@ -506,16 +541,22 @@ export class SpeechRecognitionEngine {
 
     const now = Date.now();
     this.isVoiceActive = isSpeaking;
+    const hangoverMs = Math.min(700, Math.max(10, Math.floor(this.idleRollTimeoutMs / 2)));
 
     if (isSpeaking) {
-      // Postpone idle roll timer while voice is active
-      this.armIdleRollTimer();
+      // Speech is active; clear idle roll timer and hangover timer
+      this.clearIdleRollTimer();
+      this.clearVoiceHangoverTimer();
 
-      this.lastVoiceDetectedAt = now;
-      if (this.voiceEnergyStartedAt === null) {
+      if (
+        this.voiceEnergyStartedAt === null ||
+        (this.lastVoiceDetectedAt !== null && now - this.lastVoiceDetectedAt > hangoverMs)
+      ) {
         this.voiceEnergyStartedAt = now;
         this.voiceOnsetDraftWordCount = wordsOf(this.draftText).length;
       }
+
+      this.lastVoiceDetectedAt = now;
 
       const currentWordCount = wordsOf(this.draftText).length;
       const wordsEmittedSinceOnset = Math.max(0, currentWordCount - this.voiceOnsetDraftWordCount);
@@ -535,8 +576,13 @@ export class SpeechRecognitionEngine {
       }
 
       // Ensure watchdog check fires even if notifyVoiceActivity isn't polled continuously
-      if (!this.deafVoiceCheckTimer && cooldownElapsed) {
-        const remainingMs = Math.max(10, this.deafVoiceTimeoutMs - duration + 10);
+      if (!this.deafVoiceCheckTimer) {
+        const neededForDuration = Math.max(10, this.deafVoiceTimeoutMs - duration + 10);
+        const neededForCooldown = cooldownElapsed
+          ? 0
+          : Math.max(10, this.recoveryCooldownMs - (now - this.lastDeafRecoveryAt) + 10);
+        const remainingMs = Math.max(neededForDuration, neededForCooldown);
+
         this.deafVoiceCheckTimer = setTimeout(() => {
           this.deafVoiceCheckTimer = null;
           if (!this.wantsToListen || this.isExplicitStop || !this.isVoiceActive) return;
@@ -565,11 +611,23 @@ export class SpeechRecognitionEngine {
       }
     } else {
       this.clearDeafVoiceCheckTimer();
-      // 700ms hangover to prevent momentary inter-word speech dips from resetting the accumulator
-      if (this.lastVoiceDetectedAt !== null && now - this.lastVoiceDetectedAt > 700) {
+      this.clearVoiceHangoverTimer();
+
+      if (this.lastVoiceDetectedAt !== null && now - this.lastVoiceDetectedAt > hangoverMs) {
         this.voiceEnergyStartedAt = null;
         this.lastVoiceDetectedAt = null;
+      } else {
+        this.voiceHangoverTimer = setTimeout(() => {
+          this.voiceHangoverTimer = null;
+          this.voiceEnergyStartedAt = null;
+          this.lastVoiceDetectedAt = null;
+          if (this.isQuiescent()) {
+            this.armIdleRollTimer();
+          }
+        }, hangoverMs);
+        safeUnref(this.voiceHangoverTimer);
       }
+
       if (this.isQuiescent()) {
         this.armIdleRollTimer();
       }
@@ -589,6 +647,7 @@ export class SpeechRecognitionEngine {
     this.hasAutoHealedDeafSession = false;
     this.lastTranscriptionAt = 0;
     this.lastDeafRecoveryAt = -Infinity;
+    this.clearVoiceHangoverTimer();
 
     this.discardRecognitionInstance();
     this.startEngineSession('user-start');
@@ -606,6 +665,7 @@ export class SpeechRecognitionEngine {
     this.clearColdStartTimer();
     this.clearIdleRollTimer();
     this.clearDeafVoiceCheckTimer();
+    this.clearVoiceHangoverTimer();
     this.flushPendingInterim();
 
     this.discardRecognitionInstance(true);
@@ -741,6 +801,7 @@ export class SpeechRecognitionEngine {
       this.clearColdStartTimer();
       this.clearIdleRollTimer();
       this.clearDeafVoiceCheckTimer();
+      this.clearVoiceHangoverTimer();
 
       // Flush any pending interim speech before the session ends
       this.flushPendingInterim();
@@ -830,6 +891,7 @@ export class SpeechRecognitionEngine {
     this.lastResultOffsetMs = nowOffset;
     this.lastTranscriptionAt = Date.now();
     this.clearDeafVoiceCheckTimer();
+    this.clearIdleRollTimer();
 
     const results = event.results;
     const totalCount = results.length;
@@ -905,6 +967,9 @@ export class SpeechRecognitionEngine {
       this.armSilenceFlushTimer();
     } else {
       this.clearSilenceFlushTimer();
+      if (this.isQuiescent()) {
+        this.armIdleRollTimer();
+      }
     }
   }
 
@@ -958,6 +1023,7 @@ export class SpeechRecognitionEngine {
 
   private armSilenceFlushTimer() {
     this.clearSilenceFlushTimer();
+    this.clearIdleRollTimer();
 
     // Tier 1 — Natural Clause Pause (1350ms default):
     // Only flush if pending words >= 5 AND last word is NOT in DANGLING_TAIL_WORDS
