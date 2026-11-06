@@ -48,3 +48,9 @@ next-env.d.ts
 *.db
 *.db-wal
 *.db-shm
+
+# local configuration and secrets
+opencode.jsonc
+
+# agent orchestration and teamwork metadata
+.agents/teamwork/
