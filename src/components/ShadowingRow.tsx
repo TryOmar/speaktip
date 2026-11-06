@@ -186,6 +186,7 @@ export function ShadowingRow({
   const stopRecordingRef = useRef(recorder.stopRecording);
   const recognitionStopResolveRef = useRef<(() => void) | null>(null);
   const attemptAudioRef = useRef<HTMLAudioElement | null>(null);
+  const hasRetriedNetworkRef = useRef(false);
 
   const updatePhase = useCallback((next: ShadowPhase) => {
     phaseRef.current = next;
@@ -418,6 +419,23 @@ export function ShadowingRow({
         void finishAttempt();
         return;
       }
+      if (
+        event.error === 'network' &&
+        !hasRetriedNetworkRef.current &&
+        phaseRef.current === 'recording'
+      ) {
+        hasRetriedNetworkRef.current = true;
+        window.setTimeout(() => {
+          if (phaseRef.current === 'recording') {
+            try {
+              recognition.start();
+            } catch {
+              // ignore
+            }
+          }
+        }, 150);
+        return;
+      }
       console.warn('Shadow recognition error:', event.error);
     };
 
@@ -461,6 +479,7 @@ export function ShadowingRow({
     spokenTextRef.current = '';
     lastSpeechAtRef.current = 0;
     heardWordCountRef.current = 0;
+    hasRetriedNetworkRef.current = false;
     stopAttemptPlayback();
     updatePhase('starting');
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -8,7 +8,9 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Square,
   Star,
+  Volume2,
 } from 'lucide-react';
 import type { SentenceBlock } from '@/lib/coach/types';
 import type { BrowserTTSController } from '@/hooks/useBrowserTTS';
@@ -78,7 +80,7 @@ function isSameSentence(a: string, b: string): boolean {
 
 const FILLER_REGEX = /\b(um+|uh+|er+|ah+|like|you know|basically|actually|so yeah|i mean)\b/gi;
 
-export function SentenceBlockCard({
+export const SentenceBlockCard = memo(function SentenceBlockCard({
   block,
   index,
   tts,
@@ -95,7 +97,7 @@ export function SentenceBlockCard({
 
   const isActiveVoice = activeVoiceBlockId === block.id;
   const isVoicePlaying = isActiveVoice;
-  const audioSrc = block.liveAudioUrl ?? null;
+  const audioSrc = block.audioUrl ?? block.liveAudioUrl ?? null;
   const hasAudio =
     !!audioSrc &&
     block.audioStartMs != null &&
@@ -111,12 +113,14 @@ export function SentenceBlockCard({
 
   const correctedTtsId = `${block.id}:corrected`;
   const nativeTtsId = `${block.id}:native`;
+  const isCoachSpeaking = tts.isSpeaking && tts.activePlayingId === correctedTtsId;
 
   const nativeAlternative = feedback?.better_native_alternative?.trim() ?? '';
+  const baseSentence = feedback?.corrected || feedback?.original || block.original;
   const showNative =
     !!nativeAlternative &&
-    !!feedback?.corrected &&
-    !isSameSentence(nativeAlternative, feedback.corrected);
+    !!baseSentence &&
+    !isSameSentence(nativeAlternative, baseSentence);
 
   const startSec = Math.max(0, (block.audioStartMs ?? 0) / 1000);
   const endSec = Math.max(startSec + 0.4, (block.audioEndMs ?? 0) / 1000);
@@ -185,6 +189,122 @@ export function SentenceBlockCard({
     }
   }, [block.id, isActiveVoice, setActiveVoiceBlockId]);
 
+  const handleAccurateTtsToggle = useCallback(() => {
+    if (isCoachSpeaking) {
+      tts.stop();
+    } else {
+      onSpeak(feedback?.original || block.original, correctedTtsId);
+    }
+  }, [isCoachSpeaking, tts, onSpeak, feedback?.original, block.original, correctedTtsId]);
+
+  if (isNatural) {
+    return (
+      <article
+        className="overflow-hidden rounded-xl border border-line bg-surface"
+        aria-busy={false}
+      >
+        <div className="flex min-h-[44px] items-center justify-between gap-3 px-3.5 py-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <Tooltip
+              content="Reads naturally"
+              side="top"
+              className="inline-flex shrink-0"
+            >
+              <span role="img" aria-label="Reads naturally">
+                <CheckCircle2
+                  className="h-4 w-4 shrink-0 text-positive"
+                  aria-hidden="true"
+                />
+              </span>
+            </Tooltip>
+            <span className="tnum shrink-0 text-xs font-medium text-muted">
+              #{index}
+            </span>
+            <p
+              className="min-w-0 flex-1 truncate text-[14px] leading-snug text-ink"
+              title={feedback?.original || block.original}
+            >
+              {feedback?.original || block.original}
+            </p>
+            {detectedFillers.length > 0 && (
+              <span
+                className="hidden shrink-0 rounded-sm border border-line bg-surface2 px-1.5 py-0.5 text-[10px] text-faint sm:inline-flex"
+                title={`Spoken filler detected: ${detectedFillers.join(', ')}`}
+              >
+                {detectedFillers.length} {detectedFillers.length === 1 ? 'filler' : 'fillers'}
+              </span>
+            )}
+            {isVoicePlaying && <EqBars className="shrink-0 text-positive" />}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            {hasAudio && (
+              <IconButton
+                label={isVoicePlaying ? 'Pause my voice' : 'Play my voice'}
+                icon={isVoicePlaying ? Pause : Play}
+                tone="positive"
+                active={isVoicePlaying}
+                onClick={handleVoiceToggle}
+                iconClassName={isVoicePlaying ? undefined : 'ml-0.5'}
+              />
+            )}
+            <IconButton
+              label={isCoachSpeaking ? 'Stop voice' : 'Listen with coach voice'}
+              icon={isCoachSpeaking ? Square : Volume2}
+              tone="positive"
+              active={isCoachSpeaking}
+              onClick={handleAccurateTtsToggle}
+            />
+            <IconButton
+              label={
+                block.isStarred ? 'Remove from journal' : 'Save to journal'
+              }
+              icon={Star}
+              tone="warning"
+              active={Boolean(block.isStarred)}
+              iconClassName={block.isStarred ? 'fill-current' : undefined}
+              onClick={() => onToggleStar(block)}
+              disabled={!block.utteranceId}
+            />
+          </div>
+        </div>
+
+        {showNative && (
+          <div className="border-t border-rule bg-surface2/40 px-3.5 py-2.5">
+            <p className="mb-1.5 text-xs font-medium text-warning">More native</p>
+            <ShadowingRow
+              targetText={nativeAlternative}
+              targetId={`${block.id}:native`}
+              utteranceId={block.utteranceId}
+              playingId={nativeTtsId}
+              tts={tts}
+              onSpeak={onSpeak}
+              speakerTone="warning"
+              speakerLabel="Listen to phrasing"
+              speakerActiveLabel="Stop phrasing"
+              onRecordingStart={onShadowRecordingStart}
+              onRecordingStop={onShadowRecordingStop}
+            />
+          </div>
+        )}
+
+        {audioSrc && (
+          <audio
+            ref={audioRef}
+            src={audioSrc}
+            preload="metadata"
+            onLoadedMetadata={handleLoadedMetadata}
+            onTimeUpdate={handleTimeUpdate}
+            onEnded={() => {
+              setActiveVoiceBlockId(null);
+            }}
+            className="hidden"
+          />
+        )}
+      </article>
+    );
+  }
+
   return (
     <article
       className="overflow-hidden rounded-xl border border-line bg-surface"
@@ -198,28 +318,22 @@ export function SentenceBlockCard({
           </span>
 
           {isEvaluating && (
-            <span className="inline-flex items-center gap-1 text-muted">
+            <span className="inline-flex items-center gap-1.5 text-muted">
               <Loader2
-                className="h-3 w-3 animate-spin"
+                className="h-3 w-3 animate-spin text-muted"
                 aria-hidden="true"
               />
-              Evaluating
+              Analyzing...
             </span>
           )}
 
           {isError && <span className="text-warning">Not evaluated</span>}
-
-          {isNatural && <span className="text-positive">Accurate</span>}
 
           {isReady && hasError && feedback?.category && (
             <span className="rounded-sm bg-negative-tint px-1.5 py-0.5 text-[11px] font-medium leading-4 text-negative">
               {feedback.category}
             </span>
           )}
-
-          {feedback?.latency_ms ? (
-            <span className="tnum text-faint">{feedback.latency_ms}ms</span>
-          ) : null}
 
           {detectedFillers.length > 0 && (
             <span
@@ -273,53 +387,17 @@ export function SentenceBlockCard({
       )}
 
       <div className="px-4 pb-3.5">
-        {isNatural ? (
-          <ShadowingRow
-            leading={
-              <Tooltip
-                content="Reads naturally"
-                side="top"
-                className="mt-1.5 inline-flex shrink-0"
-              >
-                <span role="img" aria-label="Reads naturally">
-                  <CheckCircle2
-                    className="h-4 w-4 text-positive"
-                    aria-hidden="true"
-                  />
-                </span>
-              </Tooltip>
-            }
-            targetText={feedback?.original || block.original}
-            targetId={`${block.id}:corrected`}
-            utteranceId={block.utteranceId}
-            playingId={correctedTtsId}
-            tts={tts}
-            onSpeak={onSpeak}
-            speakerLabel="Listen with the coach voice"
-            speakerActiveLabel="Stop voice"
-            onRecordingStart={onShadowRecordingStart}
-            onRecordingStop={onShadowRecordingStop}
-          />
-        ) : (
-          <p className="text-[15px] leading-7 text-ink">
-            {isEvaluating ? (
-              block.original
-            ) : (
-              <HighlightedSpan
-                text={feedback?.original || block.original}
-                span={hasError ? feedback?.error_span ?? '' : ''}
-                tone="negative"
-              />
-            )}
-          </p>
-        )}
-
-        {isEvaluating && (
-          <div className="mt-2.5 space-y-2" aria-hidden="true">
-            <div className="h-2 w-2/3 animate-pulse rounded-full bg-active" />
-            <div className="h-2 w-2/5 animate-pulse rounded-full bg-rule" />
-          </div>
-        )}
+        <p className="text-[15px] leading-7 text-ink">
+          {isEvaluating ? (
+            block.original
+          ) : (
+            <HighlightedSpan
+              text={feedback?.original || block.original}
+              span={hasError ? feedback?.error_span ?? '' : ''}
+              tone="negative"
+            />
+          )}
+        </p>
 
         {isReady && hasError && feedback?.reason && (
           <p className="mt-1.5 text-sm leading-6 text-muted">
@@ -351,45 +429,41 @@ export function SentenceBlockCard({
 
       {isReady && hasError && (
         <div className="border-t border-rule px-4 py-3">
-          <p className="text-xs text-muted">Correction</p>
-          <div className="mt-1.5">
-            <ShadowingRow
-              targetText={correctedText}
-              targetId={`${block.id}:corrected`}
-              utteranceId={block.utteranceId}
-              playingId={correctedTtsId}
-              tts={tts}
-              onSpeak={onSpeak}
-              highlightSpan={feedback?.corrected_span}
-              speakerLabel="Listen to correction"
-              speakerActiveLabel="Stop correction"
-              onRecordingStart={onShadowRecordingStart}
-              onRecordingStop={onShadowRecordingStop}
-            />
-          </div>
+          <p className="text-xs font-medium text-muted mb-1.5">Correction</p>
+          <ShadowingRow
+            targetText={correctedText}
+            targetId={`${block.id}:corrected`}
+            utteranceId={block.utteranceId}
+            playingId={correctedTtsId}
+            tts={tts}
+            onSpeak={onSpeak}
+            highlightSpan={feedback?.corrected_span}
+            speakerLabel="Listen to correction"
+            speakerActiveLabel="Stop correction"
+            onRecordingStart={onShadowRecordingStart}
+            onRecordingStop={onShadowRecordingStop}
+          />
         </div>
       )}
 
       {isReady && showNative && (
-        <div className="border-t border-rule px-4 py-3">
-          <p className="text-xs font-medium text-warning">More native</p>
-          <div className="mt-1.5">
-            <ShadowingRow
-              targetText={nativeAlternative}
-              targetId={`${block.id}:native`}
-              utteranceId={block.utteranceId}
-              playingId={nativeTtsId}
-              tts={tts}
-              onSpeak={onSpeak}
-              speakerTone="warning"
-              speakerLabel="Listen to phrasing"
-              speakerActiveLabel="Stop phrasing"
-              onRecordingStart={onShadowRecordingStart}
-              onRecordingStop={onShadowRecordingStop}
-            />
-          </div>
+        <div className="border-t border-rule bg-surface2/40 px-4 py-3">
+          <p className="mb-1.5 text-xs font-medium text-warning">More native</p>
+          <ShadowingRow
+            targetText={nativeAlternative}
+            targetId={`${block.id}:native`}
+            utteranceId={block.utteranceId}
+            playingId={nativeTtsId}
+            tts={tts}
+            onSpeak={onSpeak}
+            speakerTone="warning"
+            speakerLabel="Listen to phrasing"
+            speakerActiveLabel="Stop phrasing"
+            onRecordingStart={onShadowRecordingStart}
+            onRecordingStop={onShadowRecordingStop}
+          />
         </div>
       )}
     </article>
   );
-}
+});

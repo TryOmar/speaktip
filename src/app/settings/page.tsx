@@ -264,7 +264,7 @@ export default function SettingsPage() {
               id="model-select"
               value={model}
               onChange={(event) => setModelDraft(event.target.value)}
-              className="h-10 w-full cursor-pointer rounded-md border border-line bg-ground px-3 text-sm text-ink outline-none transition-colors hover:border-faint focus-visible:border-faint focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)]"
+              className="h-10 w-full cursor-pointer appearance-none rounded-md border border-line bg-ground px-3 pr-9 text-sm text-ink outline-none transition-colors hover:border-faint focus-visible:border-faint focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)] bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%239ca3af%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22%2f%3E%3C%2Fsvg%3E')] bg-[length:16px_16px] bg-[right_12px_center] bg-no-repeat"
             >
               <option value="qwen/qwen3.8-27b">
                 qwen/qwen3.8-27b (recommended, fast)
@@ -295,7 +295,7 @@ export default function SettingsPage() {
             id="lang-select"
             value={lang}
             onChange={(event) => setLangDraft(event.target.value)}
-            className="h-10 w-full cursor-pointer rounded-md border border-line bg-ground px-3 text-sm text-ink outline-none transition-colors hover:border-faint focus-visible:border-faint focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)]"
+            className="h-10 w-full cursor-pointer appearance-none rounded-md border border-line bg-ground px-3 pr-9 text-sm text-ink outline-none transition-colors hover:border-faint focus-visible:border-faint focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)] bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%239ca3af%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22%2f%3E%3C%2Fsvg%3E')] bg-[length:16px_16px] bg-[right_12px_center] bg-no-repeat"
           >
             <option value="en-US">English (United States) · en-US</option>
             <option value="en-GB">English (United Kingdom) · en-GB</option>
@@ -330,7 +330,7 @@ export default function SettingsPage() {
             <span
               className={cn(
                 'absolute top-0.5 h-5 w-5 rounded-full border border-line bg-white transition-transform duration-150 ease-out',
-                soundEnabled ? 'translate-x-[22px]' : 'translate-x-0.5'
+                soundEnabled ? 'right-0.5 translate-x-0' : 'left-0.5 translate-x-0'
               )}
               aria-hidden="true"
             />

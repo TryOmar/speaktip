@@ -308,7 +308,7 @@ export default function JournalPage() {
           />
         </div>
 
-        <div className="flex items-center gap-1 overflow-x-auto pb-1 md:pb-0">
+        <div className="flex w-full items-center gap-1 overflow-x-auto pb-1 md:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <button
             type="button"
             onClick={() => setStarredOnly(!starredOnly)}
