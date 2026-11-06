@@ -6,6 +6,7 @@
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { db, schema } from './index';
 import { recordingIdFromUrl } from '@/lib/audio/format';
+import { removeRecordingFile } from '@/lib/audio/storage';
 
 export interface UtteranceAudioUpdate {
   utteranceId: string;
@@ -105,7 +106,7 @@ export function detachRecordingByUrl(audioUrl: string): void {
   });
 }
 
-/** Deletes a session, its utterances and their feedback rows. */
+/** Deletes a session, its utterances, feedback rows and shadowing attempts. */
 export function purgeSession(sessionId: string): void {
   db.transaction((tx) => {
     const utteranceIds = tx
@@ -116,9 +117,33 @@ export function purgeSession(sessionId: string): void {
       .map((row) => row.id);
 
     if (utteranceIds.length > 0) {
+      // Find and unlink recording files for any attached shadowing attempts
+      const shadowingAudioRows = tx
+        .select({ audioUrl: schema.shadowingAttempts.audioUrl })
+        .from(schema.shadowingAttempts)
+        .where(inArray(schema.shadowingAttempts.utteranceId, utteranceIds))
+        .all();
+
+      for (const attempt of shadowingAudioRows) {
+        if (!attempt.audioUrl) continue;
+        try {
+          const shadowRecordingId = recordingIdFromUrl(attempt.audioUrl);
+          if (shadowRecordingId) {
+            removeRecordingFile(shadowRecordingId);
+          }
+        } catch (err) {
+          console.warn('Failed to remove shadowing audio file during purgeSession:', err);
+        }
+      }
+
+      tx.delete(schema.shadowingAttempts)
+        .where(inArray(schema.shadowingAttempts.utteranceId, utteranceIds))
+        .run();
+
       tx.delete(schema.feedback)
         .where(inArray(schema.feedback.utteranceId, utteranceIds))
         .run();
+
       tx.delete(schema.utterances)
         .where(eq(schema.utterances.sessionId, sessionId))
         .run();

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import fs from 'fs';
+import path from 'path';
 import http from 'http';
 import { NextRequest } from 'next/server';
 import { eq } from 'drizzle-orm';
@@ -284,17 +285,25 @@ test('CHALLENGE 3A: Journal cursor pagination past 100 items with zero duplicate
 });
 
 // ============================================================================
-// CHALLENGE 3B (DEFECT REPRODUCTION): FOREIGN KEY constraint failure on session deletion
+// CHALLENGE 3B: Cascading deletion of session with attached shadowing attempts
 // ============================================================================
 
-test('CHALLENGE 3B (DEFECT REPRODUCTION): Deleting session with attached shadowing attempts triggers FOREIGN KEY constraint failure', async () => {
+test('CHALLENGE 3B: Deleting session with attached shadowing attempts cascades deletion cleanly', async () => {
   const fkSessionId = `sess_chal_fk_${Date.now()}`;
   const utteranceId = `u_chal_fk_${Date.now()}`;
   const shadowingId = `shad_chal_fk_${Date.now()}`;
+  const shadowRecordingId = `shadow_${Date.now()}_a1b2c3d4`;
+
+  const shadowAudioDir = path.resolve(process.cwd(), 'data', 'recordings');
+  if (!fs.existsSync(shadowAudioDir)) {
+    fs.mkdirSync(shadowAudioDir, { recursive: true });
+  }
+  const shadowAudioPath = path.join(shadowAudioDir, `${shadowRecordingId}.webm`);
+  fs.writeFileSync(shadowAudioPath, Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
 
   db.insert(schema.sessions).values({
     id: fkSessionId,
-    title: 'FK Failure Test Session',
+    title: 'FK Cascade Test Session',
     createdAt: new Date(),
   }).run();
 
@@ -308,6 +317,7 @@ test('CHALLENGE 3B (DEFECT REPRODUCTION): Deleting session with attached shadowi
   db.insert(schema.shadowingAttempts).values({
     id: shadowingId,
     utteranceId: utteranceId,
+    audioUrl: `/api/recordings/${shadowRecordingId}`,
     targetText: 'Sentence that has been shadowed',
     spokenText: 'Sentence that has been shadowed',
     accuracyPercent: 95,
@@ -319,26 +329,33 @@ test('CHALLENGE 3B (DEFECT REPRODUCTION): Deleting session with attached shadowi
     // Attempting to delete the session via DELETE /api/journal?sessionId=...
     const deleteRes = await journalDELETE(makeJournalRequest(`/api/journal?sessionId=${fkSessionId}`, 'DELETE'));
 
-    // Empirical defect proof: SQLite throws SQLITE_CONSTRAINT_FOREIGNKEY because
-    // purgeSession() in src/db/recordings.ts does not delete from shadowing_attempts
-    // before deleting from utterances!
     assert.strictEqual(
       deleteRes.status,
-      500,
-      'Session deletion fails with HTTP 500 when utterances have attached shadowing attempts'
+      200,
+      'Session deletion must succeed with HTTP 200 when utterances have attached shadowing attempts'
     );
 
     const body = await deleteRes.json();
-    assert.ok(
-      body.error.includes('FOREIGN KEY constraint failed'),
-      `Error must reflect SQLite foreign key violation: got "${body.error}"`
-    );
+    assert.strictEqual(body.success, true);
+    assert.strictEqual(body.sessionId, fkSessionId);
+    assert.strictEqual(body.purged, true);
 
-    // Verify session was NOT deleted due to transaction rollback
+    // Verify session, utterances, and shadowing attempts were deleted from DB
     const survivingSession = db.select().from(schema.sessions).where(eq(schema.sessions.id, fkSessionId)).get();
-    assert.ok(survivingSession, 'Session remained undeleted in database due to foreign key rollback');
+    assert.strictEqual(survivingSession, undefined, 'Session row must be deleted from DB');
+
+    const survivingUtterances = db.select().from(schema.utterances).where(eq(schema.utterances.sessionId, fkSessionId)).all();
+    assert.strictEqual(survivingUtterances.length, 0, 'Utterance rows must be purged from DB');
+
+    const survivingShadowing = db.select().from(schema.shadowingAttempts).where(eq(schema.shadowingAttempts.id, shadowingId)).get();
+    assert.strictEqual(survivingShadowing, undefined, 'Shadowing attempt row must be purged from DB');
+
+    // Verify shadow recording audio file was deleted from disk
+    assert.strictEqual(fs.existsSync(shadowAudioPath), false, 'Shadow recording audio file must be unlinked');
   } finally {
-    // Explicit cascade cleanup in correct FK order
+    if (fs.existsSync(shadowAudioPath)) {
+      try { fs.unlinkSync(shadowAudioPath); } catch {}
+    }
     db.delete(schema.shadowingAttempts).where(eq(schema.shadowingAttempts.id, shadowingId)).run();
     db.delete(schema.utterances).where(eq(schema.utterances.id, utteranceId)).run();
     db.delete(schema.sessions).where(eq(schema.sessions.id, fkSessionId)).run();
