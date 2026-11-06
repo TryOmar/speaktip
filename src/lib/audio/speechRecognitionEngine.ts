@@ -87,8 +87,8 @@ export const POSTROLL_MS = 300;
 export const DEFAULT_SILENCE_FLUSH_MS = 850;
 export const DEFAULT_TIER1_SILENCE_FLUSH_MS = 1350;
 export const DEFAULT_TIER2_SILENCE_FLUSH_MS = 2200;
-export const DEFAULT_COLD_START_TIMEOUT_MS = 2500;
-export const DEFAULT_VOICE_ENERGY_TIMEOUT_MS = 2000;
+export const DEFAULT_COLD_START_TIMEOUT_MS = 5000;
+export const DEFAULT_VOICE_ENERGY_TIMEOUT_MS = 6000;
 export const RUN_ON_MIN_WORDS = 60;
 
 /**
@@ -401,7 +401,7 @@ export class SpeechRecognitionEngine {
     if (this.hasAutoHealedDeafSession) return;
 
     const sessionAgeMs = Date.now() - this.sessionStartedAt;
-    if (sessionAgeMs > 10000) return;
+    if (sessionAgeMs > 15000) return;
 
     const now = Date.now();
     if (isSpeaking) {
@@ -420,8 +420,8 @@ export class SpeechRecognitionEngine {
         this.recoverFreshInstance('voice-energy-deaf-stt');
       }
     } else {
-      // 500ms hangover to prevent momentary inter-word speech dips from resetting the accumulator
-      if (this.lastVoiceDetectedAt !== null && now - this.lastVoiceDetectedAt > 500) {
+      // 700ms hangover to prevent momentary inter-word speech dips from resetting the accumulator
+      if (this.lastVoiceDetectedAt !== null && now - this.lastVoiceDetectedAt > 700) {
         this.voiceEnergyStartedAt = null;
         this.lastVoiceDetectedAt = null;
       }
@@ -674,8 +674,8 @@ export class SpeechRecognitionEngine {
     this.setPhase('recovering');
     this.lastRestartScheduledAt = Date.now();
 
-    // Exponential backoff for network or repeated errors
-    let delay = this.restartDebounceMs;
+    // If clean onend recovery without errors, restart immediately (10ms) for gapless continuity!
+    let delay = reason.includes('onend') && this.consecutiveErrors === 0 ? 10 : this.restartDebounceMs;
     if (this.consecutiveErrors > 0) {
       delay = Math.min(1000 * Math.pow(1.5, this.consecutiveErrors), 6000);
     }
