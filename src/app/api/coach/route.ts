@@ -5,7 +5,7 @@ import { db, schema } from '@/db';
 import { ensureSession } from '@/db/recordings';
 import { buildCoachSystemPrompt, CoachFeedback } from '@/lib/coach/prompt';
 import { splitIntoAtomicSentences } from '@/lib/coach/sentenceSplitter';
-import { isPunctuationOnlyDiff, cleanJsonStr } from '@/lib/coach/diffValidator';
+import { cleanJsonStr, sanitizeCoachFeedback } from '@/lib/coach/diffValidator';
 
 const GROQ_FALLBACK_MODELS = [
   'qwen/qwen3.8-27b',
@@ -195,14 +195,15 @@ export async function POST(req: NextRequest) {
         const cleaned = cleanJsonStr(rawResponse);
         parsedFeedback = JSON.parse(cleaned);
 
-        // Filter false positive punctuation/casing differences
         if (
-          parsedFeedback &&
-          parsedFeedback.has_error &&
-          isPunctuationOnlyDiff(parsedFeedback.original, parsedFeedback.corrected)
+          !parsedFeedback ||
+          typeof parsedFeedback !== 'object' ||
+          Array.isArray(parsedFeedback)
         ) {
-          parsedFeedback.has_error = false;
+          throw new Error('Invalid JSON structure returned by LLM');
         }
+
+        sanitizeCoachFeedback(parsedFeedback, clause);
       } catch (err: unknown) {
         console.error('Coaching inference error for clause:', clause, err);
         const errMessage = err instanceof Error ? err.message : 'Inference error';
@@ -214,7 +215,7 @@ export async function POST(req: NextRequest) {
           corrected_span: '',
           category: 'Error',
           reason: errMessage,
-          better_native_alternative: clause,
+          better_native_alternative: '',
         };
       }
 

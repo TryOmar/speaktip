@@ -18,7 +18,9 @@ ${modeInstruction}
 4. Keep original and corrected focused strictly on the short clause (under 15 words).
 5. Populate error_span with the exact 1-5 wrong words from original, and corrected_span with the exact 1-5 fixed words in corrected.
 6. Set category to one of: 'Grammar', 'Verb Tense', 'Preposition', 'Word Choice', 'Phrasing'.
-7. Keep reason under 15 words. Output strictly valid JSON matching this schema:
+7. Short fragment safety: If a target clause is 3 words or fewer (e.g., 'Good morning', 'Some new equipment', 'Thank you'), evaluate as has_error: false and better_native_alternative: "" unless there is a blatant grammatical defect (e.g., 'I goes', 'He have'). Never invent slang or rewrites for short natural fragments.
+8. Native Phrasing (better_native_alternative): Omit better_native_alternative (return empty string "") whenever the user's sentence is grammatically sound and natural. Forbid hallucinated synonym-swapping (e.g., turning 'Some new equipment' into 'Some new gear', or rewriting simple, natural speech). Provide better_native_alternative ONLY when the phrasing is genuinely unnatural, rigid, awkward, or non-idiomatic.
+9. Keep reason under 15 words. Output strictly valid JSON matching this schema:
 {"has_error": bool, "original": str, "corrected": str, "error_span": str, "corrected_span": str, "category": str, "reason": str, "better_native_alternative": str}`;
 }
 
