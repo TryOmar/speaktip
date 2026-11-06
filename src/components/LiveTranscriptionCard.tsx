@@ -128,11 +128,13 @@ export const LiveTranscriptionCard = memo(function LiveTranscriptionCard({
             </span>
           </div>
         ) : (
-          <div className="flex items-center gap-2.5 py-1 text-muted">
+          <div
+            className="flex items-center gap-2 py-1 text-muted"
+            aria-label="Listening for speech"
+          >
             <Mic className="h-4 w-4 shrink-0 text-emerald-500/80 animate-pulse" aria-hidden="true" />
-            <p className="text-sm font-normal text-muted/90 italic">
-              Speak naturally — every word you say will appear here in real time…
-            </p>
+            <EqBars className="text-emerald-500 dark:text-emerald-400" />
+            <span className="sr-only">Listening for speech…</span>
           </div>
         )}
       </div>
