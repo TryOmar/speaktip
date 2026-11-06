@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, real } from 'drizzle-orm/sqlite-core';
 
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
@@ -57,3 +57,34 @@ export const shadowingAttempts = sqliteTable('shadowing_attempts', {
   audioUrl: text('audio_url'),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
 });
+
+export const srsItems = sqliteTable('srs_items', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').references(() => users.id).default('local_user'),
+  utteranceId: text('utterance_id').references(() => utterances.id),
+  feedbackId: text('feedback_id').references(() => feedback.id),
+  promptText: text('prompt_text').notNull(),
+  targetText: text('target_text').notNull(),
+  clozeText: text('cloze_text'),
+  repetitionNumber: integer('repetition_number').default(0),
+  easinessFactor: real('easiness_factor').default(2.5),
+  intervalDays: integer('interval_days').default(0),
+  dueDate: integer('due_date', { mode: 'timestamp' }).notNull(),
+  lastReviewedAt: integer('last_reviewed_at', { mode: 'timestamp' }),
+  lapsesCount: integer('lapses_count').default(0),
+  totalReviews: integer('total_reviews').default(0),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+});
+
+export const srsReviews = sqliteTable('srs_reviews', {
+  id: text('id').primaryKey(),
+  srsItemId: text('srs_item_id').references(() => srsItems.id).notNull(),
+  quality: integer('quality').notNull(),
+  accuracyPercent: integer('accuracy_percent'),
+  previousInterval: integer('previous_interval').notNull(),
+  newInterval: integer('new_interval').notNull(),
+  previousEf: real('previous_ef').notNull(),
+  newEf: real('new_ef').notNull(),
+  reviewedAt: integer('reviewed_at', { mode: 'timestamp' }).notNull(),
+});
+

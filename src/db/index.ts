@@ -81,6 +81,38 @@ sqlite.exec(`
     created_at INTEGER NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS srs_items (
+    id TEXT PRIMARY KEY,
+    user_id TEXT DEFAULT 'local_user' REFERENCES users(id),
+    utterance_id TEXT REFERENCES utterances(id),
+    feedback_id TEXT REFERENCES feedback(id),
+    prompt_text TEXT NOT NULL,
+    target_text TEXT NOT NULL,
+    cloze_text TEXT,
+    repetition_number INTEGER DEFAULT 0,
+    easiness_factor REAL DEFAULT 2.5,
+    interval_days INTEGER DEFAULT 0,
+    due_date INTEGER NOT NULL,
+    last_reviewed_at INTEGER,
+    lapses_count INTEGER DEFAULT 0,
+    total_reviews INTEGER DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS srs_reviews (
+    id TEXT PRIMARY KEY,
+    srs_item_id TEXT NOT NULL REFERENCES srs_items(id) ON DELETE CASCADE,
+    quality INTEGER NOT NULL,
+    accuracy_percent INTEGER,
+    previous_interval INTEGER NOT NULL,
+    new_interval INTEGER NOT NULL,
+    previous_ef REAL NOT NULL,
+    new_ef REAL NOT NULL,
+    reviewed_at INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_srs_items_queue ON srs_items(user_id, due_date);
+
   INSERT OR IGNORE INTO users (id, name, created_at)
   VALUES ('local_user', 'Local User', ${Date.now()});
 `);
