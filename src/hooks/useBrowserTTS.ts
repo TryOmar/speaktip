@@ -17,6 +17,40 @@ const VOICE_STORAGE_KEY = 'vc_tts_voice';
 const RATE_STORAGE_KEY = 'vc_tts_rate';
 const FAVORITES_STORAGE_KEY = 'tts_favorite_voices';
 
+// Global reference set to protect utterances from Chromium V8 GC collection mid-utterance
+const globalActiveUtterances = new Set<SpeechSynthesisUtterance>();
+
+/**
+ * Strips markdown symbols, html tags, smart quotes, and excess whitespace so speech synthesizers
+ * pronounce natural, fluent English without stumbling on formatting characters.
+ */
+export function sanitizeTTSText(raw: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/[*_~\x60#]/g, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/<[^>]*>/g, '')
+    .replace(/[’‘]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Finds a guaranteed local offline voice to use as fallback if cloud Natural voices fail.
+ */
+export function findLocalFallbackVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
+  if (!voices || voices.length === 0) return null;
+  return (
+    voices.find((v) => v.localService && v.lang.toLowerCase().startsWith('en')) ||
+    voices.find((v) => v.localService) ||
+    voices.find((v) => !isEdgeNaturalVoice(v) && v.lang.toLowerCase().startsWith('en')) ||
+    voices.find((v) => !isEdgeNaturalVoice(v)) ||
+    voices[0] ||
+    null
+  );
+}
+
 export interface BrowserTTSRateOption {
   value: number;
   label: string;
@@ -403,8 +437,9 @@ export function useBrowserTTS() {
       utterance.pitch = 1.0;
       utterance.volume = 1;
 
-      // Store in ref to prevent browser garbage collection bug in Chrome
+      // Store in ref & global set to prevent browser garbage collection bug in Chrome
       previewUtteranceRef.current = utterance;
+      globalActiveUtterances.add(utterance);
 
       utterance.onstart = () => {
         if (previewTokenRef.current === token) {
@@ -414,6 +449,7 @@ export function useBrowserTTS() {
 
       utterance.onend = () => {
         if (previewTokenRef.current === token) {
+          globalActiveUtterances.delete(utterance);
           previewUtteranceRef.current = null;
           setPreviewingVoiceURI(null);
         }
@@ -421,6 +457,7 @@ export function useBrowserTTS() {
 
       utterance.onerror = () => {
         if (previewTokenRef.current === token) {
+          globalActiveUtterances.delete(utterance);
           previewUtteranceRef.current = null;
           setPreviewingVoiceURI(null);
         }
@@ -428,9 +465,17 @@ export function useBrowserTTS() {
 
       setPreviewingVoiceURI(voice.voiceURI);
       try {
+        if (synth.paused) {
+          try {
+            synth.resume();
+          } catch {
+            // ignore
+          }
+        }
         synth.speak(utterance);
       } catch (err) {
         console.warn('[useBrowserTTS] previewVoice speak error:', err);
+        globalActiveUtterances.delete(utterance);
         previewUtteranceRef.current = null;
         setPreviewingVoiceURI(null);
       }
@@ -447,6 +492,9 @@ export function useBrowserTTS() {
       ) {
         return false;
       }
+
+      const cleanText = sanitizeTTSText(text);
+      if (!cleanText) return false;
 
       const synth = window.speechSynthesis;
 
@@ -475,17 +523,32 @@ export function useBrowserTTS() {
         previewUtteranceRef.current = null;
       }
       setPreviewingVoiceURI(null);
+      globalActiveUtterances.clear();
 
-      try {
-        synth.cancel();
-      } catch {
-        // ignore
+      // Check whether existing speech is queued or active
+      const hadOngoingSpeech = Boolean(synth.speaking || synth.pending);
+      if (hadOngoingSpeech) {
+        try {
+          synth.cancel();
+        } catch {
+          // ignore
+        }
       }
 
-      const utterance = new SpeechSynthesisUtterance(text);
+      // Unpause if Chromium speech engine was left in an idle paused state
+      if (synth.paused) {
+        try {
+          synth.resume();
+        } catch {
+          // ignore
+        }
+      }
 
-      // CRITICAL: Hold in ref so Chromium V8 engine does not garbage collect it mid-utterance
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+
+      // CRITICAL: Hold in ref and global set so Chromium V8 engine does not garbage collect it mid-utterance
       activeUtteranceRef.current = utterance;
+      globalActiveUtterances.add(utterance);
 
       let availableVoices = voicesRef.current;
       if (!availableVoices || availableVoices.length === 0) {
@@ -515,6 +578,7 @@ export function useBrowserTTS() {
           clearTimeout(safetyTimerRef.current);
           safetyTimerRef.current = null;
         }
+        globalActiveUtterances.delete(utterance);
         if (activeUtteranceRef.current === utterance) {
           activeUtteranceRef.current = null;
         }
@@ -543,33 +607,53 @@ export function useBrowserTTS() {
       let hasRetriedWithDefault = false;
       utterance.onerror = (event) => {
         if (playTokenRef.current !== token) return;
-        if (event.error !== 'interrupted' && event.error !== 'canceled') {
-          console.warn('[useBrowserTTS] Synthesis error:', event.error);
-        }
 
-        // If cloud voice fails, fallback once to system default voice
+        // If cloud natural voice encounters network or synthesis error, seamlessly fallback to local offline voice
         if (
           event.error === 'synthesis-failed' &&
-          !hasRetriedWithDefault &&
-          utterance.voice
+          !hasRetriedWithDefault
         ) {
           hasRetriedWithDefault = true;
           try {
-            const fallback = new SpeechSynthesisUtterance(text);
-            fallback.lang = 'en-US';
+            const fallbackVoice = findLocalFallbackVoice(availableVoices);
+            const fallback = new SpeechSynthesisUtterance(cleanText);
+            if (fallbackVoice) {
+              fallback.voice = fallbackVoice;
+              fallback.lang = fallbackVoice.lang || 'en-US';
+            } else {
+              fallback.lang = 'en-US';
+            }
             fallback.rate = rateRef.current;
             fallback.pitch = 1.0;
             fallback.volume = 1;
             activeUtteranceRef.current = fallback;
+            globalActiveUtterances.add(fallback);
             fallback.onstart = utterance.onstart;
             fallback.onboundary = utterance.onboundary;
-            fallback.onend = utterance.onend;
-            fallback.onerror = () => finishUtterance();
+            fallback.onend = () => {
+              globalActiveUtterances.delete(fallback);
+              finishUtterance();
+            };
+            fallback.onerror = () => {
+              globalActiveUtterances.delete(fallback);
+              finishUtterance();
+            };
+            if (synth.paused) {
+              try {
+                synth.resume();
+              } catch {
+                // ignore
+              }
+            }
             synth.speak(fallback);
             return;
           } catch {
             // fall through to finish
           }
+        }
+
+        if (event.error !== 'interrupted' && event.error !== 'canceled') {
+          console.warn('[useBrowserTTS] Synthesis error:', event.error);
         }
 
         finishUtterance();
@@ -581,7 +665,7 @@ export function useBrowserTTS() {
       setIsSpeaking(true);
 
       // Failsafe watchdog timer: in case browser drops onend/onerror completely
-      const wordCount = text.trim().split(/\s+/).length;
+      const wordCount = cleanText.split(/\s+/).length;
       const safetyTimeoutMs = Math.max(8000, (wordCount / (1.2 * rateRef.current)) * 1000 + 4000);
       safetyTimerRef.current = setTimeout(() => {
         if (playTokenRef.current !== token) return;
@@ -590,19 +674,52 @@ export function useBrowserTTS() {
         }
       }, safetyTimeoutMs);
 
-      // Synchronous speak inside user gesture
-      try {
-        synth.speak(utterance);
-      } catch (err) {
-        console.warn('[useBrowserTTS] synth.speak error:', err);
-        finishUtterance();
-        return false;
+      const executeSpeak = () => {
+        if (playTokenRef.current !== token) return;
+        try {
+          if (synth.paused) {
+            try {
+              synth.resume();
+            } catch {
+              // ignore
+            }
+          }
+          synth.speak(utterance);
+        } catch (err) {
+          console.warn('[useBrowserTTS] synth.speak error:', err);
+          finishUtterance();
+        }
+      };
+
+      if (hadOngoingSpeech) {
+        // Microtask delay after synth.cancel() prevents Chromium IPC cancellation race from destroying new utterance
+        setTimeout(executeSpeak, 25);
+      } else {
+        executeSpeak();
       }
 
       return true;
     },
     []
   );
+
+  // Chrome 15s freeze keepalive watchdog
+  useEffect(() => {
+    if (!isSpeaking) return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const interval = setInterval(() => {
+      const synth = window.speechSynthesis;
+      if (synth.speaking && !synth.paused) {
+        try {
+          synth.pause();
+          synth.resume();
+        } catch {
+          // ignore
+        }
+      }
+    }, 8000);
+    return () => clearInterval(interval);
+  }, [isSpeaking]);
 
   const selectedVoice = useMemo(
     () =>
