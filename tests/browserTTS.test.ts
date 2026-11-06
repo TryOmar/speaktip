@@ -7,6 +7,7 @@ import {
   TTS_RATES,
   sanitizeTTSText,
   findLocalFallbackVoice,
+  resolveMatchingVoice,
 } from '../src/hooks/useBrowserTTS';
 
 test('BrowserTTS: parseVoiceMetadata extracts clean vendors, quality, and accents', () => {
@@ -129,4 +130,35 @@ test('BrowserTTS: findLocalFallbackVoice selects local English voice over cloud 
 
   // Gracefully handles empty array
   assert.strictEqual(findLocalFallbackVoice([]), null);
+});
+
+
+test('BrowserTTS: resolveMatchingVoice dynamically resolves voice across exact, name, and persona matches', () => {
+  const jenny = {
+    name: 'Microsoft Jenny Online (Natural) - English (United States)',
+    lang: 'en-US',
+    voiceURI: 'Microsoft Jenny Online (Natural) - English (United States)',
+  } as SpeechSynthesisVoice;
+
+  const aria = {
+    name: 'Microsoft Aria Online (Natural) - English (United States)',
+    lang: 'en-US',
+    voiceURI: 'Microsoft Aria Online (Natural) - English (United States)',
+  } as SpeechSynthesisVoice;
+
+  const googleUS = {
+    name: 'Google US English',
+    lang: 'en-US',
+    voiceURI: 'Google US English',
+  } as SpeechSynthesisVoice;
+
+  const voices = [jenny, aria, googleUS];
+
+  assert.strictEqual(resolveMatchingVoice('Google US English', voices)?.name, 'Google US English');
+  assert.strictEqual(resolveMatchingVoice('Microsoft Jenny Online (Natural) - English (United States)', voices)?.name, jenny.name);
+  assert.strictEqual(resolveMatchingVoice('Microsoft Aria (Natural) - English', voices)?.name, aria.name);
+  assert.strictEqual(resolveMatchingVoice('aria', voices)?.name, aria.name);
+  assert.strictEqual(resolveMatchingVoice('non_existent_voice', voices), null);
+  assert.strictEqual(resolveMatchingVoice('', voices), null);
+  assert.strictEqual(resolveMatchingVoice('aria', []), null);
 });

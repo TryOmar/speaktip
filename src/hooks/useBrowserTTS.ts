@@ -167,6 +167,43 @@ function sortEnglishVoices(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice
   return result;
 }
 
+/**
+ * Robust voice resolver that dynamically matches stored preferences or target URIs against
+ * live browser voices, accounting for asynchronous online loading, URI prefix variations,
+ * and persona name heuristics.
+ */
+export function resolveMatchingVoice(
+  targetURI: string,
+  voices: SpeechSynthesisVoice[]
+): SpeechSynthesisVoice | null {
+  if (!targetURI || !voices || voices.length === 0) return null;
+
+  // 1. Exact match by voiceURI
+  const exactURI = voices.find((v) => v.voiceURI === targetURI);
+  if (exactURI) return exactURI;
+
+  // 2. Exact match by voice name
+  const exactName = voices.find((v) => v.name === targetURI);
+  if (exactName) return exactName;
+
+  // 3. Match by normalized Persona + Accent key (e.g. 'aria__en-us')
+  const targetLower = targetURI.toLowerCase();
+  const matchedPersona = voices.find((v) => {
+    const personaKey = getVoicePersonaKey(v); // e.g. 'aria__en-us'
+    const namePart = personaKey.split('__')[0];
+    return targetLower.includes(namePart) && namePart.length >= 3;
+  });
+  if (matchedPersona) return matchedPersona;
+
+  // 4. Case-insensitive substring match
+  const subMatch = voices.find((v) =>
+    targetLower.includes(v.name.toLowerCase()) || v.name.toLowerCase().includes(targetLower)
+  );
+  if (subMatch) return subMatch;
+
+  return null;
+}
+
 export function parseVoiceMetadata(voice: SpeechSynthesisVoice): VoiceMetadata {
   const raw = voice.name || '';
   let vendor: VoiceMetadata['vendor'] = 'Other';
