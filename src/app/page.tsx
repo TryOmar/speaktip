@@ -113,13 +113,67 @@ export default function PracticePage() {
 
   const [recorderWarningBanner, setRecorderWarningBanner] = useState<string | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [sharedStream, setSharedStream] = useState<MediaStream | null>(null);
 
+  const prewarmedStreamRef = useRef<MediaStream | null>(null);
+  const coachSpokenTextRef = useRef<string | null>(null);
   const practiceModeRef = useRef(false);
   const mainSessionPausedRef = useRef(false);
   const pausedRecorderForPracticeRef = useRef(false);
   const wasListeningBeforePracticeRef = useRef(false);
   const resumeAfterTtsRef = useRef(false);
   const ttsWasSpeakingRef = useRef(false);
+
+  // Background Audio Warmup on website load
+  useEffect(() => {
+    if (typeof window === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
+
+    let isMounted = true;
+    const tryPrewarm = async () => {
+      try {
+        if (navigator.permissions?.query) {
+          const status = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+          if (status.state === 'granted' && isMounted && !prewarmedStreamRef.current) {
+            const stream = await navigator.mediaDevices.getUserMedia({
+              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            });
+            if (isMounted) {
+              prewarmedStreamRef.current = stream;
+              setSharedStream(stream);
+            } else {
+              stream.getTracks().forEach((track) => track.stop());
+            }
+          }
+        }
+      } catch {
+        // non-fatal
+      }
+    };
+
+    void tryPrewarm();
+    return () => {
+      isMounted = false;
+      if (prewarmedStreamRef.current) {
+        prewarmedStreamRef.current.getTracks().forEach((track) => track.stop());
+        prewarmedStreamRef.current = null;
+      }
+    };
+  }, []);
+
+  const getOrCreateSharedStream = useCallback(async (): Promise<MediaStream> => {
+    if (prewarmedStreamRef.current && prewarmedStreamRef.current.active) {
+      const tracks = prewarmedStreamRef.current.getAudioTracks();
+      if (tracks.length > 0 && tracks[0].readyState === 'live') {
+        return prewarmedStreamRef.current;
+      }
+    }
+    const newStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    prewarmedStreamRef.current = newStream;
+    setSharedStream(newStream);
+    return newStream;
+  }, []);
 
   useEffect(() => {
     fetch('/api/settings')
@@ -304,6 +358,22 @@ export default function PracticePage() {
       const clean = text.trim();
       if (!clean) return;
 
+      // Acoustic Echo Guard & Voice Barge-in
+      if (tts.isSpeaking || coachSpokenTextRef.current) {
+        const coachText = coachSpokenTextRef.current || '';
+        const cleanLower = clean.toLowerCase();
+
+        // If the utterance matches the coach's words (acoustic bleed from speakers), ignore it
+        if (coachText && (coachText.includes(cleanLower) || cleanLower.includes(coachText))) {
+          console.log('[Page] Filtered acoustic bleed from coach voice:', clean);
+          return;
+        }
+
+        // Differing words: user voice barge-in interruption!
+        tts.stop();
+        coachSpokenTextRef.current = null;
+      }
+
       if (!sessionIdRef.current) {
         sessionIdRef.current = `sess_${Date.now()}`;
       }
@@ -333,65 +403,16 @@ export default function PracticePage() {
       setItems((prev) => [optimistic, ...prev]);
       void evaluateSentence(clean, start, end, tempId, null);
     },
-    [evaluateSentence]
-  );
-
-  const pendingRecorderStartRef = useRef(false);
-  const recorderStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const triggerDelayedRecorderStart = useCallback(
-    (delayMs = 350) => {
-      if (!pendingRecorderStartRef.current) return;
-      if (recorderStartTimerRef.current) {
-        clearTimeout(recorderStartTimerRef.current);
-        recorderStartTimerRef.current = null;
-      }
-      recorderStartTimerRef.current = setTimeout(() => {
-        recorderStartTimerRef.current = null;
-        if (pendingRecorderStartRef.current) {
-          pendingRecorderStartRef.current = false;
-          void startRecording().catch((recErr) => {
-            console.warn(
-              'Voice recorder start failed, continuing with STT:',
-              recErr
-            );
-          });
-        }
-      }, delayMs);
-    },
-    [startRecording]
+    [evaluateSentence, tts]
   );
 
   const handleAudioCaptureContention = useCallback(() => {
     console.warn('[Page] Microphone contention detected; stopping recorder stream for STT');
-    pendingRecorderStartRef.current = false;
-    if (recorderStartTimerRef.current) {
-      clearTimeout(recorderStartTimerRef.current);
-      recorderStartTimerRef.current = null;
-    }
     stopRecorderForFallback();
     setRecorderWarningBanner(
       'Audio playback recording disabled due to microphone sharing limits—live transcription and coaching remain active.'
     );
   }, [stopRecorderForFallback]);
-
-  const handleAudioStarted = useCallback(() => {
-    if (pendingRecorderStartRef.current) {
-      // STT hardware audio capture locked (onaudiostart confirmed);
-      // wait 350ms device stabilization delay before starting background MediaRecorder
-      triggerDelayedRecorderStart(350);
-    }
-  }, [triggerDelayedRecorderStart]);
-
-  useEffect(() => {
-    return () => {
-      pendingRecorderStartRef.current = false;
-      if (recorderStartTimerRef.current) {
-        clearTimeout(recorderStartTimerRef.current);
-        recorderStartTimerRef.current = null;
-      }
-    };
-  }, []);
 
   const {
     isListening,
@@ -407,20 +428,43 @@ export default function PracticePage() {
     onFinalUtterance: handleFinalUtterance,
     getRecordingOffsetMs,
     onAudioCaptureContention: handleAudioCaptureContention,
-    onAudioStarted: handleAudioStarted,
-    audioStream: recordingStream,
+    audioStream: sharedStream || recordingStream,
     lang,
   });
+
+  // Real-time Voice Barge-In: detect user speech during TTS playback to halt coach voice instantly
+  useEffect(() => {
+    if (tts.isSpeaking && interimText && interimText.trim()) {
+      const coachText = coachSpokenTextRef.current || '';
+      const interimLower = interimText.trim().toLowerCase();
+
+      if (!coachText || !coachText.includes(interimLower)) {
+        console.log('[Page] Voice barge-in detected during TTS playback, halting coach voice:', interimText);
+        tts.stop();
+        coachSpokenTextRef.current = null;
+      }
+    }
+  }, [interimText, tts]);
+
+  // Keyboard Barge-In: Space or Escape interrupts coach voice immediately
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'Escape' || e.code === 'Space') {
+        if (tts.isSpeaking) {
+          e.preventDefault();
+          tts.stop();
+          coachSpokenTextRef.current = null;
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [tts]);
 
 
   const pauseMainSessionForPractice = useCallback((): boolean => {
     if (mainSessionPausedRef.current) return true;
-
-    pendingRecorderStartRef.current = false;
-    if (recorderStartTimerRef.current) {
-      clearTimeout(recorderStartTimerRef.current);
-      recorderStartTimerRef.current = null;
-    }
 
     let pausedAnything = false;
 
@@ -478,16 +522,26 @@ export default function PracticePage() {
     (text: string, playingId: string) => {
       if (!text.trim()) return;
       setActiveVoiceBlockId(null);
-      const paused = pauseMainSessionForPractice();
-      resumeAfterTtsRef.current = paused && !practiceModeRef.current;
+      coachSpokenTextRef.current = text.toLowerCase().trim();
+
+      // Acoustic Interlock: We do NOT tear down STT!
+      // STT remains active so the user can speak to interrupt (barge-in).
+      // If recorder is actively recording, pause recorder slice so coach audio is not committed into take
+      if (recorderIsRecording && !recorderIsPaused) {
+        pauseRecording();
+        pausedRecorderForPracticeRef.current = true;
+      }
 
       const started = tts.speak(text, playingId);
       if (!started) {
-        resumeAfterTtsRef.current = false;
-        if (!practiceModeRef.current) resumeMainSessionAfterPractice();
+        coachSpokenTextRef.current = null;
+        if (pausedRecorderForPracticeRef.current) {
+          resumeRecording();
+          pausedRecorderForPracticeRef.current = false;
+        }
       }
     },
-    [pauseMainSessionForPractice, resumeMainSessionAfterPractice, tts]
+    [recorderIsRecording, recorderIsPaused, pauseRecording, resumeRecording, tts]
   );
 
   useEffect(() => {
@@ -510,14 +564,13 @@ export default function PracticePage() {
 
     if (ttsWasSpeakingRef.current) {
       ttsWasSpeakingRef.current = false;
-      if (resumeAfterTtsRef.current) {
-        resumeAfterTtsRef.current = false;
-        if (!practiceModeRef.current) {
-          resumeMainSessionAfterPractice();
-        }
+      coachSpokenTextRef.current = null;
+      if (pausedRecorderForPracticeRef.current) {
+        resumeRecording();
+        pausedRecorderForPracticeRef.current = false;
       }
     }
-  }, [tts.isSpeaking, resumeMainSessionAfterPractice]);
+  }, [tts.isSpeaking, resumeRecording]);
 
   const handleShadowRecordingStart = useCallback(() => {
     practiceModeRef.current = true;
@@ -555,7 +608,13 @@ export default function PracticePage() {
   );
 
   const handleToggleMic = async () => {
-    if (isPracticeRecording || tts.isSpeaking) return;
+    if (isPracticeRecording) return;
+    if (tts.isSpeaking) {
+      // Immediate barge-in: cancel coach voice and keep studio listening
+      tts.stop();
+      coachSpokenTextRef.current = null;
+      return;
+    }
 
     const isStopping =
       isListening ||
@@ -564,11 +623,6 @@ export default function PracticePage() {
       recorderIsRecording;
 
     if (isStopping) {
-      pendingRecorderStartRef.current = false;
-      if (recorderStartTimerRef.current) {
-        clearTimeout(recorderStartTimerRef.current);
-        recorderStartTimerRef.current = null;
-      }
       if (isSupported) {
         stopListening();
       }
@@ -674,26 +728,23 @@ export default function PracticePage() {
       }
       setUploadError(null);
 
-      if (!isSupported) {
-        // Non-Chromium fallback: record audio directly without Web Speech STT errors
-        if (soundEnabled) soundCue.playMicStart();
-        void startRecording().catch((recErr) => {
-          console.warn('Voice recorder start failed:', recErr);
-          setRecorderWarningBanner(
-            'Could not access microphone: ' +
-              (recErr?.message || String(recErr))
-          );
+      if (soundEnabled) soundCue.playMicStart();
+
+      try {
+        const stream = await getOrCreateSharedStream();
+        if (isSupported) {
+          startListening();
+        }
+        void startRecording(stream).catch((recErr) => {
+          console.warn('Voice recorder start failed, continuing with STT:', recErr);
         });
-      } else {
-        // Phase 1: Start STT synchronously and immediately on click!
-        startListening();
-
-        if (soundEnabled) soundCue.playMicStart();
-
-        // Decouple getUserMedia hardware initialization to eliminate post-refresh routing collision:
-        // Delay startRecording until STT fires onaudiostart (+ 350ms stabilization delay) or 3000ms safety fallback
-        pendingRecorderStartRef.current = true;
-        triggerDelayedRecorderStart(3000);
+      } catch (err: unknown) {
+        console.warn('Microphone access failed:', err);
+        const errMsg = err instanceof Error ? err.message : String(err);
+        setRecorderWarningBanner('Could not access microphone: ' + errMsg);
+        if (isSupported) {
+          startListening();
+        }
       }
     }
   };
@@ -713,12 +764,6 @@ export default function PracticePage() {
       );
     }
     uploadedRecordingRef.current = null;
-
-    pendingRecorderStartRef.current = false;
-    if (recorderStartTimerRef.current) {
-      clearTimeout(recorderStartTimerRef.current);
-      recorderStartTimerRef.current = null;
-    }
 
     tts.stop();
     resumeAfterTtsRef.current = false;
@@ -918,7 +963,7 @@ export default function PracticePage() {
           isRecording={recorderIsRecording}
           isRecorderPaused={recorderIsPaused}
           recordingDuration={recordingDuration}
-          stream={recordingStream}
+          stream={sharedStream || recordingStream}
           interimText={interimText}
           accuracyRate={accuracyRate}
           sentenceCount={items.length}
