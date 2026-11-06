@@ -13,7 +13,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { evaluateShadowing } from '@/lib/coach/shadowingScorer';
-import { calculateSM2, deriveSRSQuality } from '@/lib/coach/srs';
+import { calculateSM2, deriveSRSQuality } from '@/lib/coach/srsAlgorithm';
 
 export interface SRSCardItem {
   id: string;

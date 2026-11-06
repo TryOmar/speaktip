@@ -7,6 +7,7 @@ import {
   BarChart3,
   BookOpen,
   ChevronDown,
+  MessageSquare,
   Mic,
   Moon,
   Settings,
@@ -21,6 +22,7 @@ import { backendStore, usePreference, useTheme } from '@/lib/preferences';
 
 const NAV_LINKS = [
   { href: '/', label: 'Practice', icon: Mic },
+  { href: '/partner', label: 'Partner', icon: MessageSquare },
   { href: '/journal', label: 'Journal', icon: BookOpen },
   { href: '/analytics', label: 'Analytics', icon: BarChart3 },
   { href: '/settings', label: 'Settings', icon: Settings },
