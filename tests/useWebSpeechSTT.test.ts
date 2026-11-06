@@ -531,3 +531,51 @@ test('Test D3 (Voice-Activity Hangover): intermittent speech pauses under 500ms 
 
   engine.stop();
 });
+
+
+test('SpeechRecognitionEngine: resets hasRetriedAudioCapture on session restart', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    restartDebounceMs: 10,
+  });
+
+  // Session 1: encounters audio-capture error once, retries, then recovers
+  engine.start();
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateError('audio-capture');
+
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.ok(instances.length >= 2, 'Should retry on first audio-capture error');
+
+  // Pipe starts successfully
+  const inst2 = instances[1];
+  inst2.simulateStart();
+  inst2.simulateAudioStart();
+  assert.strictEqual(engine.getPhase(), 'live');
+
+  // Stop session
+  engine.stop();
+  assert.strictEqual(engine.getPhase(), 'idle');
+
+  // Session 2: User starts mic again; audio-capture error should be eligible for retry again
+  engine.start();
+  const inst3 = instances[instances.length - 1];
+  inst3.simulateStart();
+  inst3.simulateError('audio-capture');
+
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.ok(
+    instances.length >= 4,
+    'Should retry audio-capture again on new session rather than immediately blocking'
+  );
+
+  engine.stop();
+});
