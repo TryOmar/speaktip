@@ -19,6 +19,7 @@ const sqlite = new Database(dbPath);
 
 // Enable WAL mode for high performance concurrent reads/writes
 sqlite.pragma('journal_mode = WAL');
+sqlite.pragma('busy_timeout = 5000');
 
 // Ensure tables exist
 sqlite.exec(`
