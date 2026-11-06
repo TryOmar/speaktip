@@ -530,10 +530,14 @@ export default function PracticePage() {
     (blockId: string | null) => {
       setActiveVoiceBlockId(blockId);
       if (blockId) {
+        const liveUrl = getLiveRecordingUrl();
         setItems((currentItems) =>
           currentItems.map((item) => {
-            if (item.id === blockId && !item.audioUrl && !item.liveAudioUrl) {
-              return { ...item, liveAudioUrl: getLiveRecordingUrl() };
+            if (item.id === blockId) {
+              return {
+                ...item,
+                liveAudioUrl: item.audioUrl ?? liveUrl ?? item.liveAudioUrl,
+              };
             }
             return item;
           })

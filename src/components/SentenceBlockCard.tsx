@@ -99,7 +99,6 @@ export const SentenceBlockCard = memo(function SentenceBlockCard({
   const isVoicePlaying = isActiveVoice;
   const audioSrc = block.audioUrl ?? block.liveAudioUrl ?? null;
   const hasAudio =
-    !!audioSrc &&
     block.audioStartMs != null &&
     block.audioEndMs != null &&
     block.audioEndMs > block.audioStartMs;
@@ -170,6 +169,20 @@ export const SentenceBlockCard = memo(function SentenceBlockCard({
     }
   };
 
+  const handleCanPlay = () => {
+    const audio = audioRef.current;
+    if (!audio || !isActiveVoice) return;
+    if (pendingSeekRef.current !== null) {
+      const target = pendingSeekRef.current;
+      pendingSeekRef.current = null;
+      try {
+        audio.currentTime = target;
+      } catch {
+        // ignore
+      }
+    }
+  };
+
   const handleTimeUpdate = () => {
     const audio = audioRef.current;
     if (!audio || !isActiveVoice) return;
@@ -185,9 +198,12 @@ export const SentenceBlockCard = memo(function SentenceBlockCard({
       if (audio) audio.pause();
       setActiveVoiceBlockId(null);
     } else {
+      if (isCoachSpeaking) {
+        tts.stop();
+      }
       setActiveVoiceBlockId(block.id);
     }
-  }, [block.id, isActiveVoice, setActiveVoiceBlockId]);
+  }, [block.id, isActiveVoice, isCoachSpeaking, tts, setActiveVoiceBlockId]);
 
   const handleAccurateTtsToggle = useCallback(() => {
     if (isCoachSpeaking) {
@@ -299,6 +315,7 @@ export const SentenceBlockCard = memo(function SentenceBlockCard({
             src={audioSrc}
             preload="metadata"
             onLoadedMetadata={handleLoadedMetadata}
+            onCanPlay={handleCanPlay}
             onTimeUpdate={handleTimeUpdate}
             onEnded={() => {
               setActiveVoiceBlockId(null);
@@ -383,6 +400,7 @@ export const SentenceBlockCard = memo(function SentenceBlockCard({
           src={audioSrc}
           preload="metadata"
           onLoadedMetadata={handleLoadedMetadata}
+            onCanPlay={handleCanPlay}
           onTimeUpdate={handleTimeUpdate}
           onEnded={() => {
             setActiveVoiceBlockId(null);

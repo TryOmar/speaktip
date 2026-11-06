@@ -45,8 +45,8 @@ export function useVoiceRecorder() {
   const isStartingRef = useRef(false);
   const lastDataAvailableAtRef = useRef<number>(0);
 
-  // Single cached live URL to eliminate O(N^2) leaks
-  const currentLiveUrlRef = useRef<string | null>(null);
+  // Set of live URLs to safely support live playback without premature revocation
+  const liveUrlsRef = useRef<Set<string>>(new Set());
   const finalUrlsRef = useRef<Set<string>>(new Set());
 
   const revokeTimer = useCallback(() => {
@@ -57,14 +57,14 @@ export function useVoiceRecorder() {
   }, []);
 
   const revokeLiveRecordingUrls = useCallback(() => {
-    if (currentLiveUrlRef.current) {
+    for (const url of liveUrlsRef.current) {
       try {
-        URL.revokeObjectURL(currentLiveUrlRef.current);
+        URL.revokeObjectURL(url);
       } catch {
         // ignore
       }
-      currentLiveUrlRef.current = null;
     }
+    liveUrlsRef.current.clear();
   }, []);
 
   const getElapsedRecordedMs = useCallback((): number => {
@@ -348,23 +348,14 @@ export function useVoiceRecorder() {
     }
   }, []);
 
-  // Single cached live URL: revokes previous URL before creating a new one on demand
+  // Creates on-demand live blob URLs from in-memory audio chunks
   const getLiveRecordingUrl = useCallback((): string | null => {
     if (audioChunksRef.current.length === 0) return null;
     if (typeof URL === 'undefined') return null;
 
-    if (currentLiveUrlRef.current) {
-      try {
-        URL.revokeObjectURL(currentLiveUrlRef.current);
-      } catch {
-        // ignore
-      }
-      currentLiveUrlRef.current = null;
-    }
-
     const blob = new Blob(audioChunksRef.current, { type: mimeTypeRef.current });
     const url = URL.createObjectURL(blob);
-    currentLiveUrlRef.current = url;
+    liveUrlsRef.current.add(url);
     return url;
   }, []);
 
