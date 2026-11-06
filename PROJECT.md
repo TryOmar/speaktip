@@ -56,7 +56,7 @@ This project implements and verifies the complete three-phase product roadmap:
 | 2 | M0: Phase P0 — Critical Fixes & Guardrails | Features 1-4: API key mask, mic decoupling, 413 download fallback, WakeLock visibility | none | **DONE** (commits 6bd090c, 27bdfa8, clean audit, 228/228 tests pass) |
 | 3 | M1: Phase P1 — High-Impact UX & Feature Polish | Features 5-9: Clickable markers, 1.2s adaptive flush, cursor pagination, setup banner, shadowing audio persistence | M0 | **DONE** (commits 4148e54, 3c3abf0, 339e3b8, clean audit, 261/261 tests pass) |
 | 4 | M2: Phase P2 — Strategic Expansions & SaaS | Features 10-14: Partner mode, SM-2 SRS, pitch visualizer, Whisper WASM, multi-tenant adapters | M1 | **DONE** (commits 33e2cd4, d8527ba, clean audit, 330/330 tests pass) |
-| 5 | M-Final: 100% E2E Pass & Adversarial Hardening | Phase 1: 100% pass on Tiers 1-4; Phase 2: Tier 5 adversarial coverage hardening | M2, M-E2E | **IN_PROGRESS** |
+| 5 | M-Final: 100% E2E Pass & Adversarial Hardening | Phase 1: 100% pass on Tiers 1-4; Phase 2: Tier 5 adversarial coverage hardening | M2, M-E2E | **DONE** (commits d6f5cc4, 5d3ab4e, clean audit, 362/362 tests pass) |
 
 ---
 
