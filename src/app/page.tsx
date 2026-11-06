@@ -1,9 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Info, Mic } from 'lucide-react';
+import { AlertCircle, Info, Mic } from 'lucide-react';
 import { useWebSpeechSTT } from '@/hooks/useWebSpeechSTT';
-import { useAudioMeter } from '@/hooks/useAudioMeter';
 import { useVoiceRecorder } from '@/hooks/useVoiceRecorder';
 import { useTTS } from '@/components/TTSProvider';
 import { AudioReviewPlayer } from '@/components/AudioReviewPlayer';
@@ -85,10 +84,13 @@ export default function PracticePage() {
     pauseRecording,
     resumeRecording,
     resetRecording,
+    stopRecorderForFallback,
     getRecordingOffsetMs,
     getLiveRecordingUrl,
   } = useVoiceRecorder();
   const tts = useTTS();
+
+  const [recorderWarningBanner, setRecorderWarningBanner] = useState<string | null>(null);
 
   const practiceModeRef = useRef(false);
   const mainSessionPausedRef = useRef(false);
@@ -228,8 +230,13 @@ export default function PracticePage() {
             }
           );
 
+          // If multiple clauses were produced, order them so that the later clause
+          // appears on top in newest-first order
+          const orderedReplacements =
+            replacements.length > 1 ? [...replacements].reverse() : replacements;
+
           const next = [...prev];
-          next.splice(index, 1, ...replacements);
+          next.splice(index, 1, ...orderedReplacements);
           return next;
         });
 
@@ -272,8 +279,9 @@ export default function PracticePage() {
       const start = typeof startMs === 'number' ? startMs : 0;
       const end =
         typeof endMs === 'number' ? Math.max(endMs, start + 400) : start + 900;
-      const liveAudioUrl = getLiveRecordingUrl();
 
+      // Do NOT create composite blobs synchronously on every sentence.
+      // Audio URLs are generated on-demand when the user clicks Play, eliminating O(N^2) memory leaks.
       const optimistic: SentenceBlock = {
         id: tempId,
         original: clean,
@@ -282,39 +290,99 @@ export default function PracticePage() {
         audioStartMs: Math.round(start),
         audioEndMs: Math.round(end),
         audioUrl: null,
-        liveAudioUrl,
+        liveAudioUrl: null,
         timestamp: new Date().toISOString(),
         isStarred: false,
       };
 
       setItems((prev) => [optimistic, ...prev]);
-      void evaluateSentence(clean, start, end, tempId, liveAudioUrl);
+      void evaluateSentence(clean, start, end, tempId, null);
     },
-    [evaluateSentence, getLiveRecordingUrl]
+    [evaluateSentence]
   );
+
+  const handleAudioCaptureContention = useCallback(() => {
+    console.warn('[Page] Microphone contention detected; stopping recorder stream for STT');
+    stopRecorderForFallback();
+    setRecorderWarningBanner(
+      'Audio playback recording disabled due to microphone sharing limits—live transcription and coaching remain active.'
+    );
+  }, [stopRecorderForFallback]);
+
+  const pendingRecorderStartRef = useRef(false);
+  const recorderStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const triggerDelayedRecorderStart = useCallback(
+    (delayMs = 150) => {
+      if (!pendingRecorderStartRef.current) return;
+      if (recorderStartTimerRef.current) {
+        clearTimeout(recorderStartTimerRef.current);
+        recorderStartTimerRef.current = null;
+      }
+      recorderStartTimerRef.current = setTimeout(() => {
+        recorderStartTimerRef.current = null;
+        if (pendingRecorderStartRef.current) {
+          pendingRecorderStartRef.current = false;
+          void startRecording().catch((recErr) => {
+            console.warn(
+              'Voice recorder start failed, continuing with STT:',
+              recErr
+            );
+          });
+        }
+      }, delayMs);
+    },
+    [startRecording]
+  );
+
+  const handleAudioStarted = useCallback(() => {
+    if (pendingRecorderStartRef.current) {
+      // STT hardware audio capture locked; wait 150ms stabilization delay before starting recorder
+      triggerDelayedRecorderStart(150);
+    }
+  }, [triggerDelayedRecorderStart]);
+
+  useEffect(() => {
+    return () => {
+      pendingRecorderStartRef.current = false;
+      if (recorderStartTimerRef.current) {
+        clearTimeout(recorderStartTimerRef.current);
+        recorderStartTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const {
     isListening,
+    phase: sttPhase,
     interimText,
+    draftText,
     isSupported,
     errorMessage,
     startListening,
     stopListening,
-    toggleListening,
+    resetEngine,
   } = useWebSpeechSTT({
     onFinalUtterance: handleFinalUtterance,
     getRecordingOffsetMs,
+    onAudioCaptureContention: handleAudioCaptureContention,
+    onAudioStarted: handleAudioStarted,
+    audioStream: recordingStream,
     lang,
   });
-
-  const { audioLevel } = useAudioMeter(isListening, recordingStream);
 
   const pauseMainSessionForPractice = useCallback((): boolean => {
     if (mainSessionPausedRef.current) return true;
 
     let pausedAnything = false;
 
-    if (isListening) {
+    const isSttActive =
+      isListening ||
+      sttPhase === 'starting' ||
+      sttPhase === 'recovering' ||
+      sttPhase === 'live';
+
+    if (isSttActive) {
       wasListeningBeforePracticeRef.current = true;
       stopListening();
       pausedAnything = true;
@@ -334,6 +402,7 @@ export default function PracticePage() {
     return pausedAnything;
   }, [
     isListening,
+    sttPhase,
     stopListening,
     recorderIsPaused,
     recorderIsRecording,
@@ -416,11 +485,39 @@ export default function PracticePage() {
     resumeMainSessionAfterPractice();
   }, [resumeMainSessionAfterPractice, tts]);
 
+  const handlePlayVoice = useCallback(
+    (blockId: string | null) => {
+      setActiveVoiceBlockId(blockId);
+      if (blockId) {
+        setItems((currentItems) =>
+          currentItems.map((item) => {
+            if (item.id === blockId && !item.audioUrl && !item.liveAudioUrl) {
+              return { ...item, liveAudioUrl: getLiveRecordingUrl() };
+            }
+            return item;
+          })
+        );
+      }
+    },
+    [getLiveRecordingUrl]
+  );
+
   const handleToggleMic = async () => {
     if (isPracticeRecording || tts.isSpeaking) return;
 
-    if (isListening) {
-      toggleListening();
+    const isStopping =
+      isListening ||
+      sttPhase === 'starting' ||
+      sttPhase === 'recovering' ||
+      recorderIsRecording;
+
+    if (isStopping) {
+      pendingRecorderStartRef.current = false;
+      if (recorderStartTimerRef.current) {
+        clearTimeout(recorderStartTimerRef.current);
+        recorderStartTimerRef.current = null;
+      }
+      stopListening();
       if (soundEnabled) soundCue.playMicStop();
 
       const takeBlockIds = new Set(takeBlockIdsRef.current);
@@ -496,19 +593,17 @@ export default function PracticePage() {
       takeBlockIdsRef.current = new Set();
       takeUtterancesRef.current = [];
       setActiveVoiceBlockId(null);
+      setRecorderWarningBanner(null);
 
-      try {
-        await startRecording();
-        // Start the cue only after the encoder warm-up so the first syllable
-        // is not competing with the chime or Opus initialization.
-        if (soundEnabled) soundCue.playMicStart();
-      } catch (recErr) {
-        console.warn(
-          'Voice recorder start failed, continuing with STT:',
-          recErr
-        );
-      }
-      toggleListening();
+      // Phase 1: Start STT synchronously and immediately on click!
+      startListening();
+
+      if (soundEnabled) soundCue.playMicStart();
+
+      // Decouple getUserMedia hardware initialization to eliminate post-refresh routing collision:
+      // Delay startRecording until STT fires onaudiostart (+ 150ms stabilization delay) or 600ms fallback
+      pendingRecorderStartRef.current = true;
+      triggerDelayedRecorderStart(600);
     }
   };
 
@@ -532,7 +627,9 @@ export default function PracticePage() {
     wasListeningBeforePracticeRef.current = false;
     setIsPracticeRecording(false);
     setMainSessionPaused(false);
+    setRecorderWarningBanner(null);
 
+    resetEngine();
     resetRecording();
     setItems([]);
     takeBlockIdsRef.current = new Set();
@@ -677,6 +774,7 @@ export default function PracticePage() {
       <div className="mt-4 sm:mt-5">
         <StudioControlBar
           isListening={isListening}
+          phase={sttPhase}
           isSupported={isSupported}
           isSpeaking={tts.isSpeaking}
           isPracticeRecording={isPracticeRecording}
@@ -686,7 +784,7 @@ export default function PracticePage() {
           isRecording={recorderIsRecording}
           isRecorderPaused={recorderIsPaused}
           recordingDuration={recordingDuration}
-          audioLevel={audioLevel}
+          stream={recordingStream}
           interimText={interimText}
           accuracyRate={accuracyRate}
           sentenceCount={items.length}
@@ -708,6 +806,22 @@ export default function PracticePage() {
           />
         </StudioControlBar>
       </div>
+
+      {recorderWarningBanner && (
+        <div className="mt-3 flex items-center justify-between rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{recorderWarningBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRecorderWarningBanner(null)}
+            className="ml-3 text-xs font-medium underline hover:no-underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <Collapse
         open={teleprompterOpen}
@@ -734,8 +848,21 @@ export default function PracticePage() {
           </span>
         </div>
 
-        <div className="mt-3">
-          {items.length === 0 ? (
+        <div className="mt-3 space-y-3">
+          {draftText ? (
+            <div
+              className="rounded-xl border border-dashed border-primary/50 bg-surface2/60 p-4 transition-all"
+              aria-live="polite"
+            >
+              <div className="flex items-center gap-2 text-xs text-muted mb-1.5">
+                <span className="h-2 w-2 rounded-full bg-positive rec-pulse" />
+                <span className="font-medium text-ink">Speaking now…</span>
+              </div>
+              <p className="text-sm italic text-ink/90 leading-relaxed">{draftText}</p>
+            </div>
+          ) : null}
+
+          {items.length === 0 && !draftText ? (
             <div className="flex flex-col items-center rounded-xl border border-line bg-surface px-6 py-14 text-center">
               <Mic className="h-5 w-5 text-faint" aria-hidden="true" />
               <p className="mt-3 text-sm font-medium text-ink">
@@ -747,23 +874,21 @@ export default function PracticePage() {
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {items.map((block, index) => (
-                <SentenceBlockCard
-                  key={block.id}
-                  block={block}
-                  index={items.length - index}
-                  tts={tts}
-                  onSpeak={handleSpeak}
-                  onToggleStar={handleToggleStar}
-                  onRetry={handleRetry}
-                  onShadowRecordingStart={handleShadowRecordingStart}
-                  onShadowRecordingStop={handleShadowRecordingStop}
-                  activeVoiceBlockId={activeVoiceBlockId}
-                  setActiveVoiceBlockId={setActiveVoiceBlockId}
-                />
-              ))}
-            </div>
+            items.map((block, index) => (
+              <SentenceBlockCard
+                key={block.id}
+                block={block}
+                index={items.length - index}
+                tts={tts}
+                onSpeak={handleSpeak}
+                onToggleStar={handleToggleStar}
+                onRetry={handleRetry}
+                onShadowRecordingStart={handleShadowRecordingStart}
+                onShadowRecordingStop={handleShadowRecordingStop}
+                activeVoiceBlockId={activeVoiceBlockId}
+                setActiveVoiceBlockId={handlePlayVoice}
+              />
+            ))
           )}
         </div>
       </section>

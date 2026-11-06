@@ -1,0 +1,533 @@
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { MockSpeechRecognitionInstance } from './mockSpeechRecognition';
+import {
+  SpeechRecognitionEngine,
+  wordsOf,
+  isDanglingTail,
+  DANGLING_TAIL_WORDS,
+  type SpeechRecognitionLike,
+} from '../src/lib/audio/speechRecognitionEngine';
+
+/**
+ * Tests for Smart Sentence Segmentation and Cold-Start Watchdog
+ * Covering Live QA failure scenarios:
+ * - Test A: Continuous 43-word sentence with zero pauses stays in draft until finalized (no chopping)
+ * - Test B: Short 2-3 word opening fragments ('every single' / 'even if we') merge with continuation
+ * - Test C: Incomplete clause ending on dangling tail word ('more than') does NOT flush at Tier 1 pause
+ * - Test D: Cold-start deaf session (onaudiostart never fires) auto-heals with fresh instance
+ * - Test D2: Cold-start audio-energy cross-check auto-heals deaf STT
+ */
+
+test('Test A (No Fragmentation on Continuous 43-Word Speech): streams words in draft, emits once on final', async () => {
+  const emittedUtterances: string[] = [];
+  const draftHistory: string[] = [];
+  const mockInstance = new MockSpeechRecognitionInstance();
+
+  const fullSentence =
+    'I am speaking continuously for more than 10 seconds without taking a long break to verify that the speech recognition engine streams every single word into the live draft card in real time and keeps the newest word visible at the very end of the state bar without cutting me off mid sentence.';
+  const allWords = wordsOf(fullSentence);
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => mockInstance as unknown as SpeechRecognitionLike,
+    onFinalUtterance: (text) => {
+      emittedUtterances.push(text);
+    },
+    onDraftChange: (draft) => {
+      draftHistory.push(draft);
+    },
+    tier1SilenceFlushMs: 1350,
+    tier2SilenceFlushMs: 2200,
+  });
+
+  engine.start();
+  mockInstance.simulateStart();
+  mockInstance.simulateAudioStart();
+
+  // Feed 15 sequential interim onresult events
+  const steps = 15;
+  for (let i = 1; i <= steps; i++) {
+    const wordCount = Math.min(allWords.length, Math.ceil((i * allWords.length) / steps));
+    const partial = allWords.slice(0, wordCount).join(' ');
+
+    mockInstance.simulateResult([{ transcript: partial, isFinal: false }]);
+
+    // Crucial check: While the user speaks continuously, zero premature sentence chunks are committed!
+    assert.strictEqual(
+      emittedUtterances.length,
+      0,
+      `Step ${i} (${wordCount} words) must not emit a premature committed sentence card`
+    );
+  }
+
+  // Verify interim draft text updated smoothly
+  assert.ok(draftHistory.length >= steps, 'Draft updates should be emitted across interim steps');
+  assert.strictEqual(engine.getDraftText(), fullSentence);
+
+  // Now the browser finalizes the utterance
+  mockInstance.simulateResult([{ transcript: fullSentence, isFinal: true }]);
+
+  // Assert onFinalUtterance is called EXACTLY ONCE with the complete 43-word sentence (not 6 fragments!)
+  assert.strictEqual(
+    emittedUtterances.length,
+    1,
+    'Expected exactly 1 complete sentence emission, got chopped fragments'
+  );
+  assert.strictEqual(emittedUtterances[0], fullSentence);
+
+  engine.stop();
+});
+
+test('Test B (Short Opening Fragment Merge): "every single" merges with next words', async () => {
+  const emittedUtterances: string[] = [];
+  const mockInstance = new MockSpeechRecognitionInstance();
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => mockInstance as unknown as SpeechRecognitionLike,
+    onFinalUtterance: (text) => {
+      emittedUtterances.push(text);
+    },
+    tier1SilenceFlushMs: 1350,
+    tier2SilenceFlushMs: 2200,
+  });
+
+  engine.start();
+  mockInstance.simulateStart();
+  mockInstance.simulateAudioStart();
+
+  // 1. Browser marks tiny 2-word fragment "every single" as isFinal
+  mockInstance.simulateResult([
+    {
+      transcript: 'every single',
+      isFinal: true,
+    },
+  ]);
+
+  // Assert: "every single" is held in pending session buffer, NOT emitted as a standalone 2-word card
+  assert.strictEqual(
+    emittedUtterances.length,
+    0,
+    '2-word fragment "every single" must not be emitted as a standalone sentence'
+  );
+  assert.strictEqual(engine.getDraftText(), 'every single');
+
+  // 2. 400ms later, continuation arrives: "word should appear on screen immediately."
+  await new Promise((resolve) => setTimeout(resolve, 40));
+
+  mockInstance.simulateResult([
+    { transcript: 'word should appear on screen immediately.', isFinal: true },
+  ]);
+
+  // Assert: "every single" merged into the full complete sentence
+  assert.strictEqual(emittedUtterances.length, 1);
+  assert.strictEqual(
+    emittedUtterances[0],
+    'every single word should appear on screen immediately.'
+  );
+
+  engine.stop();
+});
+
+test('Test B2 (Short Opening Fragment Merge): "even if we" 3-word prefix merges with continuation', async () => {
+  const emittedUtterances: string[] = [];
+  const mockInstance = new MockSpeechRecognitionInstance();
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => mockInstance as unknown as SpeechRecognitionLike,
+    onFinalUtterance: (text) => {
+      emittedUtterances.push(text);
+    },
+    tier1SilenceFlushMs: 1350,
+    tier2SilenceFlushMs: 2200,
+  });
+
+  engine.start();
+  mockInstance.simulateStart();
+  mockInstance.simulateAudioStart();
+
+  // "even if we" (3 words, ends with "we" which is a dangling tail)
+  mockInstance.simulateResult([
+    {
+      transcript: 'even if we',
+      isFinal: true,
+    },
+  ]);
+
+  assert.strictEqual(emittedUtterances.length, 0);
+  assert.strictEqual(engine.getDraftText(), 'even if we');
+
+  // Continuation arrives
+  mockInstance.simulateResult([
+    { transcript: 'leave this device on the table.', isFinal: true },
+  ]);
+
+  assert.strictEqual(emittedUtterances.length, 1);
+  assert.strictEqual(
+    emittedUtterances[0],
+    'even if we leave this device on the table.'
+  );
+
+  engine.stop();
+});
+
+test('Test C (Dangling Tail Protection): pauses on dangling word "than" do NOT flush at Tier 1 pause', async () => {
+  const emittedUtterances: string[] = [];
+  const mockInstance = new MockSpeechRecognitionInstance();
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => mockInstance as unknown as SpeechRecognitionLike,
+    onFinalUtterance: (text) => {
+      emittedUtterances.push(text);
+    },
+    tier1SilenceFlushMs: 50,
+    tier2SilenceFlushMs: 130,
+  });
+
+  engine.start();
+  mockInstance.simulateStart();
+  mockInstance.simulateAudioStart();
+
+  // User says interim ending with dangling preposition/conjunction "than"
+  mockInstance.simulateResult([
+    {
+      transcript: 'i am speaking continuously for more than',
+      isFinal: false,
+    },
+  ]);
+
+  assert.strictEqual(emittedUtterances.length, 0);
+
+  // Wait 70ms past Tier 1 (50ms)
+  await new Promise((resolve) => setTimeout(resolve, 70));
+
+  // Assert: Tier 1 silence timer REFUSES to flush because "than" is dangling!
+  assert.strictEqual(
+    emittedUtterances.length,
+    0,
+    'Tier 1 must not flush clause ending on dangling tail word "than"'
+  );
+
+  // Now wait remaining 80ms for Tier 2 full-stop timeout (130ms total)
+  await new Promise((resolve) => setTimeout(resolve, 80));
+
+  // Assert: Full stop pause now flushes remaining buffer
+  assert.strictEqual(emittedUtterances.length, 1);
+  assert.strictEqual(
+    emittedUtterances[0],
+    'i am speaking continuously for more than'
+  );
+
+  engine.stop();
+});
+
+test('Test D (Cold-Start Deaf Session Auto-Heal): onaudiostart timeout auto-recovers with fresh instance', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    coldStartTimeoutMs: 40,
+    restartDebounceMs: 10,
+  });
+
+  // User starts STT
+  engine.start();
+  assert.strictEqual(instances.length, 1);
+  const instance1 = instances[0];
+
+  // onstart fires (UI enters live), but onaudiostart NEVER fires (cold start deaf bug)
+  instance1.simulateStart();
+  assert.strictEqual(engine.getPhase(), 'live');
+
+  // Wait for 40ms coldStartTimeout + 20ms restart debounce
+  await new Promise((resolve) => setTimeout(resolve, 70));
+
+  // Assert: instance1 was cleanly aborted and engine auto-healed with fresh instance
+  assert.strictEqual(instance1.abortCallCount, 1);
+  assert.ok(
+    instances.length >= 2,
+    `Expected at least 2 instances created during auto-heal, got ${instances.length}`
+  );
+
+  const instance2 = instances[instances.length - 1];
+  assert.strictEqual(instance2.startCallCount, 1);
+
+  // Fresh instance starts cleanly and receives audio hardware pipe
+  instance2.simulateStart();
+  instance2.simulateAudioStart();
+  assert.strictEqual(engine.getPhase(), 'live');
+
+  engine.stop();
+});
+
+test('Test D2 (Voice-Energy vs. Deaf STT Cross-Check): audio energy with 0 STT results triggers auto-heal', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    coldStartTimeoutMs: 500,
+    voiceEnergyTimeoutMs: 40,
+    restartDebounceMs: 10,
+  });
+
+  engine.start();
+  assert.strictEqual(instances.length, 1);
+  const instance1 = instances[0];
+
+  instance1.simulateStart();
+  instance1.simulateAudioStart();
+
+  // User is audibly speaking (voice energy active), but STT is deaf (zero onresult)
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 55));
+  engine.notifyVoiceActivity(true);
+
+  // Wait for 10ms restart debounce to instantiate instance 2
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  // Assert: instance1 aborted and fresh instance created
+  assert.strictEqual(instance1.abortCallCount, 1);
+  assert.ok(instances.length >= 2, `Expected at least 2 instances, got ${instances.length}`);
+
+  engine.stop();
+});
+
+test('DANGLING_TAIL_WORDS: validates preposition, conjunction, and modifier members', () => {
+  assert.ok(DANGLING_TAIL_WORDS.has('than'));
+  assert.ok(DANGLING_TAIL_WORDS.has('and'));
+  assert.ok(DANGLING_TAIL_WORDS.has('single'));
+  assert.ok(DANGLING_TAIL_WORDS.has('cutting'));
+  assert.ok(DANGLING_TAIL_WORDS.has('we'));
+  assert.ok(DANGLING_TAIL_WORDS.has('the'));
+  assert.ok(DANGLING_TAIL_WORDS.has('without'));
+
+  assert.strictEqual(isDanglingTail('more than'), true);
+  assert.strictEqual(isDanglingTail('every single'), true);
+  assert.strictEqual(isDanglingTail('without cutting'), true);
+  assert.strictEqual(isDanglingTail('even if we'), true);
+  assert.strictEqual(isDanglingTail('complete sentence.'), false);
+  assert.strictEqual(isDanglingTail('Testing mic one two three'), false);
+});
+
+test('Test A2 (Unpunctuated isFinal Chunks Never Chop Mid-Speech): merges until terminal period', async () => {
+  const emittedUtterances: string[] = [];
+  const mockInstance = new MockSpeechRecognitionInstance();
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => mockInstance as unknown as SpeechRecognitionLike,
+    onFinalUtterance: (text) => {
+      emittedUtterances.push(text);
+    },
+    tier1SilenceFlushMs: 1350,
+    tier2SilenceFlushMs: 2200,
+  });
+
+  engine.start();
+  mockInstance.simulateStart();
+  mockInstance.simulateAudioStart();
+
+  // Chunk 1: Browser emits isFinal: true for 13 words WITHOUT terminal period
+  mockInstance.simulateResult([
+    {
+      transcript:
+        'I am speaking continuously for more than 10 seconds without taking a long break',
+      isFinal: true,
+    },
+  ]);
+  assert.strictEqual(
+    emittedUtterances.length,
+    0,
+    'Unpunctuated finalized chunk must stay in draft during continuous speech'
+  );
+
+  // Chunk 2: Browser emits isFinal: true for next 18 words WITHOUT terminal period
+  mockInstance.simulateResult([
+    {
+      transcript:
+        'to verify that the speech recognition engine streams every single word into the live draft card in real time',
+      isFinal: true,
+    },
+  ]);
+  assert.strictEqual(
+    emittedUtterances.length,
+    0,
+    'Second unpunctuated finalized chunk must stay in draft'
+  );
+
+  // Chunk 3: Browser emits isFinal: true for remaining words WITH terminal period
+  mockInstance.simulateResult([
+    {
+      transcript:
+        'and keeps the newest word visible at the very end of the state bar without cutting me off mid sentence.',
+      isFinal: true,
+    },
+  ]);
+
+  // Assert: Emitted EXACTLY ONCE with all 43 words merged!
+  assert.strictEqual(emittedUtterances.length, 1);
+  assert.strictEqual(
+    emittedUtterances[0],
+    'I am speaking continuously for more than 10 seconds without taking a long break to verify that the speech recognition engine streams every single word into the live draft card in real time and keeps the newest word visible at the very end of the state bar without cutting me off mid sentence.'
+  );
+
+  engine.stop();
+});
+
+test('Test E (Soft Max Length Escape Hatch): splits 45+ continuous words at clean clause boundary', async () => {
+  const emittedUtterances: string[] = [];
+  const mockInstance = new MockSpeechRecognitionInstance();
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => mockInstance as unknown as SpeechRecognitionLike,
+    onFinalUtterance: (text) => {
+      emittedUtterances.push(text);
+    },
+    runOnMinWords: 45,
+    tier1SilenceFlushMs: 1350,
+    tier2SilenceFlushMs: 2200,
+  });
+
+  engine.start();
+  mockInstance.simulateStart();
+  mockInstance.simulateAudioStart();
+
+  // 48 words of continuous speech without punctuation, with clean conjunction 'and then' at word 19
+  const longRunOn =
+    'I am speaking continuously about my favorite subjects in artificial intelligence and technology and speech recognition and modern audio engines and then we can explore how high performance neural language models provide instant accurate corrections on grammar vocabulary and natural English pronunciation without any annoying delay or false interruptions';
+
+  mockInstance.simulateResult([{ transcript: longRunOn, isFinal: false }]);
+
+  // Assert: Triggered escape hatch split at clean boundary
+  assert.strictEqual(emittedUtterances.length, 1);
+  assert.strictEqual(
+    emittedUtterances[0],
+    'I am speaking continuously about my favorite subjects in artificial intelligence and technology and speech recognition'
+  );
+
+  // Assert draft text contains the remaining uncommitted tail
+  assert.strictEqual(
+    engine.getDraftText(),
+    'and modern audio engines and then we can explore how high performance neural language models provide instant accurate corrections on grammar vocabulary and natural English pronunciation without any annoying delay or false interruptions'
+  );
+
+  engine.stop();
+});
+
+test('Test F (Sentence Ending in Preposition with Terminal Punctuation): emits immediately', async () => {
+  const emittedUtterances: string[] = [];
+  const mockInstance = new MockSpeechRecognitionInstance();
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => mockInstance as unknown as SpeechRecognitionLike,
+    onFinalUtterance: (text) => {
+      emittedUtterances.push(text);
+    },
+    tier1SilenceFlushMs: 1350,
+    tier2SilenceFlushMs: 2200,
+  });
+
+  engine.start();
+  mockInstance.simulateStart();
+  mockInstance.simulateAudioStart();
+
+  // 'What are you looking for?' (5 words, terminal '?', ends in preposition 'for')
+  mockInstance.simulateResult([
+    {
+      transcript: 'What are you looking for?',
+      isFinal: true,
+    },
+  ]);
+
+  // Assert: Emits immediately because it has terminal punctuation and is not a strict dangling tail!
+  assert.strictEqual(emittedUtterances.length, 1);
+  assert.strictEqual(emittedUtterances[0], 'What are you looking for?');
+
+  engine.stop();
+});
+
+test('Test G (Short Command Silence Flush): Tier 1 flushes >= 5 words, Tier 2 flushes short commands', async () => {
+  const emittedUtterances: string[] = [];
+  const mockInstance = new MockSpeechRecognitionInstance();
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => mockInstance as unknown as SpeechRecognitionLike,
+    onFinalUtterance: (text) => {
+      emittedUtterances.push(text);
+    },
+    tier1SilenceFlushMs: 30,
+    tier2SilenceFlushMs: 80,
+  });
+
+  engine.start();
+  mockInstance.simulateStart();
+  mockInstance.simulateAudioStart();
+
+  // 1. User says 2-word command 'Testing mic' (no punctuation)
+  mockInstance.simulateResult([
+    {
+      transcript: 'Testing mic',
+      isFinal: false,
+    },
+  ]);
+
+  // Wait 40ms past Tier 1 (30ms). Tier 1 ignores 2-word phrase!
+  await new Promise((resolve) => setTimeout(resolve, 45));
+  assert.strictEqual(emittedUtterances.length, 0);
+
+  // Wait remaining 45ms for Tier 2 (80ms). Tier 2 commits cleanly!
+  await new Promise((resolve) => setTimeout(resolve, 45));
+  assert.strictEqual(emittedUtterances.length, 1);
+  assert.strictEqual(emittedUtterances[0], 'Testing mic');
+
+  engine.stop();
+});
+
+test('Test D3 (Voice-Activity Hangover): intermittent speech pauses under 500ms do not cancel auto-heal', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    coldStartTimeoutMs: 500,
+    voiceEnergyTimeoutMs: 60,
+    restartDebounceMs: 10,
+  });
+
+  engine.start();
+  const instance1 = instances[0];
+  instance1.simulateStart();
+  instance1.simulateAudioStart();
+
+  // Frame 1: User speaks
+  engine.notifyVoiceActivity(true);
+
+  // Frame 2: 20ms brief consonant dip (isSpeaking: false)
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  engine.notifyVoiceActivity(false);
+
+  // Frame 3: Speech resumes after brief dip
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  engine.notifyVoiceActivity(true);
+
+  // Wait for 10ms restart debounce
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  // Assert: auto-heal succeeded despite the brief dip because of the 500ms hangover window!
+  assert.strictEqual(instance1.abortCallCount, 1);
+  assert.ok(instances.length >= 2);
+
+  engine.stop();
+});

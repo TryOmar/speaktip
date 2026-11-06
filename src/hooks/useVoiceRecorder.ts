@@ -2,6 +2,8 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 
+export type VoiceRecorderState = 'idle' | 'starting' | 'recording' | 'degraded' | 'error';
+
 export interface VoiceRecorderResult {
   blob: Blob;
   url: string;
@@ -22,6 +24,7 @@ function pickMimeType(): string {
 }
 
 export function useVoiceRecorder() {
+  const [recorderState, setRecorderState] = useState<VoiceRecorderState>('idle');
   const [isRecording, setIsRecording] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
@@ -39,7 +42,11 @@ export function useVoiceRecorder() {
 
   const pausedTotalMsRef = useRef(0);
   const pausedAtRef = useRef<number | null>(null);
-  const liveUrlsRef = useRef<Set<string>>(new Set());
+  const isStartingRef = useRef(false);
+  const lastDataAvailableAtRef = useRef<number>(0);
+
+  // Single cached live URL to eliminate O(N^2) leaks
+  const currentLiveUrlRef = useRef<string | null>(null);
   const finalUrlsRef = useRef<Set<string>>(new Set());
 
   const revokeTimer = useCallback(() => {
@@ -50,10 +57,14 @@ export function useVoiceRecorder() {
   }, []);
 
   const revokeLiveRecordingUrls = useCallback(() => {
-    for (const url of liveUrlsRef.current) {
-      URL.revokeObjectURL(url);
+    if (currentLiveUrlRef.current) {
+      try {
+        URL.revokeObjectURL(currentLiveUrlRef.current);
+      } catch {
+        // ignore
+      }
+      currentLiveUrlRef.current = null;
     }
-    liveUrlsRef.current.clear();
   }, []);
 
   const getElapsedRecordedMs = useCallback((): number => {
@@ -70,14 +81,18 @@ export function useVoiceRecorder() {
     return getElapsedRecordedMs();
   }, [getElapsedRecordedMs]);
 
-  // Clean up all object URLs and hardware resources on unmount.
+  // Clean up all object URLs and hardware resources on unmount
   useEffect(() => {
     const finalUrls = finalUrlsRef.current;
     return () => {
       revokeTimer();
       revokeLiveRecordingUrls();
       for (const url of finalUrls) {
-        URL.revokeObjectURL(url);
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // ignore
+        }
       }
       finalUrls.clear();
       if (internalStreamRef.current) {
@@ -87,14 +102,44 @@ export function useVoiceRecorder() {
     };
   }, [revokeLiveRecordingUrls, revokeTimer]);
 
+  const stopRecorderForFallback = useCallback(() => {
+    console.warn('[useVoiceRecorder] Releasing microphone for STT fallback');
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch {
+        // ignore
+      }
+    }
+    if (internalStreamRef.current) {
+      internalStreamRef.current.getTracks().forEach((track) => track.stop());
+      internalStreamRef.current = null;
+    }
+    setStream(null);
+    setIsRecording(false);
+    setIsPaused(false);
+    setRecorderState('idle');
+    isStartingRef.current = false;
+    revokeTimer();
+  }, [revokeTimer]);
+
   const startRecording = useCallback(
     async (existingStream?: MediaStream): Promise<MediaStream> => {
+      // Concurrency guard against rapid double-clicks
+      if (isStartingRef.current) {
+        return existingStream ?? internalStreamRef.current ?? new MediaStream();
+      }
+
       if (
         mediaRecorderRef.current &&
         mediaRecorderRef.current.state !== 'inactive'
       ) {
         return existingStream ?? internalStreamRef.current ?? new MediaStream();
       }
+
+      isStartingRef.current = true;
+      setRecorderState('starting');
 
       let mediaStream = existingStream ?? null;
       const ownsStream = !existingStream;
@@ -114,6 +159,24 @@ export function useVoiceRecorder() {
           internalStreamRef.current = mediaStream;
         }
 
+        // Attach track liveness listeners
+        const audioTracks = mediaStream.getAudioTracks();
+        audioTracks.forEach((track) => {
+          track.onended = () => {
+            console.warn('[useVoiceRecorder] Audio track ended unexpectedly');
+            setRecorderState('degraded');
+          };
+          track.onmute = () => {
+            console.warn('[useVoiceRecorder] Audio track muted');
+            setRecorderState('degraded');
+          };
+          track.onunmute = () => {
+            if (mediaRecorderRef.current?.state === 'recording') {
+              setRecorderState('recording');
+            }
+          };
+        });
+
         const chosenMime = pickMimeType();
         mimeTypeRef.current = chosenMime || 'audio/webm';
         const recorder = new MediaRecorder(
@@ -126,9 +189,11 @@ export function useVoiceRecorder() {
         pausedTotalMsRef.current = 0;
         pausedAtRef.current = null;
         startTimeRef.current = Date.now();
+        lastDataAvailableAtRef.current = Date.now();
 
         recorder.ondataavailable = (event) => {
           if (event.data && event.data.size > 0) {
+            lastDataAvailableAtRef.current = Date.now();
             audioChunksRef.current.push(event.data);
           }
         };
@@ -144,6 +209,7 @@ export function useVoiceRecorder() {
           setAudioUrl(url);
           setIsRecording(false);
           setIsPaused(false);
+          setRecorderState('idle');
           setRecordingDuration(finalDuration);
 
           revokeTimer();
@@ -166,9 +232,10 @@ export function useVoiceRecorder() {
         };
 
         recorder.onerror = (event) => {
-          console.error('MediaRecorder error:', event);
+          console.error('[useVoiceRecorder] MediaRecorder error:', event);
           setIsRecording(false);
           setIsPaused(false);
+          setRecorderState('error');
           revokeTimer();
         };
 
@@ -177,13 +244,10 @@ export function useVoiceRecorder() {
         setIsPaused(false);
         setStream(mediaStream);
 
-        // Record in short slices so live playback and sentence-level review
-        // are available before the session has ended.
+        // Record in short slices so live playback is available
         recorder.start(200);
 
-        // Wait for the encoder to actually start, then give Opus a short
-        // warm-up window. STT is started by the caller only after this
-        // resolves, so the first syllable is never lost to encoder startup.
+        // Encoder warm-up window
         await new Promise<void>((resolve) => {
           let settled = false;
           const finish = () => {
@@ -196,14 +260,29 @@ export function useVoiceRecorder() {
           window.setTimeout(finish, 700);
         });
 
+        isStartingRef.current = false;
+        setRecorderState('recording');
         setRecordingDuration(0);
+
+        // Stabilize timer ticks to 1000ms (1 FPS instead of 4 FPS) and monitor liveness
+        revokeTimer();
         timerIntervalRef.current = setInterval(() => {
           setRecordingDuration(Math.round(getElapsedRecordedMs() / 1000));
-        }, 250);
+
+          // Monitor data-flow liveness: if recording but no data chunk in >3.5s, mark degraded
+          if (
+            mediaRecorderRef.current?.state === 'recording' &&
+            Date.now() - lastDataAvailableAtRef.current > 3500
+          ) {
+            setRecorderState('degraded');
+          }
+        }, 1000);
 
         return mediaStream;
       } catch (error) {
-        console.error('Failed to start voice recorder:', error);
+        isStartingRef.current = false;
+        setRecorderState('error');
+        console.error('[useVoiceRecorder] Failed to start voice recorder:', error);
         if (ownsStream && mediaStream) {
           mediaStream.getTracks().forEach((track) => track.stop());
         }
@@ -217,6 +296,7 @@ export function useVoiceRecorder() {
   );
 
   const stopRecording = useCallback((): Promise<VoiceRecorderResult> => {
+    isStartingRef.current = false;
     return new Promise((resolve) => {
       const recorder = mediaRecorderRef.current;
       if (recorder && recorder.state !== 'inactive') {
@@ -268,33 +348,58 @@ export function useVoiceRecorder() {
     }
   }, []);
 
+  // Single cached live URL: revokes previous URL before creating a new one on demand
   const getLiveRecordingUrl = useCallback((): string | null => {
     if (audioChunksRef.current.length === 0) return null;
+    if (typeof URL === 'undefined') return null;
+
+    if (currentLiveUrlRef.current) {
+      try {
+        URL.revokeObjectURL(currentLiveUrlRef.current);
+      } catch {
+        // ignore
+      }
+      currentLiveUrlRef.current = null;
+    }
+
     const blob = new Blob(audioChunksRef.current, { type: mimeTypeRef.current });
     const url = URL.createObjectURL(blob);
-    liveUrlsRef.current.add(url);
+    currentLiveUrlRef.current = url;
     return url;
   }, []);
 
   const resetRecording = useCallback(() => {
     revokeLiveRecordingUrls();
     for (const url of finalUrlsRef.current) {
-      URL.revokeObjectURL(url);
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // ignore
+      }
     }
     finalUrlsRef.current.clear();
-    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    if (audioUrl) {
+      try {
+        URL.revokeObjectURL(audioUrl);
+      } catch {
+        // ignore
+      }
+    }
 
     setAudioBlob(null);
     setAudioUrl(null);
     setRecordingDuration(0);
     setIsRecording(false);
     setIsPaused(false);
+    setRecorderState('idle');
     audioChunksRef.current = [];
     pausedTotalMsRef.current = 0;
     pausedAtRef.current = null;
+    isStartingRef.current = false;
   }, [audioUrl, revokeLiveRecordingUrls]);
 
   return {
+    recorderState,
     isRecording,
     isPaused,
     recordingDuration,
@@ -306,6 +411,7 @@ export function useVoiceRecorder() {
     pauseRecording,
     resumeRecording,
     resetRecording,
+    stopRecorderForFallback,
     getRecordingOffsetMs,
     getLiveRecordingUrl,
     revokeLiveRecordingUrls,

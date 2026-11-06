@@ -9,8 +9,10 @@ export function useAudioMeter(isListening: boolean, externalStream?: MediaStream
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const isExternalStreamRef = useRef(false);
   const animFrameRef = useRef<number | null>(null);
+  const lastUpdateMsRef = useRef<number>(0);
+  const prevLevelRef = useRef<number>(0);
 
-  // Derive audioLevel: if not listening, level is always 0 without triggering cascading setState in effects.
+  // Derive audioLevel: if not listening, level is always 0 without cascading setState
   const audioLevel = isListening ? rawAudioLevel : 0;
 
   useEffect(() => {
@@ -24,11 +26,10 @@ export function useAudioMeter(isListening: boolean, externalStream?: MediaStream
         audioContextRef.current.close().catch(() => {});
         audioContextRef.current = null;
       }
+      prevLevelRef.current = 0;
       return;
     }
 
-    // If caller explicitly passed null for externalStream, wait for it to be provided
-    // rather than opening a competing duplicate microphone stream.
     if (externalStream === null) {
       return;
     }
@@ -79,7 +80,7 @@ export function useAudioMeter(isListening: boolean, externalStream?: MediaStream
 
         const dataArray = new Uint8Array(analyser.frequencyBinCount);
 
-        const updateMeter = () => {
+        const updateMeter = (timestamp: number) => {
           if (!isMounted || !analyserRef.current) return;
           analyserRef.current.getByteFrequencyData(dataArray);
 
@@ -90,12 +91,22 @@ export function useAudioMeter(isListening: boolean, externalStream?: MediaStream
           }
           const avg = sum / dataArray.length;
           const normalized = Math.min(1.0, Math.max(0.0, avg / 128.0));
-          setRawAudioLevel(normalized);
+
+          // Throttle updates to ~10 FPS (100ms) with sensitivity deadband
+          // to eliminate 60 FPS page re-rendering saturation
+          if (timestamp - lastUpdateMsRef.current > 100) {
+            lastUpdateMsRef.current = timestamp;
+            const diff = Math.abs(normalized - prevLevelRef.current);
+            if (diff > 0.05 || (normalized === 0 && prevLevelRef.current > 0)) {
+              prevLevelRef.current = normalized;
+              setRawAudioLevel(normalized);
+            }
+          }
 
           animFrameRef.current = requestAnimationFrame(updateMeter);
         };
 
-        updateMeter();
+        animFrameRef.current = requestAnimationFrame(updateMeter);
       } catch (err) {
         console.warn('Could not initialize audio visualizer stream:', err);
       }
@@ -106,8 +117,6 @@ export function useAudioMeter(isListening: boolean, externalStream?: MediaStream
     return () => {
       isMounted = false;
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-      // The recorder owns its stream when one is supplied. Stopping it here
-      // would kill the recording while the meter cleans up.
       if (mediaStreamRef.current && !isExternalStreamRef.current) {
         mediaStreamRef.current.getTracks().forEach((t) => t.stop());
       }
