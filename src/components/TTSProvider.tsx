@@ -26,3 +26,7 @@ export function useTTS(): BrowserTTSController {
   }
   return context;
 }
+
+export function useOptionalTTS(): BrowserTTSController | null {
+  return useContext(TTSContext);
+}

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { evaluateShadowing } from '@/lib/coach/shadowingScorer';
 import { calculateSM2, deriveSRSQuality } from '@/lib/coach/srsAlgorithm';
+import { useOptionalTTS } from '@/components/TTSProvider';
 
 export interface SRSCardItem {
   id: string;
@@ -25,6 +26,10 @@ export interface SRSCardItem {
   intervalDays: number;
   dueDate: string | number;
   lapsesCount?: number;
+  utteranceId?: string;
+  category?: string;
+  reason?: string;
+  nativeAlternative?: string;
 }
 
 interface SpeechRecognitionResultItem {
@@ -56,9 +61,30 @@ interface SRSReviewModalProps {
   isOpen: boolean;
   onClose: () => void;
   userId?: string;
+  initialItems?: SRSCardItem[];
+  title?: string;
+  subtitle?: string;
+  emptyMessage?: string;
+  onItemPracticed?: (result: {
+    id: string;
+    utteranceId?: string;
+    targetText: string;
+    accuracyPercent: number;
+    isPassed: boolean;
+  }) => void;
 }
 
-export function SRSReviewModal({ isOpen, onClose, userId = 'local_user' }: SRSReviewModalProps) {
+export function SRSReviewModal({
+  isOpen,
+  onClose,
+  userId = 'local_user',
+  initialItems,
+  title,
+  subtitle,
+  emptyMessage,
+  onItemPracticed,
+}: SRSReviewModalProps) {
+  const tts = useOptionalTTS();
   const [items, setItems] = useState<SRSCardItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
@@ -72,7 +98,7 @@ export function SRSReviewModal({ isOpen, onClose, userId = 'local_user' }: SRSRe
   const recognitionRef = useRef<BrowserSpeechRecognitionInstance | null>(null);
   const startTimeRef = useRef<number>(0);
 
-  // Fetch due cards
+  // Fetch due cards from server when no initial items provided
   const fetchQueue = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -95,8 +121,20 @@ export function SRSReviewModal({ isOpen, onClose, userId = 'local_user' }: SRSRe
 
   useEffect(() => {
     if (!isOpen) return;
-    let active = true;
 
+    if (initialItems !== undefined) {
+      const timer = setTimeout(() => {
+        setItems(initialItems);
+        setCurrentIndex(0);
+        setShowAnswer(false);
+        setSpokenText('');
+        setAccuracy(null);
+        setIsLoading(false);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+
+    let active = true;
     const timer = setTimeout(() => {
       if (active) {
         fetchQueue();
@@ -107,12 +145,16 @@ export function SRSReviewModal({ isOpen, onClose, userId = 'local_user' }: SRSRe
       active = false;
       clearTimeout(timer);
     };
-  }, [isOpen, fetchQueue]);
+  }, [isOpen, initialItems, fetchQueue]);
 
   const currentCard = items[currentIndex];
 
   // Play audio of target phrasing via TTS
   const playTargetAudio = (text: string) => {
+    if (tts) {
+      tts.speak(text, currentCard ? `srs_${currentCard.id}` : 'srs_preview');
+      return;
+    }
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
@@ -190,15 +232,53 @@ export function SRSReviewModal({ isOpen, onClose, userId = 'local_user' }: SRSRe
     if (!currentCard) return;
 
     try {
-      await fetch('/api/srs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'review',
-          srsItemId: currentCard.id,
-          quality,
-          accuracyPercent: accuracy ?? undefined,
-        }),
+      // 1. Submit to SRS table if this is a tracked SRS card
+      if (currentCard.id && !currentCard.id.startsWith('journal_')) {
+        await fetch('/api/srs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'review',
+            srsItemId: currentCard.id,
+            quality,
+            accuracyPercent: accuracy ?? undefined,
+          }),
+        });
+      }
+
+      // 2. Determine utteranceId and pass status
+      const utteranceId =
+        currentCard.utteranceId ||
+        (currentCard.id.startsWith('journal_') ? currentCard.id.replace('journal_', '') : undefined);
+
+      const finalAccuracy = accuracy !== null ? accuracy : quality >= 4 ? 90 : quality === 3 ? 75 : 50;
+      const isPassed = quality >= 3 || (accuracy !== null && accuracy >= 70);
+
+      // 3. Record shadowing attempt so journal marks it as passed / practiced!
+      if (utteranceId) {
+        try {
+          await fetch('/api/shadowing', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              utteranceId,
+              targetText: currentCard.targetText,
+              spokenText: spokenText || currentCard.targetText,
+              accuracyPercent: finalAccuracy,
+              isPassed,
+            }),
+          });
+        } catch (err) {
+          console.warn('Failed to record shadowing attempt:', err);
+        }
+      }
+
+      onItemPracticed?.({
+        id: currentCard.id,
+        utteranceId,
+        targetText: currentCard.targetText,
+        accuracyPercent: finalAccuracy,
+        isPassed,
       });
 
       setReviewedCount((prev) => prev + 1);
@@ -244,14 +324,14 @@ export function SRSReviewModal({ isOpen, onClose, userId = 'local_user' }: SRSRe
             </div>
             <div>
               <h3 className="font-semibold text-zinc-900 dark:text-zinc-100 text-sm flex items-center gap-2">
-                Spaced Repetition Drills (SM-2)
+                {title || 'Spaced Repetition Drills (SM-2)'}
                 {items.length > 0 && !isCompleted && (
                   <span className="text-xs px-2 py-0.5 rounded-full bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 font-normal">
                     {currentIndex + 1} of {items.length}
                   </span>
                 )}
               </h3>
-              <p className="text-xs text-zinc-500">SuperMemo SM-2 memory retention engine</p>
+              <p className="text-xs text-zinc-500">{subtitle || 'SuperMemo SM-2 memory retention engine'}</p>
             </div>
           </div>
           <button
@@ -274,10 +354,11 @@ export function SRSReviewModal({ isOpen, onClose, userId = 'local_user' }: SRSRe
             <div className="py-12 flex flex-col items-center justify-center text-center">
               <CheckCircle className="w-12 h-12 text-emerald-500 mb-3" />
               <h4 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                All caught up for today!
+                All caught up!
               </h4>
               <p className="text-xs text-zinc-500 max-w-sm mt-1">
-                You have 0 due reviews scheduled. Star any phrase during practice to queue it for future spaced repetition drills.
+                {emptyMessage ||
+                  'You have 0 due reviews scheduled. Star any phrase during practice to queue it for future spaced repetition drills.'}
               </p>
             </div>
           ) : isCompleted ? (
@@ -301,9 +382,16 @@ export function SRSReviewModal({ isOpen, onClose, userId = 'local_user' }: SRSRe
             <div className="space-y-6">
               {/* Card Question / Cloze */}
               <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 text-center space-y-3">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                  Recall Correct Native Phrasing
-                </span>
+                <div className="flex items-center justify-center gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                    Recall Correct Native Phrasing
+                  </span>
+                  {currentCard.category && (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                      {currentCard.category}
+                    </span>
+                  )}
+                </div>
                 <p className="text-base font-medium text-zinc-900 dark:text-zinc-100">
                   {currentCard.clozeText || currentCard.promptText}
                 </p>
@@ -324,7 +412,7 @@ export function SRSReviewModal({ isOpen, onClose, userId = 'local_user' }: SRSRe
                 <button
                   type="button"
                   onClick={toggleRecording}
-                  className={`px-5 py-2.5 rounded-full font-medium text-sm transition-all flex items-center gap-2 shadow-sm ${
+                  className={`px-5 py-2.5 rounded-full font-medium text-sm transition-all flex items-center gap-2 shadow-xs ${
                     isRecording
                       ? 'bg-rose-600 text-white animate-pulse'
                       : 'bg-emerald-600 hover:bg-emerald-500 text-white'
@@ -362,13 +450,23 @@ export function SRSReviewModal({ isOpen, onClose, userId = 'local_user' }: SRSRe
               ) : (
                 <div className="space-y-4 pt-2 animate-in fade-in">
                   {/* Target text revealed */}
-                  <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-center">
-                    <span className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 block mb-0.5">
+                  <div className="p-3.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-center space-y-1.5">
+                    <span className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 block">
                       Correct Target Phrasing
                     </span>
                     <p className="text-sm font-semibold text-emerald-950 dark:text-emerald-100">
                       {currentCard.targetText}
                     </p>
+                    {currentCard.reason && (
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 pt-1">
+                        <span className="font-medium text-emerald-700 dark:text-emerald-300">Why:</span> {currentCard.reason}
+                      </p>
+                    )}
+                    {currentCard.nativeAlternative && (
+                      <p className="text-xs text-amber-700 dark:text-amber-300 pt-1">
+                        <span className="font-medium">More native:</span> {currentCard.nativeAlternative}
+                      </p>
+                    )}
                   </div>
 
                   {/* 4-Button Anki-style response bar */}

@@ -12,13 +12,18 @@ import {
   Pause,
   Play,
   Search,
+  Sparkles,
   Star,
   Trash2,
   Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
 import { EqBars } from '@/components/ui/EqBars';
 import { cn } from '@/lib/cn';
+import { useTTS } from '@/components/TTSProvider';
+import { SRSReviewModal, type SRSCardItem } from '@/components/SRSReviewModal';
+import { generateClozePrompt } from '@/lib/coach/srsAlgorithm';
 
 interface JournalEntry {
   sessionId?: string | null;
@@ -68,6 +73,7 @@ function formatOffset(ms: number | null | undefined): string {
 }
 
 export default function JournalPage() {
+  const tts = useTTS();
   const [entries, setEntries] = useState<JournalEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -77,6 +83,7 @@ export default function JournalPage() {
   const [starredOnly, setStarredOnly] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
+  const [isFlashcardsOpen, setIsFlashcardsOpen] = useState(false);
 
   // Audio playback
   const [playingUtteranceId, setPlayingUtteranceId] = useState<string | null>(
@@ -100,8 +107,9 @@ export default function JournalPage() {
         shadowingAudioRef.current.pause();
         shadowingAudioRef.current = null;
       }
+      tts.stop();
     };
-  }, []);
+  }, [tts]);
 
   const playVoice = (
     audioUrl: string,
@@ -109,6 +117,10 @@ export default function JournalPage() {
     endMs?: number | null,
     utteranceId?: string
   ) => {
+    if (tts.isSpeaking) {
+      tts.stop();
+    }
+
     if (playingUtteranceId === utteranceId) {
       if (audioRef.current) audioRef.current.pause();
       if (audioStopTimerRef.current) clearTimeout(audioStopTimerRef.current);
@@ -149,6 +161,10 @@ export default function JournalPage() {
   };
 
   const playShadowingAudio = (audioUrl: string, utteranceId: string) => {
+    if (tts.isSpeaking) {
+      tts.stop();
+    }
+
     if (playingShadowingId === utteranceId) {
       shadowingAudioRef.current?.pause();
       setPlayingShadowingId(null);
@@ -310,30 +326,6 @@ export default function JournalPage() {
     document.body.removeChild(link);
   };
 
-  const exportAnkiCsv = () => {
-    const today = new Date().toISOString().split('T')[0];
-    const errors = entries.filter((entry) => entry.hasError);
-    if (errors.length === 0) return;
-
-    let tsv = '#separator:tab\n#html:true\n';
-    errors.forEach((entry) => {
-      const front = `<b>Original:</b> "${entry.original.replace(/\t/g, ' ')}"<br><small style="color:#888;">Category: ${entry.category}</small>`;
-      const back = `<b>Correction:</b> <span style="color:#10b981;">${entry.corrected.replace(/\t/g, ' ')}</span><br><b>Native alternative:</b> ${entry.betterNativeAlternative.replace(/\t/g, ' ')}<br><br><small><b>Why:</b> ${entry.reason.replace(/\t/g, ' ')}</small>`;
-      tsv += `${front}\t${back}\n`;
-    });
-
-    const blob = new Blob([tsv], {
-      type: 'text/tab-separated-values;charset=utf-8;',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `anki_voice_coach_${today}.tsv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
   const filteredEntries = entries.filter((entry) => {
     if (categoryFilter === 'ALL') return true;
     if (categoryFilter === 'NEEDS_PRACTICE') {
@@ -347,6 +339,29 @@ export default function JournalPage() {
     return entry.category === categoryFilter;
   });
 
+  const unpracticedEntries = entries.filter(
+    (entry) => entry.hasError && (!entry.shadowing || !entry.shadowing.isPassed)
+  );
+
+  const flashcardItems: SRSCardItem[] = unpracticedEntries.map((entry) => ({
+    id: `journal_${entry.utteranceId}`,
+    utteranceId: entry.utteranceId,
+    promptText: entry.original || entry.text,
+    targetText: entry.corrected || entry.betterNativeAlternative || entry.text,
+    clozeText: generateClozePrompt(
+      entry.corrected || entry.text,
+      entry.errorSpan,
+      entry.correctedSpan
+    ),
+    repetitionNumber: 0,
+    easinessFactor: 2.5,
+    intervalDays: 1,
+    dueDate: new Date().toISOString(),
+    category: entry.category,
+    reason: entry.reason,
+    nativeAlternative: entry.betterNativeAlternative,
+  }));
+
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col px-4 pb-8 pt-5 sm:px-6 sm:pt-8">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
@@ -355,20 +370,24 @@ export default function JournalPage() {
             Journal
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Replay takes, revisit corrections, and export your practice log.
+            Replay takes, revisit corrections, and drill error sentences with flashcards.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={exportAnkiCsv}
-            disabled={entries.filter((e) => e.hasError).length === 0}
-            title="Export corrections into Anki-ready flashcards (TSV format)"
-            className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md border border-line bg-surface px-3 text-xs font-medium text-ink transition-colors hover:bg-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)] disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+            onClick={() => setIsFlashcardsOpen(true)}
+            disabled={unpracticedEntries.length === 0}
+            title={
+              unpracticedEntries.length > 0
+                ? `Practice ${unpracticedEntries.length} unpracticed corrections in flashcards`
+                : 'All corrections in this view have been practiced'
+            }
+            className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-md border border-line bg-surface px-3 text-xs font-semibold text-ink shadow-xs transition-colors hover:bg-surface2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)] disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
           >
-            <Download className="h-4 w-4" aria-hidden="true" />
-            Export to Anki
+            <Sparkles className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+            <span>Practice Flashcards ({unpracticedEntries.length})</span>
           </button>
 
           <button
@@ -471,8 +490,9 @@ export default function JournalPage() {
                   second: '2-digit',
                 }
               );
-              const isPlayingThis =
-                playingUtteranceId === entry.utteranceId;
+              const isPlayingTake = playingUtteranceId === entry.utteranceId;
+              const isPlayingCoach =
+                tts.isSpeaking && tts.activePlayingId === `coach_${entry.utteranceId}`;
 
               return (
                 <article
@@ -548,18 +568,21 @@ export default function JournalPage() {
                         </span>
                       )}
 
-                      {isPlayingThis && <EqBars className="text-positive" />}
+                      {(isPlayingTake || isPlayingCoach) && (
+                        <EqBars className="text-positive" />
+                      )}
                     </div>
 
                     <div className="flex shrink-0 items-center gap-0.5">
+                      {/* Play User Audio Take */}
                       {entry.audioUrl && (
                         <IconButton
                           label={
-                            isPlayingThis ? 'Pause take' : 'Play take'
+                            isPlayingTake ? 'Pause my voice' : 'Play my voice'
                           }
-                          icon={isPlayingThis ? Pause : Play}
+                          icon={isPlayingTake ? Pause : Play}
                           tone="positive"
-                          active={isPlayingThis}
+                          active={isPlayingTake}
                           onClick={() =>
                             playVoice(
                               entry.audioUrl!,
@@ -569,10 +592,41 @@ export default function JournalPage() {
                             )
                           }
                           iconClassName={
-                            isPlayingThis ? undefined : 'ml-0.5'
+                            isPlayingTake ? undefined : 'ml-0.5'
                           }
                         />
                       )}
+
+                      {/* Listen to Coach (TTS) */}
+                      <IconButton
+                        label={
+                          isPlayingCoach ? 'Stop coach voice' : 'Listen to coach'
+                        }
+                        icon={isPlayingCoach ? VolumeX : Volume2}
+                        tone="neutral"
+                        active={isPlayingCoach}
+                        onClick={() => {
+                          const coachKey = `coach_${entry.utteranceId}`;
+                          if (isPlayingCoach) {
+                            tts.stop();
+                          } else {
+                            if (audioRef.current) {
+                              audioRef.current.pause();
+                              setPlayingUtteranceId(null);
+                            }
+                            if (shadowingAudioRef.current) {
+                              shadowingAudioRef.current.pause();
+                              setPlayingShadowingId(null);
+                            }
+                            const textToSpeak = entry.hasError
+                              ? entry.corrected || entry.betterNativeAlternative || entry.text
+                              : entry.text;
+                            tts.speak(textToSpeak, coachKey);
+                          }
+                        }}
+                      />
+
+                      {/* Star Button */}
                       <IconButton
                         label={
                           entry.isStarred ? 'Remove star' : 'Star entry'
@@ -587,6 +641,8 @@ export default function JournalPage() {
                           toggleStar(entry.utteranceId, entry.isStarred)
                         }
                       />
+
+                      {/* Delete Session Button */}
                       {entry.sessionId && (
                         <IconButton
                           label="Delete session"
@@ -653,6 +709,34 @@ export default function JournalPage() {
           </div>
         )}
       </div>
+
+      {/* In-app Spaced Repetition Flashcards Modal for Unpracticed Entries */}
+      <SRSReviewModal
+        isOpen={isFlashcardsOpen}
+        onClose={() => setIsFlashcardsOpen(false)}
+        initialItems={flashcardItems}
+        title="Practice Unpracticed Flashcards"
+        subtitle="Review corrections out loud to build natural English fluency"
+        emptyMessage="No unpracticed sentences found! You have practiced all corrections in this view."
+        onItemPracticed={({ utteranceId, accuracyPercent, isPassed }) => {
+          if (!utteranceId) return;
+          setEntries((prev) =>
+            prev.map((e) =>
+              e.utteranceId === utteranceId
+                ? {
+                    ...e,
+                    shadowing: {
+                      bestAccuracy: Math.max(e.shadowing?.bestAccuracy ?? 0, accuracyPercent),
+                      isPassed,
+                      attemptsCount: (e.shadowing?.attemptsCount ?? 0) + 1,
+                      audioUrl: e.shadowing?.audioUrl ?? null,
+                    },
+                  }
+                : e
+            )
+          );
+        }}
+      />
     </div>
   );
 }
