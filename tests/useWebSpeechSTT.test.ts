@@ -1076,3 +1076,148 @@ test('Idle Session Rolling: speech followed by final result resets idle timer to
 
   engine.stop();
 });
+
+test('Lifelong Deaf Auto-Heal: does NOT trigger when speech is actively transcribed after previous draft flushes', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    tier1SilenceFlushMs: 25,
+    tier2SilenceFlushMs: 50,
+    deafVoiceTimeoutMs: 60,
+    recoveryCooldownMs: 100,
+    restartDebounceMs: 10,
+    idleRollTimeoutMs: 5000,
+  });
+
+  engine.start();
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateAudioStart();
+
+  // 1. Initial speech: 5 words in draft
+  inst1.simulateResult([{ transcript: 'one two three four five', isFinal: false }]);
+  assert.strictEqual(engine.getDraftText(), 'one two three four five');
+
+  // Let Tier 1 silence flush commit these 5 words and clear draftText to ''
+  await new Promise((resolve) => setTimeout(resolve, 35));
+  assert.strictEqual(engine.getDraftText(), '');
+
+  // 2. User speaks new phrase with continuous voice energy:
+  engine.notifyVoiceActivity(true);
+
+  // Transcriber is alive and working! It transcribes words incrementally as user speaks:
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  inst1.simulateResult([
+    { transcript: 'one two three four five.', isFinal: true },
+    { transcript: 'hello world', isFinal: false },
+  ]);
+  assert.strictEqual(engine.getDraftText(), 'hello world');
+
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  inst1.simulateResult([
+    { transcript: 'one two three four five.', isFinal: true },
+    { transcript: 'hello world how are you', isFinal: false },
+  ]);
+  assert.strictEqual(engine.getDraftText(), 'hello world how are you');
+
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  engine.notifyVoiceActivity(true);
+
+  // Total speech duration ~75ms > 60ms deafVoiceTimeoutMs, but words arrived actively
+  assert.strictEqual(
+    inst1.abortCallCount,
+    0,
+    'Healthy transcriber actively emitting words after previous flush must not be falsely aborted as deaf'
+  );
+
+  engine.stop();
+});
+
+test('Idle Session Rolling: speech dip with active voiceHangoverTimer strictly suppresses idle rolling', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    idleRollTimeoutMs: 200,
+    restartDebounceMs: 10,
+  });
+
+  engine.start();
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateAudioStart();
+
+  // User speaks for 20ms
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // User has a brief consonant pause / dip of 20ms (isSpeaking: false). Hangover is active (hangoverMs = 100ms).
+  engine.notifyVoiceActivity(false);
+
+  // During this dip, user is NOT quiescent because voiceHangoverTimer is running!
+  assert.strictEqual(
+    engine.isQuiescent(),
+    false,
+    'Engine must not be quiescent while voice hangover timer is active'
+  );
+
+  // Wait 130ms past 100ms hangover window
+  await new Promise((resolve) => setTimeout(resolve, 130));
+
+  // Now hangover has expired and engine is quiescent
+  assert.strictEqual(
+    engine.isQuiescent(),
+    true,
+    'Engine becomes quiescent once hangover timer has expired'
+  );
+
+  engine.stop();
+});
+
+test('notifyVoiceActivity: continuous silence polling after hangover does not churn timers or violate quiescence', async () => {
+  const engine = new SpeechRecognitionEngine({
+    onFinalUtterance: () => {},
+    idleRollTimeoutMs: 200,
+    restartDebounceMs: 10,
+  });
+
+  engine.start();
+
+  // 1. Brief sound for 20ms
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // 2. Sound stops; enters hangover (100ms)
+  engine.notifyVoiceActivity(false);
+  assert.strictEqual(engine.isQuiescent(), false);
+
+  // Wait 130ms (> 100ms hangover)
+  await new Promise((resolve) => setTimeout(resolve, 130));
+  assert.strictEqual(engine.isQuiescent(), true);
+
+  // 3. Now simulate continuous 16 FPS silence polling (10 ticks)
+  for (let i = 0; i < 10; i++) {
+    engine.notifyVoiceActivity(false);
+    assert.strictEqual(
+      engine.isQuiescent(),
+      true,
+      'Engine must remain quiescent without restarting hangover timers on silence ticks'
+    );
+  }
+
+  engine.stop();
+});
+
+
+

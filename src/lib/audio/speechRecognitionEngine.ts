@@ -325,6 +325,7 @@ export class SpeechRecognitionEngine {
     return (
       this.draftText.trim() === '' &&
       !this.isVoiceActive &&
+      this.voiceHangoverTimer === null &&
       this.tier1Timer === null &&
       this.tier2Timer === null
     );
@@ -362,6 +363,7 @@ export class SpeechRecognitionEngine {
       this.draftText = draft;
       this.onDraftChange?.(draft);
       if (draft.trim() === '') {
+        this.voiceOnsetDraftWordCount = 0;
         if (this.isQuiescent()) {
           this.armIdleRollTimer();
         }
@@ -427,6 +429,11 @@ export class SpeechRecognitionEngine {
       return;
     }
 
+    if (!this.isQuiescent()) {
+      this.clearIdleRollTimer();
+      return;
+    }
+
     if (overrideMs === undefined && this.idleRollTimer !== null) {
       // Countdown is already active and running; do not reset on polling ticks
       return;
@@ -447,8 +454,7 @@ export class SpeechRecognitionEngine {
     if (!this.wantsToListen || this.isExplicitStop || !this.isEngineActive) return;
 
     if (!this.isQuiescent()) {
-      // Quiescence violated: strictly suppress rolling and re-check after delay
-      this.armIdleRollTimer(Math.min(5000, this.idleRollTimeoutMs));
+      // Quiescence violated: strictly suppress rolling
       return;
     }
 
@@ -460,7 +466,10 @@ export class SpeechRecognitionEngine {
     const timeSinceSpeech = Math.min(timeSinceTranscription, timeSinceVoice);
 
     if (timeSinceSpeech < this.idleRollTimeoutMs) {
-      const remaining = Math.max(1000, this.idleRollTimeoutMs - timeSinceSpeech);
+      const remaining = Math.max(
+        10,
+        Math.min(this.idleRollTimeoutMs, this.idleRollTimeoutMs - timeSinceSpeech)
+      );
       this.armIdleRollTimer(remaining);
       return;
     }
@@ -528,6 +537,9 @@ export class SpeechRecognitionEngine {
     this.clearDeafVoiceCheckTimer();
     this.clearVoiceHangoverTimer();
 
+    this.voiceEnergyStartedAt = null;
+    this.lastVoiceDetectedAt = Date.now();
+
     this.discardRecognitionInstance(true);
 
     this.isEngineActive = false;
@@ -562,15 +574,22 @@ export class SpeechRecognitionEngine {
       const wordsEmittedSinceOnset = Math.max(0, currentWordCount - this.voiceOnsetDraftWordCount);
       const duration = now - this.voiceEnergyStartedAt;
       const cooldownElapsed = now - this.lastDeafRecoveryAt >= this.recoveryCooldownMs;
+      const transcriptionRecent =
+        this.lastTranscriptionAt > 0 && now - this.lastTranscriptionAt < this.deafVoiceTimeoutMs;
 
-      if (duration >= this.deafVoiceTimeoutMs && wordsEmittedSinceOnset === 0 && cooldownElapsed) {
+      if (
+        duration >= this.deafVoiceTimeoutMs &&
+        wordsEmittedSinceOnset === 0 &&
+        !transcriptionRecent &&
+        cooldownElapsed
+      ) {
         console.warn(
           '[SpeechEngine] Sustained voice energy for >= 1.8s with 0 words emitted; auto-healing deaf transcriber'
         );
         this.lastDeafRecoveryAt = now;
         this.voiceEnergyStartedAt = null;
-        this.lastVoiceDetectedAt = null;
         this.clearDeafVoiceCheckTimer();
+        this.clearVoiceHangoverTimer();
         this.recoverFreshInstance('voice-energy-deaf-recovery');
         return;
       }
@@ -592,10 +611,14 @@ export class SpeechRecognitionEngine {
           const checkDuration =
             this.voiceEnergyStartedAt !== null ? checkNow - this.voiceEnergyStartedAt : 0;
           const checkCooldownElapsed = checkNow - this.lastDeafRecoveryAt >= this.recoveryCooldownMs;
+          const checkTranscriptionRecent =
+            this.lastTranscriptionAt > 0 &&
+            checkNow - this.lastTranscriptionAt < this.deafVoiceTimeoutMs;
 
           if (
             checkDuration >= this.deafVoiceTimeoutMs &&
             checkEmitted === 0 &&
+            !checkTranscriptionRecent &&
             checkCooldownElapsed
           ) {
             console.warn(
@@ -603,7 +626,7 @@ export class SpeechRecognitionEngine {
             );
             this.lastDeafRecoveryAt = checkNow;
             this.voiceEnergyStartedAt = null;
-            this.lastVoiceDetectedAt = null;
+            this.clearVoiceHangoverTimer();
             this.recoverFreshInstance('voice-energy-deaf-recovery');
           }
         }, remainingMs);
@@ -611,25 +634,35 @@ export class SpeechRecognitionEngine {
       }
     } else {
       this.clearDeafVoiceCheckTimer();
-      this.clearVoiceHangoverTimer();
 
-      if (this.lastVoiceDetectedAt !== null && now - this.lastVoiceDetectedAt > hangoverMs) {
+      if (this.voiceEnergyStartedAt === null) {
+        // Voice is already inactive and hangover elapsed; prevent 16 FPS timer churn
+        if (this.isQuiescent()) {
+          this.armIdleRollTimer();
+        }
+        return;
+      }
+
+      // Voice was active; check if hangover elapsed
+      if (this.lastVoiceDetectedAt !== null && now - this.lastVoiceDetectedAt >= hangoverMs) {
+        this.clearVoiceHangoverTimer();
         this.voiceEnergyStartedAt = null;
-        this.lastVoiceDetectedAt = null;
-      } else {
+        if (this.isQuiescent()) {
+          this.armIdleRollTimer();
+        }
+      } else if (!this.voiceHangoverTimer) {
+        const delay =
+          this.lastVoiceDetectedAt !== null
+            ? Math.max(10, hangoverMs - (now - this.lastVoiceDetectedAt))
+            : hangoverMs;
         this.voiceHangoverTimer = setTimeout(() => {
           this.voiceHangoverTimer = null;
           this.voiceEnergyStartedAt = null;
-          this.lastVoiceDetectedAt = null;
           if (this.isQuiescent()) {
             this.armIdleRollTimer();
           }
-        }, hangoverMs);
+        }, delay);
         safeUnref(this.voiceHangoverTimer);
-      }
-
-      if (this.isQuiescent()) {
-        this.armIdleRollTimer();
       }
     }
   }
@@ -647,6 +680,8 @@ export class SpeechRecognitionEngine {
     this.hasAutoHealedDeafSession = false;
     this.lastTranscriptionAt = 0;
     this.lastDeafRecoveryAt = -Infinity;
+    this.voiceEnergyStartedAt = null;
+    this.lastVoiceDetectedAt = Date.now();
     this.clearVoiceHangoverTimer();
 
     this.discardRecognitionInstance();
