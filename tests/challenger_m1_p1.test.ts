@@ -314,6 +314,18 @@ test('CHALLENGE 3B: Deleting session with attached shadowing attempts cascades d
     createdAt: new Date(),
   }).run();
 
+  const feedbackId = `fb_chal_fk_${Date.now()}`;
+  db.insert(schema.feedback).values({
+    id: feedbackId,
+    utteranceId: utteranceId,
+    hasError: false,
+    original: 'Sentence that has been shadowed',
+    corrected: 'Sentence that has been shadowed',
+    reason: 'Grammar is good',
+    betterNativeAlternative: 'Sentence that has been shadowed',
+    createdAt: new Date(),
+  }).run();
+
   db.insert(schema.shadowingAttempts).values({
     id: shadowingId,
     utteranceId: utteranceId,
@@ -340,12 +352,15 @@ test('CHALLENGE 3B: Deleting session with attached shadowing attempts cascades d
     assert.strictEqual(body.sessionId, fkSessionId);
     assert.strictEqual(body.purged, true);
 
-    // Verify session, utterances, and shadowing attempts were deleted from DB
+    // Verify session, utterances, feedback, and shadowing attempts were deleted from DB
     const survivingSession = db.select().from(schema.sessions).where(eq(schema.sessions.id, fkSessionId)).get();
     assert.strictEqual(survivingSession, undefined, 'Session row must be deleted from DB');
 
     const survivingUtterances = db.select().from(schema.utterances).where(eq(schema.utterances.sessionId, fkSessionId)).all();
     assert.strictEqual(survivingUtterances.length, 0, 'Utterance rows must be purged from DB');
+
+    const survivingFeedback = db.select().from(schema.feedback).where(eq(schema.feedback.id, feedbackId)).get();
+    assert.strictEqual(survivingFeedback, undefined, 'Feedback row must be purged from DB');
 
     const survivingShadowing = db.select().from(schema.shadowingAttempts).where(eq(schema.shadowingAttempts.id, shadowingId)).get();
     assert.strictEqual(survivingShadowing, undefined, 'Shadowing attempt row must be purged from DB');
@@ -357,6 +372,7 @@ test('CHALLENGE 3B: Deleting session with attached shadowing attempts cascades d
       try { fs.unlinkSync(shadowAudioPath); } catch {}
     }
     db.delete(schema.shadowingAttempts).where(eq(schema.shadowingAttempts.id, shadowingId)).run();
+    db.delete(schema.feedback).where(eq(schema.feedback.id, feedbackId)).run();
     db.delete(schema.utterances).where(eq(schema.utterances.id, utteranceId)).run();
     db.delete(schema.sessions).where(eq(schema.sessions.id, fkSessionId)).run();
   }
