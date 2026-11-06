@@ -105,8 +105,16 @@ export function ConversationalPartner({ onAddSRSCard }: ConversationalPartnerPro
 
   // Handle TTS with Acoustic Interlock
   const speakAIText = useCallback((text: string, onComplete?: () => void) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    let completed = false;
+    const finish = () => {
+      if (completed) return;
+      completed = true;
+      stateMachineRef.current?.transition({ type: 'TTS_COMPLETE' });
       onComplete?.();
+    };
+
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text || !text.trim()) {
+      finish();
       return;
     }
 
@@ -124,25 +132,40 @@ export function ConversationalPartner({ onAddSRSCard }: ConversationalPartnerPro
     utterance.rate = 0.95;
     utterance.pitch = 1.0;
 
+    // Safety timeout to prevent UI deadlock if synthesis hangs without firing onend/onerror
+    const safetyMs = Math.max(4000, text.length * 120);
+    const safetyTimer = setTimeout(() => {
+      finish();
+    }, safetyMs);
+
     utterance.onend = () => {
-      stateMachineRef.current?.transition({ type: 'TTS_COMPLETE' });
-      onComplete?.();
+      clearTimeout(safetyTimer);
+      finish();
     };
 
     utterance.onerror = () => {
-      stateMachineRef.current?.transition({ type: 'TTS_COMPLETE' });
-      onComplete?.();
+      clearTimeout(safetyTimer);
+      finish();
     };
 
-    window.speechSynthesis.speak(utterance);
+    try {
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      clearTimeout(safetyTimer);
+      finish();
+    }
   }, []);
 
   // Dispatch turn to server API
   const sendTurnToServer = useCallback(
-    async (userText: string, durationMs?: number) => {
-      stateMachineRef.current?.transition({ type: 'USER_SPEECH_STOP' });
+    async (userText: string, durationMs?: number, explicitHistory?: TurnMessage[]) => {
+      const isInitialTurn = !userText;
+      if (!isInitialTurn) {
+        stateMachineRef.current?.transition({ type: 'USER_SPEECH_STOP' });
+      }
 
-      const currentTurns = [...turns];
+      const historyBase = explicitHistory ?? turns;
+      const currentTurns = [...historyBase];
       if (userText) {
         const userTurn: TurnMessage = {
           id: `turn-user-${Date.now()}`,
@@ -194,10 +217,19 @@ export function ConversationalPartner({ onAddSRSCard }: ConversationalPartnerPro
           };
           setTurns((prev) => [...prev, aiTurn]);
 
-          stateMachineRef.current?.transition({
-            type: 'EVALUATION_COMPLETE',
-            isFinal: data.is_final_turn,
-          });
+          if (isInitialTurn) {
+            // Cleanly sequence initial turn: AI_THINKING -> AI_SPEAKING (via LLM_RESPONSE_READY)
+            // Do NOT dispatch USER_SPEECH_STOP or EVALUATION_COMPLETE while in AI_THINKING
+            stateMachineRef.current?.transition({
+              type: 'LLM_RESPONSE_READY',
+              text: data.ai_speech_text,
+            });
+          } else {
+            stateMachineRef.current?.transition({
+              type: 'EVALUATION_COMPLETE',
+              isFinal: data.is_final_turn,
+            });
+          }
 
           // Play AI speech via TTS
           speakAIText(data.ai_speech_text);
@@ -216,7 +248,7 @@ export function ConversationalPartner({ onAddSRSCard }: ConversationalPartnerPro
   const handleStartSession = useCallback(() => {
     setTurns([]);
     stateMachineRef.current?.transition({ type: 'START_SESSION', topic });
-    sendTurnToServer('');
+    sendTurnToServer('', undefined, []);
   }, [topic, sendTurnToServer]);
 
   // Handle Speech Recognition toggle
@@ -450,6 +482,7 @@ export function ConversationalPartner({ onAddSRSCard }: ConversationalPartnerPro
                       type="button"
                       onClick={() => speakAIText(turn.text)}
                       title="Replay Audio"
+                      aria-label="Replay audio"
                       className="hover:opacity-100 cursor-pointer"
                     >
                       <Volume2 className="w-3.5 h-3.5" />

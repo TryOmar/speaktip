@@ -164,6 +164,38 @@ test('Partner Mode: DialogueStateMachine supports barge-in transition from AI_SP
   sm.dispose();
 });
 
+test('Partner Mode: Dialogue initiation sequence progresses cleanly without deadlock', async () => {
+  const sm = new DialogueStateMachine({ echoGuardMs: 30 });
+
+  // 1. Session start: IDLE -> AI_THINKING
+  sm.transition({ type: 'START_SESSION', topic: 'Hometown' });
+  assert.strictEqual(sm.getState(), 'AI_THINKING');
+  assert.strictEqual(sm.isMuted(), true);
+
+  // Illegal events in AI_THINKING must be ignored without corrupting state
+  sm.transition({ type: 'USER_SPEECH_STOP' });
+  assert.strictEqual(sm.getState(), 'AI_THINKING');
+  sm.transition({ type: 'EVALUATION_COMPLETE', isFinal: false });
+  assert.strictEqual(sm.getState(), 'AI_THINKING');
+
+  // Initial partner greeting arrives: AI_THINKING -> AI_SPEAKING (LLM_RESPONSE_READY)
+  sm.transition({ type: 'LLM_RESPONSE_READY', text: 'Hello! Tell me about where you grew up.' });
+  assert.strictEqual(sm.getState(), 'AI_SPEAKING');
+  assert.strictEqual(sm.isMuted(), true);
+
+  // TTS completes: AI_SPEAKING -> USER_TRANSITION
+  sm.transition({ type: 'TTS_COMPLETE' });
+  assert.strictEqual(sm.getState(), 'USER_TRANSITION');
+  assert.strictEqual(sm.isMuted(), true);
+
+  // Deadband elapses: USER_TRANSITION -> USER_SPEAKING
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.strictEqual(sm.getState(), 'USER_SPEAKING');
+  assert.strictEqual(sm.isMuted(), false);
+  assert.strictEqual(sm.canRecord(), true);
+  sm.dispose();
+});
+
 // ============================================================================
 // PARTNER MODE: API Route Verification
 // ============================================================================

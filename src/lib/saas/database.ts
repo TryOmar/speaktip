@@ -143,6 +143,29 @@ export class DrizzleSessionRepository implements ISessionRepository {
       .run();
   }
 
+  public async deleteSession(sessionId: string, userId: string): Promise<void> {
+    // Cascading delete utterances and session within an atomic transaction
+    db.transaction((tx) => {
+      tx.delete(schema.utterances)
+        .where(
+          and(
+            eq(schema.utterances.sessionId, sessionId),
+            eq(schema.utterances.userId, userId)
+          )
+        )
+        .run();
+
+      tx.delete(schema.sessions)
+        .where(
+          and(
+            eq(schema.sessions.id, sessionId),
+            eq(schema.sessions.userId, userId)
+          )
+        )
+        .run();
+    });
+  }
+
   public async purgeSession(
     sessionId: string,
     userId: string
@@ -158,24 +181,7 @@ export class DrizzleSessionRepository implements ISessionRepository {
       )
       .get();
 
-    // Cascading delete utterances
-    db.delete(schema.utterances)
-      .where(
-        and(
-          eq(schema.utterances.sessionId, sessionId),
-          eq(schema.utterances.userId, userId)
-        )
-      )
-      .run();
-
-    db.delete(schema.sessions)
-      .where(
-        and(
-          eq(schema.sessions.id, sessionId),
-          eq(schema.sessions.userId, userId)
-        )
-      )
-      .run();
+    await this.deleteSession(sessionId, userId);
 
     return { audioUrl: session?.audioUrl ?? null };
   }

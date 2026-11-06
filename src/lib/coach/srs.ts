@@ -1,5 +1,5 @@
 import { db, schema } from '@/db';
-import { eq, and, lte, asc, desc } from 'drizzle-orm';
+import { eq, and, gt, lte, asc, desc } from 'drizzle-orm';
 import crypto from 'crypto';
 
 export interface SM2State {
@@ -30,6 +30,22 @@ export function startOfDay(ms: number): number {
   const d = new Date(ms);
   d.setHours(0, 0, 0, 0);
   return d.getTime();
+}
+
+/**
+ * Calculates next due date using calendar day arithmetic (setDate)
+ * to prevent 23:00 / 01:00 boundary shifts on DST transition days.
+ */
+export function calculateNextDueDate(
+  intervalDays: number,
+  nowMs: number = Date.now()
+): { dueDateMs: number; dueDate: string } {
+  const d = new Date(startOfDay(nowMs));
+  d.setDate(d.getDate() + intervalDays);
+  return {
+    dueDateMs: d.getTime(),
+    dueDate: d.toISOString(),
+  };
 }
 
 /**
@@ -108,9 +124,7 @@ export function calculateSM2(
     }
   }
 
-  const startOfDayMs = startOfDay(nowMs);
-  const dueDateMs = startOfDayMs + newInterval * 86_400_000;
-  const dueDate = new Date(dueDateMs).toISOString();
+  const { dueDateMs, dueDate } = calculateNextDueDate(newInterval, nowMs);
 
   return {
     repetitionNumber: newRepetition,
@@ -202,6 +216,7 @@ export function getDueSRSItems(options: SRSQueueOptions = {}) {
     .where(
       and(
         eq(schema.srsItems.userId, userId),
+        gt(schema.srsItems.repetitionNumber, 0),
         lte(schema.srsItems.dueDate, endOfDayDate)
       )
     )

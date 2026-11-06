@@ -90,6 +90,7 @@ export interface ISessionRepository {
   ensureSession(sessionId: string, userId: string, title?: string): Promise<void>;
   updateSessionAudio(sessionId: string, userId: string, audioUrl: string, durationSeconds?: number): Promise<void>;
   purgeSession(sessionId: string, userId: string): Promise<{ audioUrl: string | null }>;
+  deleteSession(sessionId: string, userId: string): Promise<void>;
 }
 
 export interface ISrsRepository {

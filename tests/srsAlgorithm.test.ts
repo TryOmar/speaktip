@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { NextRequest } from 'next/server';
 import {
   calculateSM2,
+  calculateNextDueDate,
   deriveSRSQuality,
   generateClozePrompt,
   startOfDay,
@@ -176,8 +177,11 @@ test('SRS API: POST create adds item, GET retrieves due cards, POST review sched
   assert.strictEqual(getRes.status, 200);
   const getJson = await getRes.json();
   assert.strictEqual(getJson.success, true);
+  // Repetition 0 items must only appear in newItems and not in dueReviews
   assert.strictEqual(getJson.newItems.length, 1);
   assert.strictEqual(getJson.newItems[0].id, srsItemId);
+  assert.strictEqual(getJson.dueReviews.length, 0, 'New unreviewed items must not be counted in dueReviews');
+  assert.strictEqual(getJson.totalDue, 1, 'Total due must count new card exactly once');
 
   // 3. Submit Review via POST
   const reviewReq = makeRequest('/api/srs', 'POST', {
@@ -191,6 +195,22 @@ test('SRS API: POST create adds item, GET retrieves due cards, POST review sched
   assert.strictEqual(reviewJson.success, true);
   assert.strictEqual(reviewJson.newInterval, 1);
   assert.strictEqual(reviewJson.repetitionNumber, 1);
+});
+
+test('SM-2 Calendar Math: calculateNextDueDate uses calendar day addition to prevent DST boundary shifts', () => {
+  const baseMs = new Date('2026-11-01T00:00:00Z').getTime();
+  const next1 = calculateNextDueDate(1, baseMs);
+  const next6 = calculateNextDueDate(6, baseMs);
+
+  const d1 = new Date(next1.dueDateMs);
+  const d6 = new Date(next6.dueDateMs);
+
+  // Verifies that hour is maintained at local start of day (midnight) across intervals
+  assert.strictEqual(d1.getHours(), 0);
+  assert.strictEqual(d1.getMinutes(), 0);
+  assert.strictEqual(d6.getHours(), 0);
+  assert.strictEqual(d6.getMinutes(), 0);
+  assert.strictEqual(typeof next1.dueDate, 'string');
 });
 
 // ============================================================================

@@ -143,6 +143,40 @@ test('Database Repository: strictly scopes utterances by tenant userId', async (
   assert.strictEqual(starOwn, true);
 });
 
+test('Database Repository: DrizzleSessionRepository purges session and cascading utterances within transaction', async () => {
+  const dbAdapter = new SQLiteDatabaseAdapter();
+  const sessions = dbAdapter.getSessions();
+  const utterances = dbAdapter.getUtterances();
+
+  const userId = `tenant_purge_${Date.now()}`;
+  const sessionId = `sess_purge_${Date.now()}`;
+  const uttId = `utt_purge_${Date.now()}`;
+
+  await sessions.ensureSession(sessionId, userId, 'Purge Test Session');
+  await utterances.createUtterance({
+    id: uttId,
+    userId,
+    sessionId,
+    text: 'Test utterance to be cascaded',
+    createdAt: new Date(),
+  });
+
+  // Verify created
+  const beforeList = await utterances.listByUser(userId);
+  assert.strictEqual(beforeList.items.length, 1);
+
+  // Purge session transactionally
+  const purgeResult = await sessions.purgeSession(sessionId, userId);
+  assert.strictEqual(purgeResult.audioUrl, null);
+
+  // Verify cascaded deletion
+  const afterList = await utterances.listByUser(userId);
+  assert.strictEqual(afterList.items.length, 0);
+
+  // Verify deleteSession method executes safely within transaction
+  await sessions.deleteSession(sessionId, userId);
+});
+
 // ============================================================================
 // AUTH SERVICE ADAPTER TESTS
 // ============================================================================
@@ -190,6 +224,47 @@ test('SupabaseAuthService: decodes bearer JWT and extracts tenant claims', async
   );
 });
 
+test('SupabaseAuthService: rejects expired JWT tokens with 401 and accepts valid future exp', async () => {
+  const auth = new SupabaseAuthService();
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expiredPayload = {
+    sub: 'user_expired',
+    exp: nowSec - 3600, // 1 hour ago
+  };
+  const expiredToken = `header.${Buffer.from(JSON.stringify(expiredPayload)).toString('base64url')}.sig`;
+  const expiredReq = {
+    headers: {
+      get: (h: string) => (h === 'authorization' ? `Bearer ${expiredToken}` : null),
+    },
+  };
+
+  const expiredSession = await auth.getSession(expiredReq);
+  assert.strictEqual(expiredSession, null);
+  await assert.rejects(
+    async () => {
+      await auth.requireSession(expiredReq);
+    },
+    /401 Unauthorized/i
+  );
+
+  // Valid token with future exp
+  const validPayload = {
+    sub: 'user_valid',
+    exp: nowSec + 3600, // 1 hour in future
+  };
+  const validToken = `header.${Buffer.from(JSON.stringify(validPayload)).toString('base64url')}.sig`;
+  const validReq = {
+    headers: {
+      get: (h: string) => (h === 'authorization' ? `Bearer ${validToken}` : null),
+    },
+  };
+
+  const validSession = await auth.getSession(validReq);
+  assert.ok(validSession !== null);
+  assert.strictEqual(validSession.userId, 'user_valid');
+});
+
 test('ClerkAuthService: decodes Clerk token and extracts tenant org claims', async () => {
   const auth = new ClerkAuthService();
 
@@ -212,6 +287,47 @@ test('ClerkAuthService: decodes Clerk token and extracts tenant org claims', asy
   assert.strictEqual(session.userId, 'clerk_user_789');
   assert.strictEqual(session.tenantId, 'org_enterprise_999');
   assert.strictEqual(session.role, 'admin');
+});
+
+test('ClerkAuthService: rejects expired tokens and accepts valid future exp', async () => {
+  const auth = new ClerkAuthService();
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expiredPayload = {
+    sub: 'clerk_expired',
+    exp: nowSec - 300,
+  };
+  const expiredToken = `hdr.${Buffer.from(JSON.stringify(expiredPayload)).toString('base64url')}.sig`;
+  const expiredReq = {
+    headers: {
+      authorization: `Bearer ${expiredToken}`,
+    },
+  };
+
+  const expiredSession = await auth.getSession(expiredReq);
+  assert.strictEqual(expiredSession, null);
+  await assert.rejects(
+    async () => {
+      await auth.requireSession(expiredReq);
+    },
+    /401 Unauthorized/i
+  );
+
+  // Valid token with future exp
+  const validPayload = {
+    sub: 'clerk_valid',
+    exp: nowSec + 3600,
+  };
+  const validToken = `hdr.${Buffer.from(JSON.stringify(validPayload)).toString('base64url')}.sig`;
+  const validReq = {
+    headers: {
+      authorization: `Bearer ${validToken}`,
+    },
+  };
+
+  const validSession = await auth.getSession(validReq);
+  assert.ok(validSession !== null);
+  assert.strictEqual(validSession.userId, 'clerk_valid');
 });
 
 // ============================================================================

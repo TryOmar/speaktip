@@ -73,6 +73,11 @@ export class SupabaseAuthService implements IAuthService {
       const payloadStr = Buffer.from(parts[1], 'base64url').toString('utf8');
       const payload = JSON.parse(payloadStr);
 
+      // Check token expiration claim if present
+      if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+        return null;
+      }
+
       const userId = payload.sub || payload.user_id;
       if (!userId) return null;
 
@@ -119,6 +124,11 @@ export class ClerkAuthService implements IAuthService {
       const parts = token.split('.');
       if (parts.length < 2) return null;
       const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+
+      // Check token expiration claim if present
+      if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+        return null;
+      }
 
       const userId = payload.sub;
       if (!userId) return null;
