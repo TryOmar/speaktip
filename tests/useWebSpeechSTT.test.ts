@@ -608,3 +608,341 @@ test('SpeechRecognitionEngine: onAudioStarted fires only on real audio hardware 
 
   engine.stop();
 });
+
+test('Idle Session Rolling: triggers after idleRollTimeoutMs of silence while quiescent', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    idleRollTimeoutMs: 50,
+    restartDebounceMs: 10,
+  });
+
+  engine.start();
+  assert.strictEqual(instances.length, 1);
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateAudioStart();
+
+  assert.strictEqual(engine.getPhase(), 'live');
+  assert.strictEqual(engine.isQuiescent(), true);
+
+  // Wait past 50ms idleRollTimeout + 15ms restart
+  await new Promise((resolve) => setTimeout(resolve, 80));
+
+  // Old instance aborted and fresh instance created
+  assert.strictEqual(inst1.abortCallCount, 1);
+  assert.ok(instances.length >= 2, 'Expected fresh instance created via proactive idle roll');
+  const inst2 = instances[1];
+  assert.strictEqual(inst2.startCallCount, 1);
+
+  engine.stop();
+});
+
+test('Idle Session Rolling: strictly suppressed when draftText contains words', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    idleRollTimeoutMs: 50,
+    restartDebounceMs: 10,
+  });
+
+  engine.start();
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateAudioStart();
+
+  // Feed interim words into draft
+  inst1.simulateResult([{ transcript: 'this pending draft is unfinalized', isFinal: false }]);
+  assert.strictEqual(engine.getDraftText(), 'this pending draft is unfinalized');
+  assert.strictEqual(engine.isQuiescent(), false);
+
+  // Wait 80ms past 50ms idleRollTimeout
+  await new Promise((resolve) => setTimeout(resolve, 80));
+
+  // Assert: Rolling strictly suppressed while draftText has words!
+  assert.strictEqual(inst1.abortCallCount, 0, 'Rolling must not execute when draftText has words');
+  assert.strictEqual(instances.length, 1);
+
+  // Finalize text so draft clears
+  inst1.simulateResult([{ transcript: 'this pending draft is finalized.', isFinal: true }]);
+  assert.strictEqual(engine.getDraftText(), '');
+  assert.strictEqual(engine.isQuiescent(), true);
+
+  // Wait 80ms for idle roll under clean quiescence
+  await new Promise((resolve) => setTimeout(resolve, 80));
+
+  assert.strictEqual(inst1.abortCallCount, 1, 'Rolling triggers once draftText is quiescent');
+  assert.ok(instances.length >= 2);
+
+  engine.stop();
+});
+
+test('Idle Session Rolling: strictly suppressed when isVoiceActive is true', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    idleRollTimeoutMs: 50,
+    restartDebounceMs: 10,
+  });
+
+  engine.start();
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateAudioStart();
+
+  // User is making sound
+  engine.notifyVoiceActivity(true);
+  assert.strictEqual(engine.getIsVoiceActive(), true);
+  assert.strictEqual(engine.isQuiescent(), false);
+
+  // Wait 80ms past 50ms idleRollTimeout
+  await new Promise((resolve) => setTimeout(resolve, 80));
+
+  // Assert: Rolling strictly suppressed while voice is active
+  assert.strictEqual(inst1.abortCallCount, 0, 'Rolling must not execute while isVoiceActive is true');
+  assert.strictEqual(instances.length, 1);
+
+  // Voice activity ends
+  engine.notifyVoiceActivity(false);
+  assert.strictEqual(engine.getIsVoiceActive(), false);
+
+  // Wait 80ms for quiescent idle roll
+  await new Promise((resolve) => setTimeout(resolve, 80));
+
+  assert.strictEqual(inst1.abortCallCount, 1, 'Rolling triggers once voice activity stops');
+  assert.ok(instances.length >= 2);
+
+  engine.stop();
+});
+
+test('Idle Session Rolling: strictly suppressed when clause timer is pending', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    idleRollTimeoutMs: 40,
+    tier1SilenceFlushMs: 120,
+    tier2SilenceFlushMs: 250,
+    restartDebounceMs: 10,
+  });
+
+  engine.start();
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateAudioStart();
+
+  // Arm clause timer with interim words
+  inst1.simulateResult([{ transcript: 'Testing mic for a moment', isFinal: false }]);
+
+  // Wait 60ms (past 40ms idleRollTimeout, but before 120ms clause timer)
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  // Assert: suppressed because clause timer is pending
+  assert.strictEqual(inst1.abortCallCount, 0, 'Rolling must not execute while clause timer is pending');
+  assert.strictEqual(instances.length, 1);
+
+  engine.stop();
+});
+
+test('Lifelong Deaf Transcriber Auto-Heal: sustained voice energy triggers auto-recovery lifelong at any point', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    coldStartTimeoutMs: 500,
+    deafVoiceTimeoutMs: 40,
+    recoveryCooldownMs: 50,
+    restartDebounceMs: 10,
+  });
+
+  engine.start();
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateAudioStart();
+
+  // Simulate established session with 10 previous results (proves sessionResultCount lockout removed)
+  for (let i = 0; i < 10; i++) {
+    inst1.simulateResult([{ transcript: `Sentence ${i}.`, isFinal: true }]);
+  }
+
+  // First deaf recovery
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 55));
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  assert.strictEqual(inst1.abortCallCount, 1);
+  assert.ok(instances.length >= 2, 'First auto-heal succeeded despite previous results');
+
+  const inst2 = instances[1];
+  inst2.simulateStart();
+  inst2.simulateAudioStart();
+
+  // Emit another result on inst2
+  inst2.simulateResult([{ transcript: 'Continuation sentence.', isFinal: true }]);
+
+  // Wait past 50ms cooldown
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  // Second deaf recovery (proves hasAutoHealedDeafSession lockout removed)
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 55));
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  assert.strictEqual(inst2.abortCallCount, 1);
+  assert.ok(instances.length >= 3, 'Second auto-heal succeeded lifelong without lockout');
+
+  engine.stop();
+});
+
+test('Lifelong Deaf Transcriber Auto-Heal: respects recoveryCooldownMs to prevent rapid cycling', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    deafVoiceTimeoutMs: 30,
+    recoveryCooldownMs: 150,
+    restartDebounceMs: 10,
+  });
+
+  engine.start();
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateAudioStart();
+
+  // Initial deaf recovery
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 45));
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.strictEqual(inst1.abortCallCount, 1);
+  assert.strictEqual(instances.length, 2);
+
+  const inst2 = instances[1];
+  inst2.simulateStart();
+  inst2.simulateAudioStart();
+
+  // Voice active immediately within 150ms cooldown
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 45));
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // Assert: inst2 was NOT aborted because cooldown (150ms) is active!
+  assert.strictEqual(inst2.abortCallCount, 0, 'Auto-recovery must be suppressed during cooldown window');
+  assert.strictEqual(instances.length, 2);
+
+  // Wait out remaining cooldown
+  await new Promise((resolve) => setTimeout(resolve, 120));
+
+  // Voice active again past cooldown
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 45));
+  engine.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // Assert: triggers now that cooldown elapsed
+  assert.strictEqual(inst2.abortCallCount, 1, 'Auto-recovery executes once cooldown has elapsed');
+  assert.strictEqual(instances.length, 3);
+
+  engine.stop();
+});
+
+test('Clean Instance Re-creation: recovery and restart paths discard dead instances without InvalidStateError', async () => {
+  class StrictChromiumMockRecognition extends MockSpeechRecognitionInstance {
+    private hasStartedOnce = false;
+    override start() {
+      if (this.hasStartedOnce) {
+        const err = new Error(
+          "Failed to execute 'start' on 'SpeechRecognition': recognition has already started."
+        );
+        err.name = 'InvalidStateError';
+        throw err;
+      }
+      this.hasStartedOnce = true;
+      super.start();
+    }
+  }
+
+  const instances: StrictChromiumMockRecognition[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new StrictChromiumMockRecognition();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    restartDebounceMs: 10,
+  });
+
+  // 1. Initial start
+  engine.start();
+  assert.strictEqual(instances.length, 1);
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateAudioStart();
+  assert.strictEqual(engine.getPhase(), 'live');
+
+  // 2. Simulate natural session end
+  inst1.simulateEnd();
+  assert.strictEqual(engine.getPhase(), 'recovering');
+
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  // Engine must construct fresh instance 2 without calling start() on instance 1 (which throws InvalidStateError)
+  assert.strictEqual(instances.length, 2, 'Engine must create fresh instance on onend restart');
+  const inst2 = instances[1];
+  assert.strictEqual(inst2.startCallCount, 1);
+
+  inst2.simulateStart();
+  inst2.simulateAudioStart();
+  assert.strictEqual(engine.getPhase(), 'live');
+
+  // 3. Simulate recoverFreshInstance
+  engine.recoverFreshInstance('manual-test');
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  assert.strictEqual(instances.length, 3, 'Engine must create fresh instance on recoverFreshInstance');
+  const inst3 = instances[2];
+  assert.strictEqual(inst3.startCallCount, 1);
+  inst3.simulateStart();
+  assert.strictEqual(engine.getPhase(), 'live');
+
+  engine.stop();
+});

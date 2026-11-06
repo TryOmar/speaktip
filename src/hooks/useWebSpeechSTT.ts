@@ -20,6 +20,9 @@ export interface UseWebSpeechSTTOptions {
   audioLevel?: number;
   coldStartTimeoutMs?: number;
   voiceEnergyTimeoutMs?: number;
+  deafVoiceTimeoutMs?: number;
+  recoveryCooldownMs?: number;
+  idleRollTimeoutMs?: number;
   tier1SilenceFlushMs?: number;
   tier2SilenceFlushMs?: number;
   falseStartSilenceFlushMs?: number;
@@ -60,6 +63,9 @@ export function useWebSpeechSTT({
   audioLevel,
   coldStartTimeoutMs,
   voiceEnergyTimeoutMs,
+  deafVoiceTimeoutMs,
+  recoveryCooldownMs,
+  idleRollTimeoutMs,
   tier1SilenceFlushMs,
   tier2SilenceFlushMs,
   falseStartSilenceFlushMs,
@@ -296,6 +302,9 @@ export function useWebSpeechSTT({
       lang: langRef.current,
       coldStartTimeoutMs,
       voiceEnergyTimeoutMs,
+      deafVoiceTimeoutMs,
+      recoveryCooldownMs,
+      idleRollTimeoutMs,
       tier1SilenceFlushMs,
       tier2SilenceFlushMs,
     });
@@ -305,6 +314,9 @@ export function useWebSpeechSTT({
   }, [
     coldStartTimeoutMs,
     voiceEnergyTimeoutMs,
+    deafVoiceTimeoutMs,
+    recoveryCooldownMs,
+    idleRollTimeoutMs,
     tier1SilenceFlushMs,
     tier2SilenceFlushMs,
     requestWakeLock,
