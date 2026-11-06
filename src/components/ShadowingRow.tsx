@@ -338,30 +338,36 @@ export function ShadowingRow({
     );
     setFinalResult(result);
 
+    let audioResult: { blob: Blob; url: string; mimeType: string } | null = null;
+    try {
+      audioResult = await stopRecordingRef.current();
+    } catch (error) {
+      console.warn('Could not seal the shadow attempt audio:', error);
+    }
+
     if (utteranceId) {
       setSavedScore({
         accuracyPercent: result.accuracyPercent,
         isPassed: result.isPassed,
       });
+
+      const formData = new FormData();
+      formData.append('utteranceId', utteranceId);
+      formData.append('targetText', targetTextRef.current);
+      formData.append('spokenText', spokenTextRef.current);
+      formData.append('accuracyPercent', String(result.accuracyPercent));
+      formData.append('isPassed', String(result.isPassed));
+      formData.append('missingWordsCount', String(result.missingCount));
+      formData.append('wrongWordsCount', String(result.wrongCount));
+      if (audioResult?.blob && audioResult.blob.size > 0) {
+        const ext = audioResult.mimeType?.includes('mp4') ? 'mp4' : 'webm';
+        formData.append('audio', audioResult.blob, `shadow_${Date.now()}.${ext}`);
+      }
+
       void fetch('/api/shadowing', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          utteranceId,
-          targetText: targetTextRef.current,
-          spokenText: spokenTextRef.current,
-          accuracyPercent: result.accuracyPercent,
-          isPassed: result.isPassed,
-          missingWordsCount: result.missingCount,
-          wrongWordsCount: result.wrongCount,
-        }),
+        body: formData,
       }).catch((err) => console.warn('Could not persist shadowing attempt:', err));
-    }
-
-    try {
-      await stopRecordingRef.current();
-    } catch (error) {
-      console.warn('Could not seal the shadow attempt audio:', error);
     }
 
     updatePhase('idle');

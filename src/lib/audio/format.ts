@@ -5,8 +5,8 @@
 
 export const MAX_RECORDING_BYTES = 25 * 1024 * 1024; // 25 MB
 
-/** `rec_<epoch-ms>_<8 hex chars>` — the only accepted recording id shape. */
-export const RECORDING_ID_PATTERN = /^rec_\d{10,}_[a-f0-9]{8}$/;
+/** `(rec|shadow)_<epoch-ms>_<8 hex chars>` — accepted recording id shape. */
+export const RECORDING_ID_PATTERN = /^(?:rec|shadow)_\d{10,}_[a-f0-9]{8}$/;
 
 export type AudioExtension = 'webm' | 'ogg' | 'mp4';
 
@@ -65,9 +65,9 @@ export function sanitizeRecordingId(id: string | null | undefined): string | nul
   return RECORDING_ID_PATTERN.test(candidate) ? candidate : null;
 }
 
-/** `/api/recordings/rec_...` -> `rec_...` */
+/** `/api/recordings/(rec|shadow)_...` -> `(rec|shadow)_...` */
 export function recordingIdFromUrl(url: string | null | undefined): string | null {
   if (!url) return null;
-  const match = /\/api\/recordings\/(rec_[A-Za-z0-9_]+)/.exec(url);
+  const match = /\/api\/recordings\/((?:rec|shadow)_[A-Za-z0-9_]+)/.exec(url);
   return match ? sanitizeRecordingId(match[1]) : null;
 }

@@ -77,6 +77,7 @@ sqlite.exec(`
     is_passed INTEGER NOT NULL,
     missing_words_count INTEGER DEFAULT 0,
     wrong_words_count INTEGER DEFAULT 0,
+    audio_url TEXT,
     created_at INTEGER NOT NULL
   );
 
@@ -107,6 +108,11 @@ try {
   }
   if (!sessionsCols.includes('duration_seconds')) {
     sqlite.exec('ALTER TABLE sessions ADD COLUMN duration_seconds INTEGER;');
+  }
+
+  const shadowingCols = (sqlite.pragma('table_info(shadowing_attempts)') as SqliteColumnInfo[]).map((c) => c.name);
+  if (!shadowingCols.includes('audio_url')) {
+    sqlite.exec('ALTER TABLE shadowing_attempts ADD COLUMN audio_url TEXT;');
   }
 } catch (migErr) {
   console.warn('Migration note:', migErr);

@@ -54,5 +54,6 @@ export const shadowingAttempts = sqliteTable('shadowing_attempts', {
   isPassed: integer('is_passed', { mode: 'boolean' }).notNull(),
   missingWordsCount: integer('missing_words_count').default(0),
   wrongWordsCount: integer('wrong_words_count').default(0),
+  audioUrl: text('audio_url'),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
 });

@@ -170,7 +170,13 @@ export function listReferencedRecordingIds(): Set<string> {
     .where(isNotNull(schema.utterances.audioUrl))
     .all();
 
-  for (const row of [...sessionUrls, ...utteranceUrls]) {
+  const shadowingUrls = db
+    .select({ url: schema.shadowingAttempts.audioUrl })
+    .from(schema.shadowingAttempts)
+    .where(isNotNull(schema.shadowingAttempts.audioUrl))
+    .all();
+
+  for (const row of [...sessionUrls, ...utteranceUrls, ...shadowingUrls]) {
     const id = recordingIdFromUrl(row.url);
     if (id) ids.add(id);
   }

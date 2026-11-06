@@ -142,7 +142,9 @@ export function useWebSpeechSTT({
   // Audio level voice-activity monitoring
   useEffect(() => {
     if (typeof audioLevel === 'number') {
-      engineRef.current?.notifyVoiceActivity(audioLevel > 0.08);
+      const active = audioLevel > 0.08;
+      engineRef.current?.notifyVoiceActivity(active);
+      gateRef.current?.notifyVoiceActivity(active);
     }
   }, [audioLevel]);
 
@@ -181,7 +183,9 @@ export function useWebSpeechSTT({
         }
         const avg = sum / dataArray.length;
         const normalized = avg / 128.0;
-        engineRef.current?.notifyVoiceActivity(normalized > 0.08);
+        const isVoiceActive = normalized > 0.08;
+        engineRef.current?.notifyVoiceActivity(isVoiceActive);
+        gateRef.current?.notifyVoiceActivity(isVoiceActive);
 
         if (isMounted) {
           animFrame = requestAnimationFrame(checkEnergy);

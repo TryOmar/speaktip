@@ -158,3 +158,51 @@ test('FalseStartGate: Consecutive single words under length 2 stay held until pa
   assert.strictEqual(emitted.length, 1);
   assert.strictEqual(emitted[0].text, 'Well now');
 });
+
+test('FalseStartGate: Adaptive silence flush triggers within configured adaptive silence window', async () => {
+  const emitted: EmittedUtterance[] = [];
+  const drafts: string[] = [];
+
+  const gate = new FalseStartGate({
+    onEmit: (text, startMs, endMs) => emitted.push({ text, startMs, endMs }),
+    onDraftChange: (d) => drafts.push(d),
+    silenceTimeoutMs: 5000,
+    adaptiveSilenceMs: 60,
+  });
+
+  gate.handleUtterance('Hey you', 0, 300);
+  assert.strictEqual(emitted.length, 0);
+
+  // Inactive voice triggers adaptive flush in 60ms instead of waiting 5000ms
+  await new Promise((resolve) => setTimeout(resolve, 90));
+
+  assert.strictEqual(emitted.length, 1);
+  assert.strictEqual(emitted[0].text, 'Hey you');
+  assert.strictEqual(gate.hasPending(), false);
+});
+
+test('FalseStartGate: Voice activity prevents premature adaptive flush and notifies silence transitions', async () => {
+  const emitted: EmittedUtterance[] = [];
+
+  const gate = new FalseStartGate({
+    onEmit: (text) => emitted.push({ text }),
+    onDraftChange: () => {},
+    silenceTimeoutMs: 5000,
+    adaptiveSilenceMs: 60,
+  });
+
+  gate.handleUtterance('Hold on');
+  assert.strictEqual(emitted.length, 0);
+
+  // User speaks: notify voice activity active
+  gate.notifyVoiceActivity(true);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.strictEqual(emitted.length, 0, 'Should not flush while voice is active');
+
+  // Voice drops below threshold
+  gate.notifyAudioLevel(0.02, 0.08); // level < threshold -> false
+  await new Promise((resolve) => setTimeout(resolve, 90));
+
+  assert.strictEqual(emitted.length, 1);
+  assert.strictEqual(emitted[0].text, 'Hold on');
+});

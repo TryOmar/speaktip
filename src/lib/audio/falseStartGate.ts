@@ -2,6 +2,7 @@ export interface FalseStartGateOptions {
   onEmit: (text: string, startMs?: number, endMs?: number) => void;
   onDraftChange: (draft: string) => void;
   silenceTimeoutMs?: number;
+  adaptiveSilenceMs?: number;
 }
 
 /**
@@ -15,15 +16,19 @@ export class FalseStartGate {
   private pendingStartMs: number | null = null;
   private pendingEndMs: number | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private adaptiveTimer: ReturnType<typeof setTimeout> | null = null;
   private isIntentActive = true;
+  private isVoiceActive = false;
   private readonly onEmit: (text: string, startMs?: number, endMs?: number) => void;
   private readonly onDraftChange: (draft: string) => void;
   private readonly silenceTimeoutMs: number;
+  private readonly adaptiveSilenceMs: number;
 
   constructor(options: FalseStartGateOptions) {
     this.onEmit = options.onEmit;
     this.onDraftChange = options.onDraftChange;
     this.silenceTimeoutMs = options.silenceTimeoutMs ?? 4000;
+    this.adaptiveSilenceMs = options.adaptiveSilenceMs ?? 1200;
   }
 
   public setIntentActive(active: boolean): void {
@@ -43,6 +48,34 @@ export class FalseStartGate {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.clearAdaptiveTimer();
+  }
+
+  public clearAdaptiveTimer(): void {
+    if (this.adaptiveTimer) {
+      clearTimeout(this.adaptiveTimer);
+      this.adaptiveTimer = null;
+    }
+  }
+
+  private armAdaptiveTimer(): void {
+    this.clearAdaptiveTimer();
+    this.adaptiveTimer = setTimeout(() => {
+      this.flush();
+    }, this.adaptiveSilenceMs);
+  }
+
+  public notifyVoiceActivity(isSpeaking: boolean): void {
+    this.isVoiceActive = isSpeaking;
+    if (isSpeaking) {
+      this.clearAdaptiveTimer();
+    } else if (this.hasPending() && this.isIntentActive && !this.adaptiveTimer) {
+      this.armAdaptiveTimer();
+    }
+  }
+
+  public notifyAudioLevel(level: number, threshold = 0.08): void {
+    this.notifyVoiceActivity(level > threshold);
   }
 
   public flush(fallbackEndMs?: number): void {
@@ -95,6 +128,10 @@ export class FalseStartGate {
         this.timer = setTimeout(() => {
           this.flush();
         }, this.silenceTimeoutMs);
+
+        if (!this.isVoiceActive) {
+          this.armAdaptiveTimer();
+        }
         return;
       }
 
@@ -114,6 +151,10 @@ export class FalseStartGate {
       this.timer = setTimeout(() => {
         this.flush();
       }, this.silenceTimeoutMs);
+
+      if (!this.isVoiceActive) {
+        this.armAdaptiveTimer();
+      }
       return;
     }
 
@@ -132,6 +173,9 @@ export class FalseStartGate {
       this.timer = setTimeout(() => {
         this.flush();
       }, this.silenceTimeoutMs);
+      if (!this.isVoiceActive) {
+        this.armAdaptiveTimer();
+      }
     }
 
     const fullDraft = this.pendingPrefix
@@ -151,5 +195,6 @@ export class FalseStartGate {
     this.pendingStartMs = null;
     this.pendingEndMs = null;
     this.isIntentActive = true;
+    this.isVoiceActive = false;
   }
 }

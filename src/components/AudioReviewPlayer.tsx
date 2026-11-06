@@ -182,6 +182,16 @@ export const AudioReviewPlayer = forwardRef<
     }
   };
 
+  const handleMarkerClick = (startMs: number) => {
+    const targetSec = startMs / 1000;
+    if (audioRef.current) {
+      audioRef.current.currentTime = targetSec;
+      setCurrentTime(targetSec);
+      setSegmentEndSec(null);
+      onTimeUpdate?.(targetSec);
+    }
+  };
+
   const cycleSpeed = () => {
     const currentIndex = speedOptions.indexOf(playbackRate);
     const nextIndex = (currentIndex + 1) % speedOptions.length;
@@ -280,19 +290,25 @@ export const AudioReviewPlayer = forwardRef<
                 100,
                 Math.max(0, (marker.startMs / 1000 / effectiveDuration) * 100)
               );
+              const label =
+                marker.label ||
+                (marker.hasError ? 'Correction' : 'Accurate sentence');
               return (
-                <div
-                  key={idx}
-                  style={{ left: `${markerPercent}%` }}
-                  title={
-                    marker.label ||
-                    (marker.hasError ? 'Correction' : 'Accurate sentence')
-                  }
-                  className={cn(
-                    'pointer-events-none absolute top-1/2 h-2.5 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full z-0 transition-opacity',
-                    marker.hasError ? 'bg-negative' : 'bg-positive'
-                  )}
-                />
+                <Tooltip key={idx} content={label}>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleMarkerClick(marker.startMs);
+                    }}
+                    style={{ left: `${markerPercent}%` }}
+                    aria-label={`Jump to sentence at ${formatTime(marker.startMs / 1000)}: ${label}`}
+                    className={cn(
+                      'absolute top-1/2 h-3.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full z-20 cursor-pointer hover:scale-125 transition-all focus:outline-none focus:ring-1 focus:ring-[var(--vc-focus)]',
+                      marker.hasError ? 'bg-negative' : 'bg-positive'
+                    )}
+                  />
+                </Tooltip>
               );
             })}
 

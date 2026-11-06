@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Info, Mic } from 'lucide-react';
+import Link from 'next/link';
+import { AlertCircle, Info, Mic, Sparkles } from 'lucide-react';
 import { useWebSpeechSTT } from '@/hooks/useWebSpeechSTT';
 import { useVoiceRecorder } from '@/hooks/useVoiceRecorder';
 import { useTTS } from '@/components/TTSProvider';
@@ -110,6 +111,7 @@ export default function PracticePage() {
   const tts = useTTS();
 
   const [recorderWarningBanner, setRecorderWarningBanner] = useState<string | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
 
   const practiceModeRef = useRef(false);
   const mainSessionPausedRef = useRef(false);
@@ -121,15 +123,31 @@ export default function PracticePage() {
   useEffect(() => {
     fetch('/api/settings')
       .then((res) => res.json())
-      .then(() => {
+      .then((data) => {
+        let hasLocalKey = false;
         if (typeof window !== 'undefined') {
-          const savedKey = localStorage.getItem('voice_coach_groq_api_key');
+          const savedKey = localStorage.getItem('voice_coach_groq_api_key')?.trim();
           if (savedKey) {
             setApiKey(savedKey);
+            hasLocalKey = true;
           }
         }
+        const hasGroq = Boolean(data?.hasGroqKey) || hasLocalKey;
+        const hasOllama = Boolean(data?.hasOllama);
+        setShowOnboarding(!hasGroq && !hasOllama);
       })
-      .catch((err) => console.warn('Could not sync settings:', err));
+      .catch((err) => {
+        console.warn('Could not sync settings:', err);
+        if (typeof window !== 'undefined') {
+          const savedKey = localStorage.getItem('voice_coach_groq_api_key')?.trim();
+          if (savedKey) {
+            setApiKey(savedKey);
+            setShowOnboarding(false);
+            return;
+          }
+        }
+        setShowOnboarding(true);
+      });
 
     if (!sessionIdRef.current) {
       sessionIdRef.current = `sess_${Date.now()}`;
@@ -829,6 +847,39 @@ export default function PracticePage() {
           Record a take, review each sentence, then shadow the native phrasing.
         </p>
       </div>
+
+      {showOnboarding && (
+        <div
+          role="region"
+          aria-label="First-time setup guidance"
+          className="mt-4 flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/10 p-3.5 text-xs text-ink sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-2.5">
+            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <div>
+              <p className="font-semibold text-ink">Welcome to Voice Coach!</p>
+              <p className="mt-0.5 text-muted">
+                Configure a Groq API key or connect local Ollama in Settings to enable real-time coaching.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/settings"
+              className="inline-flex items-center justify-center rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-ink shadow-sm transition-opacity hover:opacity-90"
+            >
+              Open Settings
+            </Link>
+            <button
+              type="button"
+              onClick={() => setShowOnboarding(false)}
+              className="inline-flex items-center justify-center rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-ground hover:text-ink"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="mt-4 sm:mt-5">
         <StudioControlBar

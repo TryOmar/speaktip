@@ -77,3 +77,11 @@ test('Settings API: handles empty string GROQ_API_KEY safely', async () => {
     process.env.GROQ_API_KEY = originalKey;
   }
 });
+
+test('Settings API: returns hasOllama as boolean indicating local Ollama availability', async () => {
+  const response = await GET();
+  assert.strictEqual(response.status, 200);
+
+  const data = await response.json();
+  assert.strictEqual(typeof data.hasOllama, 'boolean');
+});

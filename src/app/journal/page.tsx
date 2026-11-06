@@ -13,12 +13,15 @@ import {
   Play,
   Search,
   Star,
+  Trash2,
+  Volume2,
 } from 'lucide-react';
 import { IconButton } from '@/components/ui/IconButton';
 import { EqBars } from '@/components/ui/EqBars';
 import { cn } from '@/lib/cn';
 
 interface JournalEntry {
+  sessionId?: string | null;
   utteranceId: string;
   text: string;
   isStarred: boolean;
@@ -40,6 +43,7 @@ interface JournalEntry {
     bestAccuracy: number;
     isPassed: boolean;
     attemptsCount: number;
+    audioUrl?: string | null;
   } | null;
 }
 
@@ -66,9 +70,13 @@ function formatOffset(ms: number | null | undefined): string {
 export default function JournalPage() {
   const [entries, setEntries] = useState<JournalEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [starredOnly, setStarredOnly] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
 
   // Audio playback
   const [playingUtteranceId, setPlayingUtteranceId] = useState<string | null>(
@@ -77,12 +85,20 @@ export default function JournalPage() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioStopTimerRef = useRef<NodeJS.Timeout | null>(null);
 
+  // Playing shadowing audio take
+  const [playingShadowingId, setPlayingShadowingId] = useState<string | null>(null);
+  const shadowingAudioRef = useRef<HTMLAudioElement | null>(null);
+
   useEffect(() => {
     return () => {
       if (audioStopTimerRef.current) clearTimeout(audioStopTimerRef.current);
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current = null;
+      }
+      if (shadowingAudioRef.current) {
+        shadowingAudioRef.current.pause();
+        shadowingAudioRef.current = null;
       }
     };
   }, []);
@@ -132,17 +148,42 @@ export default function JournalPage() {
     };
   };
 
+  const playShadowingAudio = (audioUrl: string, utteranceId: string) => {
+    if (playingShadowingId === utteranceId) {
+      shadowingAudioRef.current?.pause();
+      setPlayingShadowingId(null);
+      return;
+    }
+    if (!shadowingAudioRef.current) {
+      shadowingAudioRef.current = new Audio();
+    }
+    const audio = shadowingAudioRef.current;
+    audio.src = audioUrl;
+    audio.currentTime = 0;
+    audio
+      .play()
+      .then(() => setPlayingShadowingId(utteranceId))
+      .catch((err) => {
+        console.warn('Could not play shadowing audio:', err);
+        setPlayingShadowingId(null);
+      });
+    audio.onended = () => setPlayingShadowingId(null);
+  };
+
   const fetchEntries = useCallback(async () => {
     try {
       setLoading(true);
       const params = new URLSearchParams();
       if (search) params.append('q', search);
       if (starredOnly) params.append('starred', 'true');
+      params.append('limit', '50');
 
       const res = await fetch(`/api/journal?${params.toString()}`);
       const data = await res.json();
       if (data.success) {
         setEntries(data.data || []);
+        setHasMore(Boolean(data.hasMore));
+        setNextCursor(data.nextCursor ?? null);
       }
     } catch (err) {
       console.error('Failed to fetch journal:', err);
@@ -150,6 +191,56 @@ export default function JournalPage() {
       setLoading(false);
     }
   }, [search, starredOnly]);
+
+  const handleLoadMore = async () => {
+    if (!nextCursor || loadingMore) return;
+    try {
+      setLoadingMore(true);
+      const params = new URLSearchParams();
+      if (search) params.append('q', search);
+      if (starredOnly) params.append('starred', 'true');
+      params.append('cursor', nextCursor);
+      params.append('limit', '50');
+
+      const res = await fetch(`/api/journal?${params.toString()}`);
+      const data = await res.json();
+      if (data.success) {
+        setEntries((prev) => [...prev, ...(data.data || [])]);
+        setHasMore(Boolean(data.hasMore));
+        setNextCursor(data.nextCursor ?? null);
+      }
+    } catch (err) {
+      console.error('Failed to load more journal entries:', err);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const handleDeleteSession = async (sessionId: string) => {
+    if (!sessionId) return;
+    const confirmed = window.confirm(
+      'Are you sure you want to delete this session and its audio recording? This action cannot be undone.'
+    );
+    if (!confirmed) return;
+
+    try {
+      setDeletingSessionId(sessionId);
+      const res = await fetch(`/api/journal?sessionId=${encodeURIComponent(sessionId)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (data.success) {
+        setEntries((prev) => prev.filter((item) => item.sessionId !== sessionId));
+      } else {
+        alert(data.error || 'Failed to delete session');
+      }
+    } catch (err) {
+      console.error('Failed to delete session:', err);
+      alert('Network error while deleting session');
+    } finally {
+      setDeletingSessionId(null);
+    }
+  };
 
   useEffect(() => {
     const timeout = setTimeout(() => {
@@ -401,17 +492,49 @@ export default function JournalPage() {
                       )}
 
                       {entry.shadowing ? (
-                        <span
-                          className={cn(
-                            'rounded-sm px-1.5 py-0.5 text-[10px] font-medium leading-4',
-                            entry.shadowing.isPassed
-                              ? 'bg-positive-tint text-positive'
-                              : 'bg-warning-tint text-warning'
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={cn(
+                              'rounded-sm px-1.5 py-0.5 text-[10px] font-medium leading-4',
+                              entry.shadowing.isPassed
+                                ? 'bg-positive-tint text-positive'
+                                : 'bg-warning-tint text-warning'
+                            )}
+                            title={`${entry.shadowing.attemptsCount} practice attempts recorded`}
+                          >
+                            Shadowed {entry.shadowing.bestAccuracy}%
+                          </span>
+                          {entry.shadowing.audioUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                playShadowingAudio(
+                                  entry.shadowing!.audioUrl!,
+                                  entry.utteranceId
+                                )
+                              }
+                              aria-label={
+                                playingShadowingId === entry.utteranceId
+                                  ? 'Pause shadow take'
+                                  : 'Play shadow take'
+                              }
+                              title="Replay shadowing recording"
+                              className={cn(
+                                'flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+                                playingShadowingId === entry.utteranceId
+                                  ? 'bg-positive text-positive-ink'
+                                  : 'bg-surface2 text-ink hover:bg-rule'
+                              )}
+                            >
+                              {playingShadowingId === entry.utteranceId ? (
+                                <Pause className="h-3 w-3" />
+                              ) : (
+                                <Volume2 className="h-3 w-3" />
+                              )}
+                              <span>Replay</span>
+                            </button>
                           )}
-                          title={`${entry.shadowing.attemptsCount} practice attempts recorded`}
-                        >
-                          Shadowed {entry.shadowing.bestAccuracy}%
-                        </span>
+                        </div>
                       ) : entry.hasError ? (
                         <span className="rounded-sm bg-surface2 px-1.5 py-0.5 text-[10px] text-faint">
                           Not practiced
@@ -464,6 +587,17 @@ export default function JournalPage() {
                           toggleStar(entry.utteranceId, entry.isStarred)
                         }
                       />
+                      {entry.sessionId && (
+                        <IconButton
+                          label="Delete session"
+                          icon={Trash2}
+                          tone="negative"
+                          active={deletingSessionId === entry.sessionId}
+                          onClick={() =>
+                            handleDeleteSession(entry.sessionId!)
+                          }
+                        />
+                      )}
                     </div>
                   </header>
 
@@ -496,6 +630,26 @@ export default function JournalPage() {
                 </article>
               );
             })}
+
+            {hasMore && (
+              <div className="flex justify-center pt-4 pb-2">
+                <button
+                  type="button"
+                  onClick={handleLoadMore}
+                  disabled={loadingMore}
+                  className="flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface2 disabled:opacity-50"
+                >
+                  {loadingMore ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>Loading more entries...</span>
+                    </>
+                  ) : (
+                    <span>Load more entries</span>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

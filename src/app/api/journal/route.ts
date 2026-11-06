@@ -3,7 +3,7 @@ import { db, schema } from '@/db';
 import { purgeSession } from '@/db/recordings';
 import { recordingIdFromUrl } from '@/lib/audio/format';
 import { removeRecordingFile } from '@/lib/audio/storage';
-import { desc, eq, and, like, isNotNull, sql } from 'drizzle-orm';
+import { desc, eq, and, like, isNotNull, sql, lt } from 'drizzle-orm';
 
 export async function GET(req: NextRequest) {
   try {
@@ -11,9 +11,26 @@ export async function GET(req: NextRequest) {
     const search = searchParams.get('q') || '';
     const starredOnly = searchParams.get('starred') === 'true';
     const limit = parseInt(searchParams.get('limit') || '100', 10);
+    const cursor = searchParams.get('cursor');
+    const cursorDate = cursor
+      ? (!isNaN(Number(cursor)) ? new Date(Number(cursor)) : new Date(cursor))
+      : null;
+
+    if (limit <= 0) {
+      return NextResponse.json({
+        success: true,
+        count: 0,
+        hasMore: false,
+        nextCursor: null,
+        data: [],
+      });
+    }
+
+    const queryLimit = limit + 1;
 
     const rows = db
       .select({
+        sessionId: schema.utterances.sessionId,
         utteranceId: schema.utterances.id,
         text: schema.utterances.text,
         isStarred: schema.utterances.isStarred,
@@ -39,12 +56,18 @@ export async function GET(req: NextRequest) {
       .where(
         and(
           starredOnly ? eq(schema.utterances.isStarred, true) : undefined,
-          search ? like(schema.utterances.text, `%${search}%`) : undefined
+          search ? like(schema.utterances.text, `%${search}%`) : undefined,
+          cursorDate && !isNaN(cursorDate.getTime()) ? lt(schema.utterances.createdAt, cursorDate) : undefined
         )
       )
       .orderBy(desc(schema.utterances.createdAt))
-      .limit(limit)
+      .limit(queryLimit)
       .all();
+
+    const hasMore = rows.length > limit;
+    const pagedRows = hasMore ? rows.slice(0, limit) : rows;
+    const lastRow = pagedRows[pagedRows.length - 1];
+    const nextCursor = hasMore && lastRow ? new Date(lastRow.createdAt).toISOString() : null;
 
     // Attach best shadowing attempt per utterance in O(1) time
     const shadowingBestRes = db
@@ -53,6 +76,7 @@ export async function GET(req: NextRequest) {
         bestAccuracy: sql<number>`max(${schema.shadowingAttempts.accuracyPercent})`,
         anyPassed: sql<number>`max(case when ${schema.shadowingAttempts.isPassed} = 1 then 1 else 0 end)`,
         attemptsCount: sql<number>`count(*)`,
+        audioUrl: sql<string | null>`max(case when ${schema.shadowingAttempts.audioUrl} is not null then ${schema.shadowingAttempts.audioUrl} else null end)`,
       })
       .from(schema.shadowingAttempts)
       .groupBy(schema.shadowingAttempts.utteranceId)
@@ -60,22 +84,29 @@ export async function GET(req: NextRequest) {
 
     const shadowingMap = new Map<
       string,
-      { bestAccuracy: number; isPassed: boolean; attemptsCount: number }
+      { bestAccuracy: number; isPassed: boolean; attemptsCount: number; audioUrl: string | null }
     >();
     for (const s of shadowingBestRes) {
       shadowingMap.set(s.utteranceId, {
         bestAccuracy: s.bestAccuracy,
         isPassed: s.anyPassed === 1,
         attemptsCount: s.attemptsCount,
+        audioUrl: s.audioUrl ?? null,
       });
     }
 
-    const data = rows.map((r) => ({
+    const data = pagedRows.map((r) => ({
       ...r,
       shadowing: shadowingMap.get(r.utteranceId) ?? null,
     }));
 
-    return NextResponse.json({ success: true, count: data.length, data });
+    return NextResponse.json({
+      success: true,
+      count: data.length,
+      hasMore,
+      nextCursor,
+      data,
+    });
   } catch (error: unknown) {
     console.error('API /api/journal error:', error);
     const message = error instanceof Error ? error.message : 'Internal server error';

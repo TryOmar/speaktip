@@ -86,7 +86,7 @@ export function listRecordingFiles(): RecordingFile[] {
   const files: RecordingFile[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isFile()) continue;
-    const match = /^(rec_[A-Za-z0-9_]+)\.([A-Za-z0-9]+)$/.exec(entry.name);
+    const match = /^((?:rec|shadow)_[A-Za-z0-9_]+)\.([A-Za-z0-9]+)$/.exec(entry.name);
     if (!match) continue;
 
     const id = sanitizeRecordingId(match[1]);
