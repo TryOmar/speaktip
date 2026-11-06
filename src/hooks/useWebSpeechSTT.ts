@@ -174,18 +174,24 @@ export function useWebSpeechSTT({
       source.connect(analyser);
       const dataArray = new Uint8Array(analyser.frequencyBinCount);
 
-      const checkEnergy = () => {
+      let lastCheckMs = 0;
+      const checkEnergy = (timestamp: number) => {
         if (!isMounted || !analyser) return;
-        analyser.getByteFrequencyData(dataArray);
-        let sum = 0;
-        for (let i = 0; i < dataArray.length; i++) {
-          sum += dataArray[i];
+
+        // Throttle frequency check to ~16 FPS (60ms) to save CPU and eliminate main-thread lag
+        if (timestamp - lastCheckMs >= 60) {
+          lastCheckMs = timestamp;
+          analyser.getByteFrequencyData(dataArray);
+          let sum = 0;
+          for (let i = 0; i < dataArray.length; i++) {
+            sum += dataArray[i];
+          }
+          const avg = sum / dataArray.length;
+          const normalized = avg / 128.0;
+          const isVoiceActive = normalized > 0.08;
+          engineRef.current?.notifyVoiceActivity(isVoiceActive);
+          gateRef.current?.notifyVoiceActivity(isVoiceActive);
         }
-        const avg = sum / dataArray.length;
-        const normalized = avg / 128.0;
-        const isVoiceActive = normalized > 0.08;
-        engineRef.current?.notifyVoiceActivity(isVoiceActive);
-        gateRef.current?.notifyVoiceActivity(isVoiceActive);
 
         if (isMounted) {
           animFrame = requestAnimationFrame(checkEnergy);
