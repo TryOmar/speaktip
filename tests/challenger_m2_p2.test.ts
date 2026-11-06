@@ -21,6 +21,8 @@ import {
 import {
   DrizzleUtteranceRepository,
 } from '../src/lib/saas/database';
+import { db, schema } from '../src/db';
+import { inArray, eq } from 'drizzle-orm';
 
 // ============================================================================
 // AREA 1: SM-2 SPACED REPETITION ALGORITHM EMPIRICAL STRESS TESTS
@@ -547,104 +549,110 @@ test('DrizzleUtteranceRepository Isolation: strictly isolates queries and mutati
   const userBeta = `challenger_tenant_beta_${Date.now()}`;
   const userGamma = `challenger_tenant_gamma_${Date.now()}`;
 
-  // Seed 3 utterances for User Alpha
-  const alphaIds: string[] = [];
-  for (let i = 1; i <= 3; i++) {
-    const id = `utt_alpha_${i}_${Date.now()}`;
-    alphaIds.push(id);
-    await repo.createUtterance({
-      id,
-      userId: userAlpha,
-      text: `User Alpha confidential text clause ${i}`,
-      createdAt: new Date(Date.now() - i * 1000),
-    });
-  }
-
-  // Seed 2 utterances for User Beta
-  const betaIds: string[] = [];
-  for (let i = 1; i <= 2; i++) {
-    const id = `utt_beta_${i}_${Date.now()}`;
-    betaIds.push(id);
-    await repo.createUtterance({
-      id,
-      userId: userBeta,
-      text: `User Beta private financial clause ${i}`,
-      createdAt: new Date(Date.now() - i * 1000),
-    });
-  }
-
-  // 1. Query Isolation: Alpha cannot see Beta's records
-  const alphaList = await repo.listByUser(userAlpha);
-  assert.strictEqual(alphaList.items.length, 3, 'Alpha should only see 3 items');
-  for (const item of alphaList.items) {
-    assert.strictEqual(item.userId, userAlpha, 'Alpha list must only contain Alpha items');
-    assert.ok(!betaIds.includes(item.id), 'Alpha must not see any Beta items');
-  }
-
-  // 2. Query Isolation: Beta cannot see Alpha's records
-  const betaList = await repo.listByUser(userBeta);
-  assert.strictEqual(betaList.items.length, 2, 'Beta should only see 2 items');
-  for (const item of betaList.items) {
-    assert.strictEqual(item.userId, userBeta, 'Beta list must only contain Beta items');
-    assert.ok(!alphaIds.includes(item.id), 'Beta must not see any Alpha items');
-  }
-
-  // 3. Query Isolation: Gamma (empty tenant) sees 0 items
-  const gammaList = await repo.listByUser(userGamma);
-  assert.strictEqual(gammaList.items.length, 0, 'Gamma should see 0 items');
-
-  // 4. Mutation Cross-Tenant Attack: Alpha tries to star Beta's utterance
-  const targetBetaUtt = betaIds[0];
-  const unauthorizedStarResult = await repo.setStarred(targetBetaUtt, userAlpha, true);
-  assert.strictEqual(
-    unauthorizedStarResult,
-    false,
-    'Cross-tenant setStarred must return false and fail to modify'
-  );
-
-  // Verify Beta's record remained unstarred
-  const betaCheck = await repo.listByUser(userBeta);
-  const targetItem = betaCheck.items.find((it) => it.id === targetBetaUtt);
-  assert.strictEqual(targetItem?.isStarred, false, 'Beta record must remain unstarred');
-
-  // 5. Authorized Mutation: Beta stars own utterance
-  const authorizedStarResult = await repo.setStarred(targetBetaUtt, userBeta, true);
-  assert.strictEqual(authorizedStarResult, true, 'Authorized setStarred must succeed');
-  const betaCheck2 = await repo.listByUser(userBeta);
-  const updatedItem = betaCheck2.items.find((it) => it.id === targetBetaUtt);
-  assert.strictEqual(updatedItem?.isStarred, true, 'Beta record must now be starred');
-
-  // 6. Cross-Tenant Deletion Attack: Alpha tries to delete Beta's session
   const betaSessionId = `session_beta_${Date.now()}`;
-  const betaSessionUttId = `utt_beta_session_${Date.now()}`;
-  await repo.createUtterance({
-    id: betaSessionUttId,
-    userId: userBeta,
-    sessionId: betaSessionId,
-    text: 'Beta session critical clause',
-    createdAt: new Date(),
-  });
+  try {
+    // Seed 3 utterances for User Alpha
+    const alphaIds: string[] = [];
+    for (let i = 1; i <= 3; i++) {
+      const id = `utt_alpha_${i}_${Date.now()}`;
+      alphaIds.push(id);
+      await repo.createUtterance({
+        id,
+        userId: userAlpha,
+        text: `User Alpha confidential text clause ${i}`,
+        createdAt: new Date(Date.now() - i * 1000),
+      });
+    }
 
-  const attackDeleteCount = await repo.deleteBySession(betaSessionId, userAlpha);
-  assert.strictEqual(
-    attackDeleteCount,
-    0,
-    'Cross-tenant deleteBySession must delete 0 rows'
-  );
+    // Seed 2 utterances for User Beta
+    const betaIds: string[] = [];
+    for (let i = 1; i <= 2; i++) {
+      const id = `utt_beta_${i}_${Date.now()}`;
+      betaIds.push(id);
+      await repo.createUtterance({
+        id,
+        userId: userBeta,
+        text: `User Beta private financial clause ${i}`,
+        createdAt: new Date(Date.now() - i * 1000),
+      });
+    }
 
-  // Verify Beta utterance still exists
-  const betaCheck3 = await repo.listByUser(userBeta);
-  assert.ok(
-    betaCheck3.items.some((it) => it.id === betaSessionUttId),
-    'Beta utterance must still exist after unauthorized delete attempt'
-  );
+    // 1. Query Isolation: Alpha cannot see Beta's records
+    const alphaList = await repo.listByUser(userAlpha);
+    assert.strictEqual(alphaList.items.length, 3, 'Alpha should only see 3 items');
+    for (const item of alphaList.items) {
+      assert.strictEqual(item.userId, userAlpha, 'Alpha list must only contain Alpha items');
+      assert.ok(!betaIds.includes(item.id), 'Alpha must not see any Beta items');
+    }
 
-  // Authorized deletion by Beta
-  const legitDeleteCount = await repo.deleteBySession(betaSessionId, userBeta);
-  assert.strictEqual(legitDeleteCount, 1, 'Authorized deleteBySession must delete 1 row');
+    // 2. Query Isolation: Beta cannot see Alpha's records
+    const betaList = await repo.listByUser(userBeta);
+    assert.strictEqual(betaList.items.length, 2, 'Beta should only see 2 items');
+    for (const item of betaList.items) {
+      assert.strictEqual(item.userId, userBeta, 'Beta list must only contain Beta items');
+      assert.ok(!alphaIds.includes(item.id), 'Beta must not see any Alpha items');
+    }
 
-  // 7. SQL Injection resilience in search filter and userId
-  const sqlInjectionSearch = "test' OR '1'='1";
-  const searchResult = await repo.listByUser(userAlpha, { search: sqlInjectionSearch });
-  assert.strictEqual(searchResult.items.length, 0, 'SQL injection in search must be safely parameterized');
+    // 3. Query Isolation: Gamma (empty tenant) sees 0 items
+    const gammaList = await repo.listByUser(userGamma);
+    assert.strictEqual(gammaList.items.length, 0, 'Gamma should see 0 items');
+
+    // 4. Mutation Cross-Tenant Attack: Alpha tries to star Beta's utterance
+    const targetBetaUtt = betaIds[0];
+    const unauthorizedStarResult = await repo.setStarred(targetBetaUtt, userAlpha, true);
+    assert.strictEqual(
+      unauthorizedStarResult,
+      false,
+      'Cross-tenant setStarred must return false and fail to modify'
+    );
+
+    // Verify Beta's record remained unstarred
+    const betaCheck = await repo.listByUser(userBeta);
+    const targetItem = betaCheck.items.find((it) => it.id === targetBetaUtt);
+    assert.strictEqual(targetItem?.isStarred, false, 'Beta record must remain unstarred');
+
+    // 5. Authorized Mutation: Beta stars own utterance
+    const authorizedStarResult = await repo.setStarred(targetBetaUtt, userBeta, true);
+    assert.strictEqual(authorizedStarResult, true, 'Authorized setStarred must succeed');
+    const betaCheck2 = await repo.listByUser(userBeta);
+    const updatedItem = betaCheck2.items.find((it) => it.id === targetBetaUtt);
+    assert.strictEqual(updatedItem?.isStarred, true, 'Beta record must now be starred');
+
+    // 6. Cross-Tenant Deletion Attack: Alpha tries to delete Beta's session
+    const betaSessionUttId = `utt_beta_session_${Date.now()}`;
+    await repo.createUtterance({
+      id: betaSessionUttId,
+      userId: userBeta,
+      sessionId: betaSessionId,
+      text: 'Beta session critical clause',
+      createdAt: new Date(),
+    });
+
+    const attackDeleteCount = await repo.deleteBySession(betaSessionId, userAlpha);
+    assert.strictEqual(
+      attackDeleteCount,
+      0,
+      'Cross-tenant deleteBySession must delete 0 rows'
+    );
+
+    // Verify Beta utterance still exists
+    const betaCheck3 = await repo.listByUser(userBeta);
+    assert.ok(
+      betaCheck3.items.some((it) => it.id === betaSessionUttId),
+      'Beta utterance must still exist after unauthorized delete attempt'
+    );
+
+    // Authorized deletion by Beta
+    const legitDeleteCount = await repo.deleteBySession(betaSessionId, userBeta);
+    assert.strictEqual(legitDeleteCount, 1, 'Authorized deleteBySession must delete 1 row');
+
+    // 7. SQL Injection resilience in search filter and userId
+    const sqlInjectionSearch = "test' OR '1'='1";
+    const searchResult = await repo.listByUser(userAlpha, { search: sqlInjectionSearch });
+    assert.strictEqual(searchResult.items.length, 0, 'SQL injection in search must be safely parameterized');
+  } finally {
+    db.delete(schema.utterances).where(inArray(schema.utterances.userId, [userAlpha, userBeta, userGamma])).run();
+    db.delete(schema.users).where(inArray(schema.users.id, [userAlpha, userBeta, userGamma])).run();
+    db.delete(schema.sessions).where(eq(schema.sessions.id, betaSessionId)).run();
+  }
 });
