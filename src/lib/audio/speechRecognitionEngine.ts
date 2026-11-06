@@ -462,7 +462,11 @@ export class SpeechRecognitionEngine {
     const timeSinceTranscription =
       this.lastTranscriptionAt > 0 ? now - this.lastTranscriptionAt : Infinity;
     const timeSinceVoice =
-      this.lastVoiceDetectedAt !== null ? now - this.lastVoiceDetectedAt : Infinity;
+      this.lastVoiceDetectedAt !== null
+        ? now - this.lastVoiceDetectedAt
+        : this.sessionStartedAt > 0
+          ? now - this.sessionStartedAt
+          : Infinity;
     const timeSinceSpeech = Math.min(timeSinceTranscription, timeSinceVoice);
 
     if (timeSinceSpeech < this.idleRollTimeoutMs) {
@@ -871,7 +875,9 @@ export class SpeechRecognitionEngine {
     this.sessionResultCount = 0;
     this.sessionStartedAt = Date.now();
     this.voiceEnergyStartedAt = null;
-    this.lastVoiceDetectedAt = null;
+    if (this.lastVoiceDetectedAt === null) {
+      this.lastVoiceDetectedAt = this.sessionStartedAt;
+    }
 
     this.clearColdStartTimer();
     this.coldStartTimer = setTimeout(() => {
@@ -880,6 +886,7 @@ export class SpeechRecognitionEngine {
     }, this.coldStartTimeoutMs);
     safeUnref(this.coldStartTimer);
 
+    this.discardRecognitionInstance();
     const instance = this.createInstanceIfNeeded();
     if (!instance) return;
 
@@ -890,8 +897,16 @@ export class SpeechRecognitionEngine {
       instance.start();
     } catch (err: unknown) {
       this.isStarting = false;
+      this.consecutiveErrors++;
       console.warn(`[SpeechEngine] instance.start() threw:`, err);
-      this.discardRecognitionInstance();
+      this.discardRecognitionInstance(true);
+      if (this.consecutiveErrors >= this.maxConsecutiveErrors) {
+        this.wantsToListen = false;
+        this.isEngineActive = false;
+        this.setPhase('blocked');
+        this.setErrorMessage('Speech recognition failed to start.');
+        return;
+      }
       this.scheduleRestart(`start-exception-${reason}`);
     }
   }
@@ -900,6 +915,8 @@ export class SpeechRecognitionEngine {
     if (!this.wantsToListen || this.isExplicitStop) return;
 
     this.clearRestartTimer();
+    this.isEngineActive = false;
+    this.isStarting = false;
     this.setPhase('recovering');
     this.lastRestartScheduledAt = Date.now();
 
@@ -909,7 +926,8 @@ export class SpeechRecognitionEngine {
         ? 10
         : this.restartDebounceMs;
     if (this.consecutiveErrors > 0) {
-      delay = Math.min(1000 * Math.pow(1.5, this.consecutiveErrors), 6000);
+      const baseErrorDelay = Math.min(1000, this.restartDebounceMs * 5);
+      delay = Math.min(baseErrorDelay * Math.pow(1.5, this.consecutiveErrors), 6000);
     }
 
     this.restartTimer = setTimeout(() => {
@@ -1180,6 +1198,9 @@ export class SpeechRecognitionEngine {
       if (this.consecutiveErrors >= this.maxConsecutiveErrors) {
         this.wantsToListen = false;
         this.isEngineActive = false;
+        this.isStarting = false;
+        this.clearRestartTimer();
+        this.discardRecognitionInstance(true);
         this.setPhase('blocked');
         this.setErrorMessage(
           'Network connection to speech service failed. Please check your internet connection.'
@@ -1193,6 +1214,11 @@ export class SpeechRecognitionEngine {
     // Generic unknown errors
     this.consecutiveErrors++;
     if (this.consecutiveErrors >= this.maxConsecutiveErrors) {
+      this.wantsToListen = false;
+      this.isEngineActive = false;
+      this.isStarting = false;
+      this.clearRestartTimer();
+      this.discardRecognitionInstance(true);
       this.setPhase('blocked');
       this.setErrorMessage(`Speech recognition error: ${errorType}`);
     } else {

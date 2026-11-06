@@ -1219,5 +1219,71 @@ test('notifyVoiceActivity: continuous silence polling after hangover does not ch
   engine.stop();
 });
 
+test('Idle Session Rolling: zero-speech session does not roll before idleRollTimeoutMs has elapsed', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    idleRollTimeoutMs: 120,
+    restartDebounceMs: 10,
+  });
+
+  engine.start();
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateAudioStart();
+
+  // At 50ms into a 120ms timeout session with zero speech:
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.strictEqual(inst1.abortCallCount, 0, 'Must not roll at 50ms when idleRollTimeoutMs is 120ms');
+
+  // At 140ms (> 120ms):
+  await new Promise((resolve) => setTimeout(resolve, 90));
+  assert.strictEqual(inst1.abortCallCount, 1, 'Must roll once 120ms of quiet listening has passed');
+  assert.ok(instances.length >= 2);
+
+  engine.stop();
+});
+
+test('Clean Instance Re-creation: scheduleRestart immediately discards dead instance on error recovery', async () => {
+  const instances: MockSpeechRecognitionInstance[] = [];
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => {
+      const inst = new MockSpeechRecognitionInstance();
+      instances.push(inst);
+      return inst as unknown as SpeechRecognitionLike;
+    },
+    onFinalUtterance: () => {},
+    restartDebounceMs: 10,
+  });
+
+  engine.start();
+  assert.strictEqual(instances.length, 1);
+  const inst1 = instances[0];
+  inst1.simulateStart();
+  inst1.simulateAudioStart();
+
+  // Trigger recoverFreshInstance
+  engine.recoverFreshInstance('error-recovery');
+
+  // Must immediately transition to recovering and detach all callbacks from dead instance
+  assert.strictEqual(engine.getPhase(), 'recovering');
+  assert.strictEqual(inst1.onresult, null);
+  assert.strictEqual(inst1.onerror, null);
+  assert.strictEqual(inst1.onend, null);
+
+  // After restart delay, fresh instance is created
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.strictEqual(instances.length, 2, 'Fresh instance created after error recovery restart');
+
+  engine.stop();
+});
+
 
 
