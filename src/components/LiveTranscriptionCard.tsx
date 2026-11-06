@@ -126,10 +126,6 @@ export const LiveTranscriptionCard = memo(function LiveTranscriptionCard({
             >
               {latestWord}
             </span>
-            <span
-              className="inline-block w-1.5 h-4 ml-1.5 rounded-full bg-primary/70 animate-pulse align-middle"
-              aria-hidden="true"
-            />
           </div>
         ) : (
           <div className="flex items-center gap-2.5 py-1 text-muted">
