@@ -299,6 +299,8 @@ export function useBrowserTTS() {
 
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const selectedVoiceRef = useRef('');
+  const preferredVoiceURIRef = useRef('');
+  const hasPrimedRef = useRef(false);
   const rateRef = useRef(1);
   const playTokenRef = useRef(0);
   const previewTokenRef = useRef(0);
@@ -319,9 +321,14 @@ export function useBrowserTTS() {
       voicesRef.current = english;
       setVoices(english);
 
-      const stored = window.localStorage.getItem(VOICE_STORAGE_KEY);
-      const storedIsAvailable =
-        !!stored && english.some((voice) => voice.voiceURI === stored);
+      const stored =
+        window.localStorage.getItem(VOICE_STORAGE_KEY) ||
+        preferredVoiceURIRef.current;
+      if (stored) {
+        preferredVoiceURIRef.current = stored;
+      }
+
+      const hasNaturalVoices = english.some(isEdgeNaturalVoice);
       const currentFavs = (() => {
         try {
           const s = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
@@ -330,13 +337,54 @@ export function useBrowserTTS() {
           return [];
         }
       })();
-      const next = storedIsAvailable ? stored! : pickDefaultVoice(english, currentFavs);
-      selectedVoiceRef.current = next;
-      setSelectedVoiceURIState(next);
+
+      let next = '';
+      if (stored) {
+        const matched = resolveMatchingVoice(stored, english);
+        if (matched) {
+          next = matched.voiceURI;
+        } else if (!hasNaturalVoices && english.length <= 4) {
+          // Natural online voices (Edge/Chromium) haven't populated yet.
+          // Preserve the user's stored preference rather than prematurely downgrading to a computer voice.
+          next = stored;
+        } else {
+          next = pickDefaultVoice(english, currentFavs);
+        }
+      } else {
+        next = pickDefaultVoice(english, currentFavs);
+      }
+
+      if (next) {
+        selectedVoiceRef.current = next;
+        setSelectedVoiceURIState(next);
+      }
 
       const storedRate = readStoredRate();
       rateRef.current = storedRate;
       setRateState(storedRate);
+
+      // Background Pre-Warming: Prime synthesis pipe with a silent micro-utterance on first load
+      if (!hasPrimedRef.current && english.length > 0) {
+        hasPrimedRef.current = true;
+        try {
+          if (!synth.speaking && !synth.pending) {
+            if (synth.paused) {
+              try { synth.resume(); } catch {}
+            }
+            const silent = new SpeechSynthesisUtterance(' ');
+            silent.volume = 0.01;
+            silent.rate = 2;
+            const targetVoice = resolveMatchingVoice(next, english) ?? english[0];
+            if (targetVoice) silent.voice = targetVoice;
+            globalActiveUtterances.add(silent);
+            silent.onend = () => globalActiveUtterances.delete(silent);
+            silent.onerror = () => globalActiveUtterances.delete(silent);
+            synth.speak(silent);
+          }
+        } catch {
+          // non-fatal priming attempt
+        }
+      }
     };
 
     load();
@@ -467,9 +515,16 @@ export function useBrowserTTS() {
         getVoicePreviewMessage(voice, lastPreviewMessageRef.current);
       lastPreviewMessageRef.current = sampleText;
 
+      // Always resolve fresh live voice handle from current synthesis session
+      const liveVoices = synth.getVoices();
+      const freshVoice =
+        resolveMatchingVoice(voice.voiceURI, liveVoices) ??
+        liveVoices.find((v) => v.voiceURI === voice.voiceURI) ??
+        voice;
+
       const utterance = new SpeechSynthesisUtterance(sampleText);
-      utterance.voice = voice;
-      utterance.lang = voice.lang || 'en-US';
+      utterance.voice = freshVoice;
+      utterance.lang = freshVoice.lang || voice.lang || 'en-US';
       utterance.rate = rateRef.current;
       utterance.pitch = 1.0;
       utterance.volume = 1;
@@ -593,10 +648,14 @@ export function useBrowserTTS() {
         voicesRef.current = availableVoices;
       }
 
+      // Always resolve voice from live synth.getVoices() to ensure fresh C++ native voice handles
+      const liveVoices = synth.getVoices();
+      const candidateList = liveVoices.length > 0 ? liveVoices : availableVoices;
       const selected =
-        availableVoices.find(
-          (voice) => voice.voiceURI === selectedVoiceRef.current
-        ) ?? availableVoices[0];
+        resolveMatchingVoice(selectedVoiceRef.current, candidateList) ??
+        resolveMatchingVoice(selectedVoiceRef.current, availableVoices) ??
+        candidateList.find(isEdgeNaturalVoice) ??
+        candidateList[0];
 
       if (selected) {
         utterance.voice = selected;
@@ -641,51 +700,103 @@ export function useBrowserTTS() {
         finishUtterance();
       };
 
+      let hasRetriedWithSelected = false;
       let hasRetriedWithDefault = false;
+
       utterance.onerror = (event) => {
         if (playTokenRef.current !== token) return;
 
-        // If cloud natural voice encounters network or synthesis error, seamlessly fallback to local offline voice
-        if (
-          event.error === 'synthesis-failed' &&
-          !hasRetriedWithDefault
-        ) {
-          hasRetriedWithDefault = true;
+        // If cloud natural voice encounters network or synthesis error, retry with the selected voice first
+        if (event.error === 'synthesis-failed' && !hasRetriedWithSelected) {
+          hasRetriedWithSelected = true;
+          console.warn('[useBrowserTTS] Synthesis failed for selected voice, retrying with fresh handle');
           try {
-            const fallbackVoice = findLocalFallbackVoice(availableVoices);
-            const fallback = new SpeechSynthesisUtterance(cleanText);
-            if (fallbackVoice) {
-              fallback.voice = fallbackVoice;
-              fallback.lang = fallbackVoice.lang || 'en-US';
-            } else {
-              fallback.lang = 'en-US';
-            }
-            fallback.rate = rateRef.current;
-            fallback.pitch = 1.0;
-            fallback.volume = 1;
-            activeUtteranceRef.current = fallback;
-            globalActiveUtterances.add(fallback);
-            fallback.onstart = utterance.onstart;
-            fallback.onboundary = utterance.onboundary;
-            fallback.onend = () => {
-              globalActiveUtterances.delete(fallback);
-              finishUtterance();
-            };
-            fallback.onerror = () => {
-              globalActiveUtterances.delete(fallback);
-              finishUtterance();
-            };
             if (synth.paused) {
-              try {
-                synth.resume();
-              } catch {
-                // ignore
-              }
+              try { synth.resume(); } catch {}
             }
-            synth.speak(fallback);
+            const freshVoices = synth.getVoices();
+            const freshList = freshVoices.length > 0 ? freshVoices : availableVoices;
+            const freshSelected =
+              resolveMatchingVoice(selectedVoiceRef.current, freshList) ?? selected;
+
+            const retryUtterance = new SpeechSynthesisUtterance(cleanText);
+            if (freshSelected) {
+              retryUtterance.voice = freshSelected;
+              retryUtterance.lang = freshSelected.lang || 'en-US';
+            } else {
+              retryUtterance.lang = 'en-US';
+            }
+            retryUtterance.rate = rateRef.current;
+            retryUtterance.pitch = 1.0;
+            retryUtterance.volume = 1;
+
+            activeUtteranceRef.current = retryUtterance;
+            globalActiveUtterances.add(retryUtterance);
+
+            retryUtterance.onstart = utterance.onstart;
+            retryUtterance.onboundary = utterance.onboundary;
+            retryUtterance.onend = () => {
+              globalActiveUtterances.delete(retryUtterance);
+              finishUtterance();
+            };
+            retryUtterance.onerror = (retryEvent) => {
+              globalActiveUtterances.delete(retryUtterance);
+              // Tier 2: Only if retry with selected voice also fails, use local fallback
+              if (retryEvent.error === 'synthesis-failed' && !hasRetriedWithDefault) {
+                hasRetriedWithDefault = true;
+                console.warn('[useBrowserTTS] Retry with selected voice also failed, falling back to local voice');
+                try {
+                  const fallbackVoice = findLocalFallbackVoice(freshList);
+                  const fallback = new SpeechSynthesisUtterance(cleanText);
+                  if (fallbackVoice) {
+                    fallback.voice = fallbackVoice;
+                    fallback.lang = fallbackVoice.lang || 'en-US';
+                  } else {
+                    fallback.lang = 'en-US';
+                  }
+                  fallback.rate = rateRef.current;
+                  fallback.pitch = 1.0;
+                  fallback.volume = 1;
+                  activeUtteranceRef.current = fallback;
+                  globalActiveUtterances.add(fallback);
+                  fallback.onstart = utterance.onstart;
+                  fallback.onboundary = utterance.onboundary;
+                  fallback.onend = () => {
+                    globalActiveUtterances.delete(fallback);
+                    finishUtterance();
+                  };
+                  fallback.onerror = () => {
+                    globalActiveUtterances.delete(fallback);
+                    finishUtterance();
+                  };
+                  if (synth.paused) {
+                    try { synth.resume(); } catch {}
+                  }
+                  synth.speak(fallback);
+                  return;
+                } catch {
+                  // fall through
+                }
+              }
+              finishUtterance();
+            };
+
+            setTimeout(() => {
+              if (playTokenRef.current === token) {
+                try {
+                  if (synth.paused) {
+                    try { synth.resume(); } catch {}
+                  }
+                  synth.speak(retryUtterance);
+                } catch (retrySpeakErr) {
+                  console.warn('[useBrowserTTS] Retry speak error:', retrySpeakErr);
+                  finishUtterance();
+                }
+              }
+            }, 60);
             return;
-          } catch {
-            // fall through to finish
+          } catch (retrySetupErr) {
+            console.warn('[useBrowserTTS] Failed setting up selected voice retry:', retrySetupErr);
           }
         }
 
