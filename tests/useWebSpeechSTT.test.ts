@@ -579,3 +579,32 @@ test('SpeechRecognitionEngine: resets hasRetriedAudioCapture on session restart'
 
   engine.stop();
 });
+
+
+test('SpeechRecognitionEngine: onAudioStarted fires only on real audio hardware capture, not premature onstart', () => {
+  let audioStartedCount = 0;
+  const mockInstance = new MockSpeechRecognitionInstance();
+
+  const engine = new SpeechRecognitionEngine({
+    recognitionFactory: () => mockInstance as unknown as SpeechRecognitionLike,
+    onFinalUtterance: () => {},
+    onAudioStarted: () => {
+      audioStartedCount++;
+    },
+  });
+
+  engine.start();
+
+  // 1. Software recognition session starts (onstart)
+  mockInstance.simulateStart();
+
+  // Phase is live for UI, but audioStarted must NOT fire yet to prevent hardware device contention!
+  assert.strictEqual(engine.getPhase(), 'live');
+  assert.strictEqual(audioStartedCount, 0, 'onAudioStarted must NOT fire on software onstart');
+
+  // 2. Hardware audio capture endpoint begins (onaudiostart)
+  mockInstance.simulateAudioStart();
+  assert.strictEqual(audioStartedCount, 1, 'onAudioStarted must fire when onaudiostart arrives');
+
+  engine.stop();
+});

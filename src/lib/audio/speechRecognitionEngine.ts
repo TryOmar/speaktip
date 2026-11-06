@@ -545,7 +545,8 @@ export class SpeechRecognitionEngine {
       // Crucial Ground Truth #1: Reset the per-session word cursor on every onstart!
       this.sessionEmittedWordCount = 0;
       this.speechOnsetMs = null;
-      this.onAudioStarted?.();
+      // Note: onstart indicates the software recognition session initialized.
+      // Hardware audio pipe lock is confirmed by onaudiostart, onsoundstart, or onresult.
     };
 
     instance.onaudiostart = () => {
@@ -586,6 +587,7 @@ export class SpeechRecognitionEngine {
       this.sessionResultCount++;
       this.markAudioPipeStarted();
       this.updateHeartbeat();
+      this.onAudioStarted?.();
       this.consecutiveErrors = 0;
       this.handleRecognitionResult(event);
     };

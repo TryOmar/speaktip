@@ -336,19 +336,11 @@ export default function PracticePage() {
     [evaluateSentence]
   );
 
-  const handleAudioCaptureContention = useCallback(() => {
-    console.warn('[Page] Microphone contention detected; stopping recorder stream for STT');
-    stopRecorderForFallback();
-    setRecorderWarningBanner(
-      'Audio playback recording disabled due to microphone sharing limits—live transcription and coaching remain active.'
-    );
-  }, [stopRecorderForFallback]);
-
   const pendingRecorderStartRef = useRef(false);
   const recorderStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const triggerDelayedRecorderStart = useCallback(
-    (delayMs = 150) => {
+    (delayMs = 350) => {
       if (!pendingRecorderStartRef.current) return;
       if (recorderStartTimerRef.current) {
         clearTimeout(recorderStartTimerRef.current);
@@ -370,10 +362,24 @@ export default function PracticePage() {
     [startRecording]
   );
 
+  const handleAudioCaptureContention = useCallback(() => {
+    console.warn('[Page] Microphone contention detected; stopping recorder stream for STT');
+    pendingRecorderStartRef.current = false;
+    if (recorderStartTimerRef.current) {
+      clearTimeout(recorderStartTimerRef.current);
+      recorderStartTimerRef.current = null;
+    }
+    stopRecorderForFallback();
+    setRecorderWarningBanner(
+      'Audio playback recording disabled due to microphone sharing limits—live transcription and coaching remain active.'
+    );
+  }, [stopRecorderForFallback]);
+
   const handleAudioStarted = useCallback(() => {
     if (pendingRecorderStartRef.current) {
-      // STT hardware audio capture locked; wait 150ms stabilization delay before starting recorder
-      triggerDelayedRecorderStart(150);
+      // STT hardware audio capture locked (onaudiostart confirmed);
+      // wait 350ms device stabilization delay before starting background MediaRecorder
+      triggerDelayedRecorderStart(350);
     }
   }, [triggerDelayedRecorderStart]);
 
@@ -406,14 +412,15 @@ export default function PracticePage() {
     lang,
   });
 
-  useEffect(() => {
-    if (sttPhase === 'live' && pendingRecorderStartRef.current) {
-      triggerDelayedRecorderStart(150);
-    }
-  }, [sttPhase, triggerDelayedRecorderStart]);
 
   const pauseMainSessionForPractice = useCallback((): boolean => {
     if (mainSessionPausedRef.current) return true;
+
+    pendingRecorderStartRef.current = false;
+    if (recorderStartTimerRef.current) {
+      clearTimeout(recorderStartTimerRef.current);
+      recorderStartTimerRef.current = null;
+    }
 
     let pausedAnything = false;
 
@@ -684,9 +691,9 @@ export default function PracticePage() {
         if (soundEnabled) soundCue.playMicStart();
 
         // Decouple getUserMedia hardware initialization to eliminate post-refresh routing collision:
-        // Delay startRecording until STT fires onaudiostart (+ 150ms stabilization delay) or 600ms fallback
+        // Delay startRecording until STT fires onaudiostart (+ 350ms stabilization delay) or 3000ms safety fallback
         pendingRecorderStartRef.current = true;
-        triggerDelayedRecorderStart(2500);
+        triggerDelayedRecorderStart(3000);
       }
     }
   };
@@ -706,6 +713,12 @@ export default function PracticePage() {
       );
     }
     uploadedRecordingRef.current = null;
+
+    pendingRecorderStartRef.current = false;
+    if (recorderStartTimerRef.current) {
+      clearTimeout(recorderStartTimerRef.current);
+      recorderStartTimerRef.current = null;
+    }
 
     tts.stop();
     resumeAfterTtsRef.current = false;
