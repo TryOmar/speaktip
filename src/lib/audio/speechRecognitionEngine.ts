@@ -87,7 +87,7 @@ export const POSTROLL_MS = 300;
 export const DEFAULT_SILENCE_FLUSH_MS = 850;
 export const DEFAULT_TIER1_SILENCE_FLUSH_MS = 1350;
 export const DEFAULT_TIER2_SILENCE_FLUSH_MS = 2200;
-export const DEFAULT_COLD_START_TIMEOUT_MS = 2500;
+export const DEFAULT_COLD_START_TIMEOUT_MS = 5000;
 export const DEFAULT_VOICE_ENERGY_TIMEOUT_MS = 2000;
 export const RUN_ON_MIN_WORDS = 60;
 
@@ -338,6 +338,7 @@ export class SpeechRecognitionEngine {
 
   private markAudioPipeStarted() {
     this.hasAudioPipeStarted = true;
+    this.hasRetriedAudioCapture = false;
     this.clearColdStartTimer();
   }
 
@@ -348,12 +349,13 @@ export class SpeechRecognitionEngine {
 
     this.hasAutoHealedDeafSession = true;
     console.warn(
-      '[SpeechEngine] Cold-start audio pipe verification failed (no audiostart within 2.5s), auto-recovering with fresh instance'
+      '[SpeechEngine] Cold-start audio pipe verification failed (no audiostart within cold-start window), auto-recovering with fresh instance'
     );
     this.recoverFreshInstance('cold-start-deaf-pipe');
   }
 
   public recoverFreshInstance(reason = 'manual-recovery') {
+    this.hasRetriedAudioCapture = false;
     if (!this.wantsToListen || this.isExplicitStop) return;
 
     this.clearColdStartTimer();
