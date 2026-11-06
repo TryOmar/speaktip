@@ -433,24 +433,28 @@
     /* Print Stylesheet */
     @media print {
       @page {
-        size: A4 portrait;
-        margin: 10mm 8mm;
+        size: A4 landscape;
+        margin: 6mm 8mm;
       }
 
       * {
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
+        box-sizing: border-box !important;
       }
 
       body {
         background: #ffffff !important;
         padding: 0 !important;
-        font-size: 12px;
+        font-size: 10px !important;
+        color: #0f172a !important;
       }
 
       .container {
         max-width: 100% !important;
+        width: 100% !important;
         margin: 0 !important;
+        padding: 0 !important;
       }
 
       .print-btn,
@@ -459,53 +463,186 @@
         display: none !important;
       }
 
+      .page-break {
+        page-break-before: always !important;
+        break-before: page !important;
+      }
+
       .header-bar {
-        margin-bottom: 14px;
-        padding-bottom: 10px;
+        margin-bottom: 6px !important;
+        padding-bottom: 4px !important;
+      }
+
+      .header-left h1 {
+        font-size: 17px !important;
+        margin-bottom: 2px !important;
+      }
+
+      .header-meta {
+        font-size: 10px !important;
+      }
+
+      .status-badge {
+        font-size: 10.5px !important;
+        padding: 3px 8px !important;
       }
 
       .section-card {
-        break-inside: avoid;
-        page-break-inside: avoid;
-        margin-bottom: 14px;
-        padding: 14px;
-        border: 1px solid #cbd5e1;
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+        margin-bottom: 6px !important;
+        padding: 8px 10px !important;
+        border: 1px solid #cbd5e1 !important;
         box-shadow: none !important;
       }
 
-      .timeline-container {
-        break-inside: avoid;
-        page-break-inside: avoid;
-        overflow: visible !important;
+      .section-header {
+        margin-bottom: 6px !important;
+      }
+
+      .section-title {
+        font-size: 12.5px !important;
+      }
+
+      .section-desc {
+        font-size: 9.5px !important;
       }
 
       .kpi-row {
-        gap: 8px;
-        margin-bottom: 14px;
+        gap: 8px !important;
+        margin-bottom: 6px !important;
       }
 
       .kpi-card {
-        padding: 10px;
-        border: 1px solid #cbd5e1;
+        padding: 6px 10px !important;
+        border: 1px solid #cbd5e1 !important;
+        break-inside: avoid !important;
+      }
+
+      .kpi-label {
+        font-size: 9px !important;
+        margin-bottom: 2px !important;
       }
 
       .kpi-value {
-        font-size: 22px;
+        font-size: 17px !important;
+        margin-bottom: 1px !important;
+      }
+
+      .kpi-sub {
+        font-size: 9px !important;
+      }
+
+      /* Timeline & Gantt Print Formatting */
+      .timeline-container {
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+        overflow: visible !important;
+        border: 1px solid #cbd5e1 !important;
+        width: 100% !important;
+      }
+
+      .timeline-header {
+        grid-template-columns: 210px 1fr !important;
+        font-size: 9.5px !important;
+        background: #f1f5f9 !important;
+      }
+
+      .col-title {
+        padding: 4px 8px !important;
+      }
+
+      .timeline-scale {
+        padding: 4px 0 !important;
+        font-size: 9px !important;
       }
 
       .timeline-row {
-        height: 32px;
+        grid-template-columns: 210px 1fr !important;
+        height: 22px !important;
+        min-height: 22px !important;
+        padding: 0 !important;
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
       }
 
-      .timeline-row,
+      .row-label {
+        height: 100% !important;
+        padding: 0 8px !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+      }
+
+      .agent-name {
+        font-size: 10px !important;
+        line-height: 1.1 !important;
+        font-weight: 600 !important;
+      }
+
+      .agent-sub {
+        font-size: 8.5px !important;
+        line-height: 1.1 !important;
+        color: #475569 !important;
+        margin-top: 0 !important;
+      }
+
+      .track-canvas {
+        padding: 0 6px !important;
+      }
+
+      .gantt-bar {
+        height: 16px !important;
+        line-height: 16px !important;
+        font-size: 8.5px !important;
+        padding: 0 5px !important;
+      }
+
+      /* Tables Print Formatting */
+      .table-container {
+        overflow: visible !important;
+        width: 100% !important;
+      }
+
+      table {
+        width: 100% !important;
+        table-layout: auto !important;
+        border-collapse: collapse !important;
+      }
+
+      th {
+        padding: 4px 6px !important;
+        font-size: 9px !important;
+        background: #f1f5f9 !important;
+      }
+
+      td {
+        padding: 4px 6px !important;
+        font-size: 9.5px !important;
+      }
+
       tr {
-        break-inside: avoid;
-        page-break-inside: avoid;
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
       }
 
+      /* Delivery Grid */
       .delivery-grid {
-        break-inside: avoid;
-        page-break-inside: avoid;
+        display: grid !important;
+        grid-template-columns: 1fr 1fr !important;
+        gap: 8px !important;
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+      }
+
+      .metric-item {
+        padding: 3px 0 !important;
+        font-size: 9.5px !important;
+      }
+
+      .pill {
+        font-size: 8.5px !important;
+        padding: 1px 4px !important;
       }
     }
 
@@ -776,8 +913,8 @@
       </div>
     </section>
 
-    <!-- Deliverables & Quality Gates -->
-    <div class="delivery-grid">
+    <!-- Deliverables & Quality Gates (Page 3 in Print) -->
+    <div class="delivery-grid page-break">
       <section class="section-card" style="margin-bottom: 0;">
         <div class="section-header">
           <div class="section-title">Work Delivered (9 Atomic Commits)</div>

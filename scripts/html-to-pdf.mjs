@@ -5,6 +5,7 @@ import { Browser } from '../.agents/skills/design-taste-frontend/scripts/lib/cdp
 
 async function main() {
   const htmlPath = resolve('task-time-report.html');
+  const pdfLandscapePath = resolve('task-time-report-landscape.pdf');
   const pdfPath = resolve('task-time-report.pdf');
   const fileUrl = pathToFileURL(htmlPath).href;
 
@@ -15,21 +16,33 @@ async function main() {
   console.log(`Loading ${fileUrl}...`);
   await page.goto(fileUrl, { timeoutMs: 30000, settleMs: 1000 });
 
-  console.log(`Printing to PDF (A4, printBackground: true)...`);
+  console.log(`Printing to PDF (A4 Landscape, printBackground: true)...`);
   const result = await page.send('Page.printToPDF', {
     printBackground: true,
-    paperWidth: 8.27, // A4 inches (210mm)
-    paperHeight: 11.69, // A4 inches (297mm)
-    marginTop: 0.35,
-    marginBottom: 0.35,
-    marginLeft: 0.35,
-    marginRight: 0.35,
+    landscape: true,
+    paperWidth: 11.69, // A4 landscape (297mm)
+    paperHeight: 8.27, // A4 landscape (210mm)
+    marginTop: 0.31,
+    marginBottom: 0.31,
+    marginLeft: 0.39,
+    marginRight: 0.39,
     preferCSSPageSize: true
   });
 
   const buffer = Buffer.from(result.data, 'base64');
-  writeFileSync(pdfPath, buffer);
-  console.log(`PDF written to ${pdfPath} (${buffer.length} bytes)`);
+  writeFileSync(pdfLandscapePath, buffer);
+  console.log(`PDF written to ${pdfLandscapePath} (${buffer.length} bytes)`);
+
+  try {
+    writeFileSync(pdfPath, buffer);
+    console.log(`PDF written to ${pdfPath} (${buffer.length} bytes)`);
+  } catch (err) {
+    if (err.code === 'EBUSY') {
+      console.log(`Note: task-time-report.pdf was open in a viewer; task-time-report-landscape.pdf is fully updated.`);
+    } else {
+      throw err;
+    }
+  }
 
   try {
     await browser.close();
