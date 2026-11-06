@@ -48,6 +48,25 @@ export default function PracticePage() {
   const [isPracticeRecording, setIsPracticeRecording] = useState(false);
   const [mainSessionPaused, setMainSessionPaused] = useState(false);
   const [teleprompterOpen, setTeleprompterOpen] = useState(false);
+  const [uploadError, setUploadError] = useState<{
+    is413: boolean;
+    message: string;
+    blob: Blob;
+    downloadUrl: string;
+    filename: string;
+  } | null>(null);
+  const uploadErrorRef = useRef(uploadError);
+  useEffect(() => {
+    uploadErrorRef.current = uploadError;
+  }, [uploadError]);
+
+  useEffect(() => {
+    return () => {
+      if (uploadErrorRef.current?.downloadUrl) {
+        URL.revokeObjectURL(uploadErrorRef.current.downloadUrl);
+      }
+    };
+  }, []);
 
   const sessionIdRef = useRef('');
   const uploadedRecordingRef = useRef<{
@@ -102,14 +121,11 @@ export default function PracticePage() {
   useEffect(() => {
     fetch('/api/settings')
       .then((res) => res.json())
-      .then((data) => {
+      .then(() => {
         if (typeof window !== 'undefined') {
           const savedKey = localStorage.getItem('voice_coach_groq_api_key');
           if (savedKey) {
             setApiKey(savedKey);
-          } else if (data.apiKey) {
-            setApiKey(data.apiKey);
-            localStorage.setItem('voice_coach_groq_api_key', data.apiKey);
           }
         }
       })
@@ -517,7 +533,9 @@ export default function PracticePage() {
         clearTimeout(recorderStartTimerRef.current);
         recorderStartTimerRef.current = null;
       }
-      stopListening();
+      if (isSupported) {
+        stopListening();
+      }
       if (soundEnabled) soundCue.playMicStop();
 
       const takeBlockIds = new Set(takeBlockIdsRef.current);
@@ -559,8 +577,29 @@ export default function PracticePage() {
             method: 'POST',
             body: formData,
           })
-            .then((res) => res.json())
+            .then(async (res) => {
+              if (res.status === 413) {
+                const downloadUrl = URL.createObjectURL(result.blob);
+                setUploadError({
+                  is413: true,
+                  message:
+                    'Recording exceeds the 25 MB server upload limit. You can download the take directly to your device.',
+                  blob: result.blob,
+                  downloadUrl,
+                  filename: `take_${Date.now()}.${ext}`,
+                });
+                return null;
+              }
+              if (!res.ok) {
+                const errData = await res.json().catch(() => ({}));
+                throw new Error(
+                  errData.error || `Upload failed with status ${res.status}`
+                );
+              }
+              return res.json();
+            })
             .then((uploadData) => {
+              if (!uploadData) return;
               if (uploadData.recordingId) {
                 uploadedRecordingRef.current = {
                   recordingId: uploadData.recordingId,
@@ -594,20 +633,40 @@ export default function PracticePage() {
       takeUtterancesRef.current = [];
       setActiveVoiceBlockId(null);
       setRecorderWarningBanner(null);
+      if (uploadError?.downloadUrl) {
+        URL.revokeObjectURL(uploadError.downloadUrl);
+      }
+      setUploadError(null);
 
-      // Phase 1: Start STT synchronously and immediately on click!
-      startListening();
+      if (!isSupported) {
+        // Non-Chromium fallback: record audio directly without Web Speech STT errors
+        if (soundEnabled) soundCue.playMicStart();
+        void startRecording().catch((recErr) => {
+          console.warn('Voice recorder start failed:', recErr);
+          setRecorderWarningBanner(
+            'Could not access microphone: ' +
+              (recErr?.message || String(recErr))
+          );
+        });
+      } else {
+        // Phase 1: Start STT synchronously and immediately on click!
+        startListening();
 
-      if (soundEnabled) soundCue.playMicStart();
+        if (soundEnabled) soundCue.playMicStart();
 
-      // Decouple getUserMedia hardware initialization to eliminate post-refresh routing collision:
-      // Delay startRecording until STT fires onaudiostart (+ 150ms stabilization delay) or 600ms fallback
-      pendingRecorderStartRef.current = true;
-      triggerDelayedRecorderStart(600);
+        // Decouple getUserMedia hardware initialization to eliminate post-refresh routing collision:
+        // Delay startRecording until STT fires onaudiostart (+ 150ms stabilization delay) or 600ms fallback
+        pendingRecorderStartRef.current = true;
+        triggerDelayedRecorderStart(600);
+      }
     }
   };
 
   const handleResetSession = () => {
+    if (uploadError?.downloadUrl) {
+      URL.revokeObjectURL(uploadError.downloadUrl);
+    }
+    setUploadError(null);
     const uploaded = uploadedRecordingRef.current;
     if (uploaded?.recordingId) {
       const { recordingId } = uploaded;
@@ -795,7 +854,7 @@ export default function PracticePage() {
             setTeleprompterOpen((open) => !open)
           }
           onToggleMic={handleToggleMic}
-          errorMessage={errorMessage}
+          errorMessage={isSupported ? errorMessage : null}
         >
           <AudioReviewPlayer
             audioUrl={recordingAudioUrl}
@@ -806,6 +865,48 @@ export default function PracticePage() {
           />
         </StudioControlBar>
       </div>
+
+      {uploadError && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="mt-3 flex flex-col gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3.5 text-xs text-ink sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle
+              className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+              aria-hidden="true"
+            />
+            <div>
+              <p className="font-medium text-ink">
+                Upload limit exceeded (HTTP 413)
+              </p>
+              <p className="mt-0.5 text-muted">{uploadError.message}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <a
+              href={uploadError.downloadUrl}
+              download={uploadError.filename}
+              className="inline-flex items-center justify-center rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-ink shadow-sm transition-opacity hover:opacity-90"
+            >
+              Download WebM Take Locally
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                if (uploadError.downloadUrl) {
+                  URL.revokeObjectURL(uploadError.downloadUrl);
+                }
+                setUploadError(null);
+              }}
+              className="inline-flex items-center justify-center rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-ground hover:text-ink"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {recorderWarningBanner && (
         <div className="mt-3 flex items-center justify-between rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">

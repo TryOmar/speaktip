@@ -43,7 +43,9 @@ export interface UseWebSpeechSTTReturn {
 
 interface WakeLockSentinelLike {
   release(): Promise<void>;
+  released?: boolean;
   addEventListener?: (type: string, listener: () => void) => void;
+  removeEventListener?: (type: string, listener: () => void) => void;
   onrelease?: (() => void) | null;
 }
 
@@ -203,7 +205,7 @@ export function useWebSpeechSTT({
   const requestWakeLock = useCallback(async () => {
     if (typeof navigator !== 'undefined' && 'wakeLock' in navigator) {
       try {
-        if (!wakeLockRef.current) {
+        if (!wakeLockRef.current || wakeLockRef.current.released) {
           const navWakeLock = (
             navigator as unknown as {
               wakeLock?: { request(type: string): Promise<WakeLockSentinelLike> };
@@ -369,13 +371,22 @@ export function useWebSpeechSTT({
     }
   }, [phase, startListening, stopListening]);
 
+  const phaseRef = useRef(phase);
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
+
   // Handle visibilitychange to re-acquire wake lock and recover if needed
   useEffect(() => {
     const handleVisibilityChange = () => {
+      if (typeof document === 'undefined') return;
       if (document.visibilityState === 'visible') {
-        if (engineRef.current?.isIntentActive()) {
+        const isLiveOrActive =
+          phaseRef.current === 'live' ||
+          Boolean(engineRef.current?.isIntentActive());
+        if (isLiveOrActive) {
           void requestWakeLock();
-          engineRef.current.tickLivenessCheck();
+          engineRef.current?.tickLivenessCheck();
         }
       }
     };

@@ -29,6 +29,7 @@ export default function SettingsPage() {
 
   const [apiKey, setApiKey] = useState('');
   const [envKeyDetected, setEnvKeyDetected] = useState(false);
+  const [maskedKey, setMaskedKey] = useState('');
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   const backend = backendDraft ?? backendPref.value;
@@ -43,16 +44,14 @@ export default function SettingsPage() {
       .then((data) => {
         if (data.hasGroqKey) {
           setEnvKeyDetected(true);
+          if (data.maskedKey) {
+            setMaskedKey(data.maskedKey);
+          }
         }
         if (typeof window !== 'undefined') {
-          const savedKey = localStorage.getItem(
-            'voice_coach_groq_api_key'
-          );
+          const savedKey = localStorage.getItem('voice_coach_groq_api_key');
           if (savedKey) {
             setApiKey(savedKey);
-          } else if (data.apiKey) {
-            setApiKey(data.apiKey);
-            localStorage.setItem('voice_coach_groq_api_key', data.apiKey);
           }
         }
       })
@@ -65,7 +64,11 @@ export default function SettingsPage() {
     coachModePref.set(coachMode);
     langPref.set(lang);
     soundPref.set(soundEnabled);
-    localStorage.setItem('voice_coach_groq_api_key', apiKey.trim());
+    if (apiKey.trim()) {
+      localStorage.setItem('voice_coach_groq_api_key', apiKey.trim());
+    } else {
+      localStorage.removeItem('voice_coach_groq_api_key');
+    }
 
     setBackendDraft(null);
     setModelDraft(null);
@@ -171,25 +174,36 @@ export default function SettingsPage() {
               <label htmlFor="groq-key" className="text-sm font-medium text-ink">
                 Groq API key
               </label>
-              {apiKey && (
+              {apiKey ? (
                 <span className="inline-flex items-center gap-1 text-xs text-positive">
                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Key configured
+                  Custom key configured
                 </span>
-              )}
+              ) : envKeyDetected ? (
+                <span className="inline-flex items-center gap-1 text-xs text-positive">
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Server key active
+                </span>
+              ) : null}
             </div>
             <input
               id="groq-key"
               type="password"
               value={apiKey}
               onChange={(event) => setApiKey(event.target.value)}
-              placeholder="gsk_…"
+              placeholder={
+                envKeyDetected && maskedKey
+                  ? `Loaded from server (${maskedKey})`
+                  : 'gsk_…'
+              }
               className="h-10 w-full rounded-md border border-line bg-ground px-3 text-sm text-ink outline-none transition-colors placeholder:text-faint hover:border-faint focus-visible:border-faint focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)]"
             />
             <p className="text-xs leading-5 text-muted">
               {envKeyDetected ? (
                 <span className="text-positive">
-                  Loaded from the server environment.
+                  Loaded from the server environment
+                  {maskedKey ? ` (${maskedKey})` : ''}.
+                  {apiKey ? ' (Overridden by custom browser key)' : ''}
                 </span>
               ) : (
                 'Stored in this browser. Free keys are available at console.groq.com.'

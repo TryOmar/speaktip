@@ -13,31 +13,31 @@ import { cn } from '@/lib/cn';
 import type { STTEnginePhase } from '@/lib/audio/speechRecognitionEngine';
 import { AudioMeterBars } from '@/components/AudioMeterBars';
 
-interface StudioControlBarProps {
+export interface StudioControlBarProps {
   isListening: boolean;
   phase?: STTEnginePhase;
-  isSupported: boolean;
-  isSpeaking: boolean;
-  isPracticeRecording: boolean;
-  isMainPaused: boolean;
-  isProcessing: boolean;
-  isUploadingAudio: boolean;
-  isRecording: boolean;
-  isRecorderPaused: boolean;
-  recordingDuration: number;
+  isSupported?: boolean;
+  isSpeaking?: boolean;
+  isPracticeRecording?: boolean;
+  isMainPaused?: boolean;
+  isProcessing?: boolean;
+  isUploadingAudio?: boolean;
+  isRecording?: boolean;
+  isRecorderPaused?: boolean;
+  recordingDuration?: number;
   audioLevel?: number;
   stream?: MediaStream | null;
-  interimText: string;
-  accuracyRate: number | null;
-  sentenceCount: number;
+  interimText?: string;
+  accuracyRate?: number | null;
+  sentenceCount?: number;
   wordsPerMinute?: number | null;
   fillerCount?: number;
-  teleprompterOpen: boolean;
-  onToggleTeleprompter: () => void;
+  teleprompterOpen?: boolean;
+  onToggleTeleprompter?: () => void;
   onToggleMic: () => void;
   onRetry?: () => void;
   errorMessage?: string | null;
-  children: ReactNode;
+  children?: ReactNode;
 }
 
 /**
@@ -55,29 +55,30 @@ function formatTailText(text: string, maxWords = 9): string {
 export function StudioControlBar({
   isListening,
   phase = isListening ? 'live' : 'idle',
-  isSupported,
-  isSpeaking,
-  isPracticeRecording,
-  isMainPaused,
-  isProcessing,
-  isUploadingAudio,
+  isSupported = true,
+  isSpeaking = false,
+  isPracticeRecording = false,
+  isMainPaused = false,
+  isProcessing = false,
+  isUploadingAudio = false,
+  isRecording = false,
   audioLevel,
   stream,
-  interimText,
-  accuracyRate,
-  sentenceCount,
-  wordsPerMinute,
+  interimText = '',
+  accuracyRate = null,
+  sentenceCount = 0,
+  wordsPerMinute = null,
   fillerCount = 0,
-  teleprompterOpen,
+  teleprompterOpen = false,
   onToggleTeleprompter,
   onToggleMic,
   onRetry,
   errorMessage,
   children,
 }: StudioControlBarProps) {
-  const effectiveLive = phase === 'live';
+  const effectiveLive = phase === 'live' || (Boolean(isRecording) && !isSupported);
   const effectiveConnecting = phase === 'starting' || phase === 'recovering';
-  const effectiveBlocked = phase === 'blocked';
+  const effectiveBlocked = phase === 'blocked' && isSupported;
 
   const status = isSpeaking
     ? { label: 'Coach voice playing', tone: 'text-info', dot: 'bg-info' }
@@ -89,10 +90,14 @@ export function StudioControlBar({
           ? { label: 'Connecting mic…', tone: 'text-warning', dot: 'rec-pulse bg-warning' }
           : phase === 'recovering'
             ? { label: 'Reconnecting mic…', tone: 'text-warning', dot: 'rec-pulse bg-warning' }
-            : phase === 'blocked'
+            : effectiveBlocked
               ? { label: 'Microphone blocked', tone: 'text-negative', dot: 'bg-negative' }
               : effectiveLive
-                ? { label: 'Listening', tone: 'text-positive', dot: 'rec-pulse bg-positive' }
+                ? {
+                    label: !isSupported ? 'Recording take' : 'Listening',
+                    tone: 'text-positive',
+                    dot: 'rec-pulse bg-positive',
+                  }
                 : { label: 'Mic off', tone: 'text-muted', dot: 'bg-faint' };
 
   return (
@@ -105,15 +110,19 @@ export function StudioControlBar({
           <button
             type="button"
             onClick={effectiveBlocked ? (onRetry ?? onToggleMic) : onToggleMic}
-            disabled={!isSupported || isSpeaking || isPracticeRecording}
+            disabled={isSpeaking || isPracticeRecording}
             aria-label={
               effectiveLive
-                ? 'Stop microphone and recording'
+                ? (!isSupported
+                    ? 'Stop recording take'
+                    : 'Stop microphone and recording')
                 : effectiveConnecting
                   ? 'Connecting microphone… click to cancel'
                   : effectiveBlocked
                     ? 'Microphone blocked, click to retry'
-                    : 'Start microphone and recording'
+                    : (!isSupported
+                        ? 'Start recording audio take'
+                        : 'Start microphone and recording')
             }
             aria-pressed={effectiveLive || effectiveConnecting}
             className={cn(
