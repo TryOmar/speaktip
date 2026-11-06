@@ -1,6 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  getVoicePreviewMessage,
+  extractPersonaName,
+  getVoiceTestMessage,
+} from '@/lib/coach/voicePersona';
+
+export {
+  extractPersonaName,
+  getVoicePreviewMessage,
+  getVoiceTestMessage,
+};
 
 const VOICE_STORAGE_KEY = 'vc_tts_voice';
 const RATE_STORAGE_KEY = 'vc_tts_rate';
@@ -220,7 +231,10 @@ export function useBrowserTTS() {
   const rateRef = useRef(1);
   const playTokenRef = useRef(0);
   const previewTokenRef = useRef(0);
+  const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const previewUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const safetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPreviewMessageRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -265,7 +279,25 @@ export function useBrowserTTS() {
     return () => {
       synth.removeEventListener?.('voiceschanged', load);
       retries.forEach((timer) => window.clearTimeout(timer));
-      synth.cancel();
+      if (safetyTimerRef.current) clearTimeout(safetyTimerRef.current);
+      if (activeUtteranceRef.current) {
+        activeUtteranceRef.current.onstart = null;
+        activeUtteranceRef.current.onend = null;
+        activeUtteranceRef.current.onerror = null;
+        activeUtteranceRef.current.onboundary = null;
+        activeUtteranceRef.current = null;
+      }
+      if (previewUtteranceRef.current) {
+        previewUtteranceRef.current.onstart = null;
+        previewUtteranceRef.current.onend = null;
+        previewUtteranceRef.current.onerror = null;
+        previewUtteranceRef.current = null;
+      }
+      try {
+        synth.cancel();
+      } catch {
+        // ignore
+      }
     };
   }, []);
 
@@ -304,71 +336,107 @@ export function useBrowserTTS() {
     return voices.map(parseVoiceMetadata);
   }, [voices]);
 
-  const previewVoice = useCallback((voice: SpeechSynthesisVoice) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const synth = window.speechSynthesis;
-
-    // Toggle off if already previewing this voice
-    if (previewingVoiceURI === voice.voiceURI) {
-      synth.cancel();
-      previewUtteranceRef.current = null;
-      setPreviewingVoiceURI(null);
-      return;
-    }
-
-    // Audio Singleton: Cancel any ongoing speech immediately
-    synth.cancel();
-    if (synth.paused) {
-      synth.resume();
-    }
-
-    const token = previewTokenRef.current + 1;
-    previewTokenRef.current = token;
-
-    const sampleText = 'Hello. This is how your coach will sound.';
-    const utterance = new SpeechSynthesisUtterance(sampleText);
-    utterance.voice = voice;
-    utterance.lang = voice.lang || 'en-US';
-    utterance.rate = rateRef.current;
-    utterance.pitch = 1.0;
-    utterance.volume = 1;
-
-    // Store in ref to prevent browser garbage collection bug in Chrome
-    previewUtteranceRef.current = utterance;
-
-    utterance.onstart = () => {
-      if (previewTokenRef.current === token) {
-        setPreviewingVoiceURI(voice.voiceURI);
-      }
-    };
-
-    utterance.onend = () => {
-      if (previewTokenRef.current === token) {
-        previewUtteranceRef.current = null;
-        setPreviewingVoiceURI(null);
-      }
-    };
-
-    utterance.onerror = () => {
-      if (previewTokenRef.current === token) {
-        previewUtteranceRef.current = null;
-        setPreviewingVoiceURI(null);
-      }
-    };
-
-    setPreviewingVoiceURI(voice.voiceURI);
-    synth.speak(utterance);
-  }, [previewingVoiceURI]);
-
   const stop = useCallback(() => {
     playTokenRef.current += 1;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    previewTokenRef.current += 1;
+
+    if (safetyTimerRef.current) {
+      clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
     }
+
+    if (activeUtteranceRef.current) {
+      activeUtteranceRef.current.onstart = null;
+      activeUtteranceRef.current.onend = null;
+      activeUtteranceRef.current.onerror = null;
+      activeUtteranceRef.current.onboundary = null;
+      activeUtteranceRef.current = null;
+    }
+
+    if (previewUtteranceRef.current) {
+      previewUtteranceRef.current.onstart = null;
+      previewUtteranceRef.current.onend = null;
+      previewUtteranceRef.current.onerror = null;
+      previewUtteranceRef.current = null;
+    }
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore synthesis cancel errors in non-standard environments
+      }
+    }
+
     setIsSpeaking(false);
     setActivePlayingId(null);
     setActiveCharIndex(-1);
+    setPreviewingVoiceURI(null);
   }, []);
+
+  const previewVoice = useCallback(
+    (voice: SpeechSynthesisVoice, customText?: string) => {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      const synth = window.speechSynthesis;
+
+      // Toggle off if already previewing this voice
+      if (previewingVoiceURI === voice.voiceURI) {
+        stop();
+        return;
+      }
+
+      // Audio Singleton: Cancel any ongoing speech or preview immediately
+      stop();
+
+      const token = previewTokenRef.current + 1;
+      previewTokenRef.current = token;
+
+      const sampleText =
+        customText ??
+        getVoicePreviewMessage(voice, lastPreviewMessageRef.current);
+      lastPreviewMessageRef.current = sampleText;
+
+      const utterance = new SpeechSynthesisUtterance(sampleText);
+      utterance.voice = voice;
+      utterance.lang = voice.lang || 'en-US';
+      utterance.rate = rateRef.current;
+      utterance.pitch = 1.0;
+      utterance.volume = 1;
+
+      // Store in ref to prevent browser garbage collection bug in Chrome
+      previewUtteranceRef.current = utterance;
+
+      utterance.onstart = () => {
+        if (previewTokenRef.current === token) {
+          setPreviewingVoiceURI(voice.voiceURI);
+        }
+      };
+
+      utterance.onend = () => {
+        if (previewTokenRef.current === token) {
+          previewUtteranceRef.current = null;
+          setPreviewingVoiceURI(null);
+        }
+      };
+
+      utterance.onerror = () => {
+        if (previewTokenRef.current === token) {
+          previewUtteranceRef.current = null;
+          setPreviewingVoiceURI(null);
+        }
+      };
+
+      setPreviewingVoiceURI(voice.voiceURI);
+      try {
+        synth.speak(utterance);
+      } catch (err) {
+        console.warn('[useBrowserTTS] previewVoice speak error:', err);
+        previewUtteranceRef.current = null;
+        setPreviewingVoiceURI(null);
+      }
+    },
+    [previewingVoiceURI, stop]
+  );
 
   const speak = useCallback(
     (text: string, playingId: string): boolean => {
@@ -381,27 +449,85 @@ export function useBrowserTTS() {
       }
 
       const synth = window.speechSynthesis;
-      synth.cancel();
-      if (synth.paused) {
-        synth.resume();
-      }
 
+      // Invalidate any active play or preview session
       const token = playTokenRef.current + 1;
       playTokenRef.current = token;
+      previewTokenRef.current += 1;
+
+      if (safetyTimerRef.current) {
+        clearTimeout(safetyTimerRef.current);
+        safetyTimerRef.current = null;
+      }
+
+      if (activeUtteranceRef.current) {
+        activeUtteranceRef.current.onstart = null;
+        activeUtteranceRef.current.onend = null;
+        activeUtteranceRef.current.onerror = null;
+        activeUtteranceRef.current.onboundary = null;
+        activeUtteranceRef.current = null;
+      }
+
+      if (previewUtteranceRef.current) {
+        previewUtteranceRef.current.onstart = null;
+        previewUtteranceRef.current.onend = null;
+        previewUtteranceRef.current.onerror = null;
+        previewUtteranceRef.current = null;
+      }
+      setPreviewingVoiceURI(null);
+
+      try {
+        synth.cancel();
+      } catch {
+        // ignore
+      }
 
       const utterance = new SpeechSynthesisUtterance(text);
+
+      // CRITICAL: Hold in ref so Chromium V8 engine does not garbage collect it mid-utterance
+      activeUtteranceRef.current = utterance;
+
+      let availableVoices = voicesRef.current;
+      if (!availableVoices || availableVoices.length === 0) {
+        availableVoices = sortEnglishVoices(synth.getVoices());
+        voicesRef.current = availableVoices;
+      }
+
       const selected =
-        voicesRef.current.find(
+        availableVoices.find(
           (voice) => voice.voiceURI === selectedVoiceRef.current
-        ) ?? voicesRef.current[0];
+        ) ?? availableVoices[0];
 
       if (selected) {
         utterance.voice = selected;
         utterance.lang = selected.lang || 'en-US';
+      } else {
+        utterance.lang = 'en-US';
       }
+
       utterance.rate = rateRef.current;
       utterance.pitch = 1.0;
       utterance.volume = 1;
+
+      const finishUtterance = () => {
+        if (playTokenRef.current !== token) return;
+        if (safetyTimerRef.current) {
+          clearTimeout(safetyTimerRef.current);
+          safetyTimerRef.current = null;
+        }
+        if (activeUtteranceRef.current === utterance) {
+          activeUtteranceRef.current = null;
+        }
+        setIsSpeaking(false);
+        setActivePlayingId(null);
+        setActiveCharIndex(-1);
+      };
+
+      utterance.onstart = () => {
+        if (playTokenRef.current !== token) return;
+        setIsSpeaking(true);
+        setActivePlayingId(playingId);
+      };
 
       utterance.onboundary = (event) => {
         if (playTokenRef.current !== token) return;
@@ -411,23 +537,68 @@ export function useBrowserTTS() {
       };
 
       utterance.onend = () => {
-        if (playTokenRef.current !== token) return;
-        setIsSpeaking(false);
-        setActivePlayingId(null);
-        setActiveCharIndex(-1);
+        finishUtterance();
       };
 
-      utterance.onerror = () => {
+      let hasRetriedWithDefault = false;
+      utterance.onerror = (event) => {
         if (playTokenRef.current !== token) return;
-        setIsSpeaking(false);
-        setActivePlayingId(null);
-        setActiveCharIndex(-1);
+        if (event.error !== 'interrupted' && event.error !== 'canceled') {
+          console.warn('[useBrowserTTS] Synthesis error:', event.error);
+        }
+
+        // If cloud voice fails, fallback once to system default voice
+        if (
+          event.error === 'synthesis-failed' &&
+          !hasRetriedWithDefault &&
+          utterance.voice
+        ) {
+          hasRetriedWithDefault = true;
+          try {
+            const fallback = new SpeechSynthesisUtterance(text);
+            fallback.lang = 'en-US';
+            fallback.rate = rateRef.current;
+            fallback.pitch = 1.0;
+            fallback.volume = 1;
+            activeUtteranceRef.current = fallback;
+            fallback.onstart = utterance.onstart;
+            fallback.onboundary = utterance.onboundary;
+            fallback.onend = utterance.onend;
+            fallback.onerror = () => finishUtterance();
+            synth.speak(fallback);
+            return;
+          } catch {
+            // fall through to finish
+          }
+        }
+
+        finishUtterance();
       };
 
+      // Set active ID immediately for responsive UI feedback
       setActivePlayingId(playingId);
       setActiveCharIndex(-1);
       setIsSpeaking(true);
-      synth.speak(utterance);
+
+      // Failsafe watchdog timer: in case browser drops onend/onerror completely
+      const wordCount = text.trim().split(/\s+/).length;
+      const safetyTimeoutMs = Math.max(8000, (wordCount / (1.2 * rateRef.current)) * 1000 + 4000);
+      safetyTimerRef.current = setTimeout(() => {
+        if (playTokenRef.current !== token) return;
+        if (!synth.speaking) {
+          finishUtterance();
+        }
+      }, safetyTimeoutMs);
+
+      // Synchronous speak inside user gesture
+      try {
+        synth.speak(utterance);
+      } catch (err) {
+        console.warn('[useBrowserTTS] synth.speak error:', err);
+        finishUtterance();
+        return false;
+      }
+
       return true;
     },
     []

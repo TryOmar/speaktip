@@ -9,8 +9,9 @@ import {
 } from '@/hooks/useBrowserTTS';
 import { useTTS } from '@/components/TTSProvider';
 import { cn } from '@/lib/cn';
+import { getVoiceTestMessage } from '@/lib/coach/voicePersona';
 
-const TEST_SENTENCE =
+export const TEST_SENTENCE =
   'Hello. This is how your coach will read a correction aloud.';
 
 export const TEST_VOICE_EVENT = 'voice-coach:test-voice';
@@ -18,9 +19,13 @@ export const TEST_VOICE_EVENT = 'voice-coach:test-voice';
 type AccentFilter = 'ALL' | 'US' | 'GB' | 'AU';
 type GenderFilter = 'ALL' | 'female' | 'male';
 
-export function VoiceSelectorBar() {
+export interface VoiceSelectorBarProps {
+  defaultOpen?: boolean;
+}
+
+export function VoiceSelectorBar({ defaultOpen = false }: VoiceSelectorBarProps = {}) {
   const tts = useTTS();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(defaultOpen);
   const [searchQuery, setSearchQuery] = useState('');
   const [accentFilter, setAccentFilter] = useState<AccentFilter>('ALL');
   const [genderFilter, setGenderFilter] = useState<GenderFilter>('ALL');
@@ -29,15 +34,26 @@ export function VoiceSelectorBar() {
   const containerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const lastTestSentenceRef = useRef<string | null>(null);
+
+  const isTesting = tts.isSpeaking && tts.activePlayingId === 'voice-test';
 
   const handleTest = () => {
+    if (isTesting) {
+      tts.stop();
+      return;
+    }
+    const voice = tts.selectedVoiceMeta?.voice ?? tts.selectedVoice;
+    const sentence = getVoiceTestMessage(voice, lastTestSentenceRef.current);
+    lastTestSentenceRef.current = sentence;
+
     const event = new CustomEvent(TEST_VOICE_EVENT, {
       cancelable: true,
-      detail: { text: TEST_SENTENCE },
+      detail: { text: sentence },
     });
     window.dispatchEvent(event);
     if (!event.defaultPrevented) {
-      tts.speak(TEST_SENTENCE, 'voice-test');
+      tts.speak(sentence, 'voice-test');
     }
   };
 
@@ -214,7 +230,7 @@ export function VoiceSelectorBar() {
         <span
           title="Female voice"
           aria-label="Female voice"
-          className="inline-flex items-center justify-center size-4 rounded bg-rose-500/15 text-rose-400 border border-rose-500/25 text-[10px] font-semibold"
+          className="inline-flex shrink-0 items-center justify-center size-4 rounded bg-[rgba(244,63,94,0.08)] border border-[rgba(244,63,94,0.18)] text-[#FDA4AF] text-[10px] font-semibold"
         >
           ♀
         </span>
@@ -225,7 +241,7 @@ export function VoiceSelectorBar() {
         <span
           title="Male voice"
           aria-label="Male voice"
-          className="inline-flex items-center justify-center size-4 rounded bg-sky-500/15 text-sky-400 border border-sky-500/25 text-[10px] font-semibold"
+          className="inline-flex shrink-0 items-center justify-center size-4 rounded bg-[rgba(56,189,248,0.08)] border border-[rgba(56,189,248,0.18)] text-[#7DD3FC] text-[10px] font-semibold"
         >
           ♂
         </span>
@@ -250,7 +266,7 @@ export function VoiceSelectorBar() {
           disabled={!tts.isSupported || tts.voices.length === 0}
           onClick={() => setIsOpen((prev) => !prev)}
           onKeyDown={handleKeyDown}
-          className="flex h-10 w-full items-center justify-between rounded-md border border-line bg-ground px-3 text-xs text-ink outline-none transition-colors hover:border-faint focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)] disabled:cursor-not-allowed disabled:text-faint"
+          className="flex h-10 w-full items-center justify-between rounded-md border border-[#222226] bg-[#121216] px-3 text-xs text-[#F4F4F5] outline-none transition-colors hover:border-[#3F3F46] focus:border-[#3F3F46] focus-visible:border-[#3F3F46] focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:text-[#71717A]"
         >
           <div className="flex items-center gap-2 truncate pr-2">
             <span className="font-medium truncate">
@@ -262,26 +278,26 @@ export function VoiceSelectorBar() {
             </span>
             {currentMeta && (
               <div className="flex items-center gap-1 shrink-0">
-                {renderGenderBadge(currentMeta.gender)}
-                <span className="rounded bg-surface2 px-1.5 py-0.5 text-[10px] uppercase font-medium text-muted">
+                <span className="rounded bg-[#18181B] border border-[#27272A] px-1.5 py-0.5 text-[10px] uppercase font-medium text-[#A1A1AA]">
                   {currentMeta.localeLabel}
                 </span>
                 <span
                   className={cn(
                     'rounded px-1.5 py-0.5 text-[10px] font-medium capitalize',
                     isEdgeNaturalVoice(currentMeta.voice)
-                      ? 'bg-positive-tint text-positive'
+                      ? 'bg-[rgba(16,185,129,0.08)] border border-[rgba(16,185,129,0.18)] text-[#6EE7B7]'
                       : currentMeta.quality === 'premium'
-                      ? 'bg-active text-ink'
-                      : 'bg-surface2 text-muted'
+                      ? 'bg-[#18181B] border border-[#27272A] text-[#A1A1AA]'
+                      : 'bg-[#18181B] border border-[#27272A] text-[#71717A]'
                   )}
                 >
                   {isEdgeNaturalVoice(currentMeta.voice) ? 'natural' : currentMeta.quality}
                 </span>
+                {renderGenderBadge(currentMeta.gender)}
               </div>
             )}
           </div>
-          <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted transition-transform duration-200', isOpen && 'rotate-180')} />
+          <ChevronDown className={cn('h-4 w-4 shrink-0 text-[#71717A] transition-transform duration-200', isOpen && 'rotate-180')} />
         </button>
 
         {/* Popover Combobox Dropdown - Bulletproof Flexbox Layout */}
@@ -289,19 +305,20 @@ export function VoiceSelectorBar() {
           <div
             id="voice-listbox"
             role="listbox"
-            className="absolute left-0 right-0 top-full z-50 mt-1.5 w-full rounded-lg border border-line bg-surface shadow-xl overflow-hidden flex flex-col max-h-[360px]"
+            style={{ boxShadow: 'none' }}
+            className="absolute left-0 right-0 top-full z-50 mt-1.5 w-full rounded-lg border border-[#1F1F23] bg-[#0D0D10] shadow-none overflow-hidden flex flex-col max-h-[360px]"
           >
             {/* Search & Filters Header (Flex shrink-0, perfectly sized automatically) */}
-            <div className="bg-surface p-2.5 border-b border-line shadow-xs space-y-1.5 shrink-0">
+            <div className="bg-[#0D0D10] p-2.5 border-b border-[#1F1F23] space-y-2.5 shrink-0">
               <div className="relative flex items-center">
-                <Search className="absolute left-2.5 h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                <Search className="absolute left-2.5 h-3.5 w-3.5 text-[#71717A]" aria-hidden="true" />
                 <input
                   ref={searchInputRef}
                   type="text"
                   placeholder="Search voice, accent, or gender..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="h-8 w-full rounded-md border border-line bg-surface pl-8 pr-2.5 text-xs text-ink outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                  className="h-8 w-full rounded-md border border-[#27272A] bg-[#09090B] pl-8 pr-2.5 text-xs text-[#F4F4F5] placeholder:text-[#71717A] outline-none focus:border-[#3F3F46] focus:outline-none focus:ring-0 shadow-none focus:shadow-none [box-shadow:none] focus:[box-shadow:none] transition-colors"
                 />
               </div>
 
@@ -316,8 +333,8 @@ export function VoiceSelectorBar() {
                       className={cn(
                         'rounded px-2 py-0.5 text-[10px] font-medium transition-colors',
                         accentFilter === accent
-                          ? 'bg-primary text-primary-ink'
-                          : 'bg-surface2 text-muted hover:text-ink'
+                          ? 'bg-[#27272A] border border-[#3F3F46] text-[#F4F4F5]'
+                          : 'bg-[#141418] border border-transparent text-[#71717A] hover:bg-[#1C1C21]'
                       )}
                     >
                       {accent === 'ALL' ? 'All' : accent}
@@ -325,7 +342,7 @@ export function VoiceSelectorBar() {
                   ))}
                 </div>
 
-                <div className="flex items-center gap-1 border-l border-line pl-2">
+                <div className="flex items-center gap-1 border-l border-[#1F1F23] pl-2">
                   {[
                     { label: 'All', value: 'ALL' },
                     { label: '♀', value: 'female' },
@@ -338,8 +355,8 @@ export function VoiceSelectorBar() {
                       className={cn(
                         'rounded px-2 py-0.5 text-[10px] font-semibold transition-colors',
                         genderFilter === g.value
-                          ? 'bg-primary text-primary-ink'
-                          : 'bg-surface2 text-muted hover:text-ink'
+                          ? 'bg-[#27272A] border border-[#3F3F46] text-[#F4F4F5]'
+                          : 'bg-[#141418] border border-transparent text-[#71717A] hover:bg-[#1C1C21]'
                       )}
                       title={`Filter by ${g.value}`}
                     >
@@ -353,18 +370,19 @@ export function VoiceSelectorBar() {
             {/* Scrollable Voice List Container (Flex-1 overflow-y-auto) */}
             <div
               ref={listRef}
-              className="overflow-y-auto flex-1 px-1.5 py-1 space-y-0.5 bg-surface focus:outline-none"
+              className="overflow-y-auto flex-1 px-1.5 py-1 space-y-0.5 bg-[#0D0D10] [scrollbar-color:#27272a_transparent] focus:outline-none"
               tabIndex={0}
             >
               {cappedFlatList.length === 0 ? (
-                <div className="py-12 text-center text-xs text-muted">No English voices found.</div>
+                <div className="py-12 text-center text-xs text-[#71717A]">No English voices found.</div>
               ) : (
                 cappedFlatList.map((entry, idx) => {
                   if (entry.type === 'header') {
                     return (
                       <div
                         key={`header-${entry.label}`}
-                        className="bg-ground/95 px-2.5 py-1.5 my-1 text-[10px] font-bold text-muted uppercase tracking-wider rounded border border-line/40"
+                        className="px-2 pt-2.5 pb-1 text-[11px] font-medium uppercase text-[#71717A] tracking-[0.06em]"
+                        style={{ letterSpacing: '0.06em' }}
                       >
                         {entry.label}
                       </div>
@@ -389,30 +407,31 @@ export function VoiceSelectorBar() {
                       }}
                       className={cn(
                         'group flex items-center justify-between rounded-md px-2 py-1.5 text-xs cursor-pointer transition-colors',
-                        isSelected ? 'bg-active text-ink font-medium' : 'hover:bg-ground text-ink',
-                        isHighlighted && !isSelected && 'bg-ground/80'
+                        isSelected
+                          ? 'bg-[#18181C] border border-[#27272A] text-[#F4F4F5] font-medium'
+                          : cn('border border-transparent hover:bg-[#141417] text-[#F4F4F5]', isHighlighted && 'bg-[#141417]')
                       )}
                       title={meta.voice.name}
                     >
                       <div className="flex items-center gap-1.5 truncate pr-2">
                         <span className="truncate">{meta.cleanName}</span>
                         <div className="flex items-center gap-1 shrink-0">
-                          {renderGenderBadge(meta.gender)}
-                          <span className="rounded bg-surface2 px-1 py-0.5 text-[9px] uppercase font-medium text-muted">
+                          <span className="rounded bg-[#18181B] border border-[#27272A] px-1 py-0.5 text-[9px] uppercase font-medium text-[#A1A1AA]">
                             {meta.localeLabel}
                           </span>
                           <span
                             className={cn(
                               'rounded px-1 py-0.5 text-[9px] font-medium capitalize',
                               isNatural
-                                ? 'bg-positive-tint text-positive font-semibold'
+                                ? 'bg-[rgba(16,185,129,0.08)] border border-[rgba(16,185,129,0.18)] text-[#6EE7B7]'
                                 : meta.quality === 'premium'
-                                ? 'bg-active text-ink'
-                                : 'bg-surface2/60 text-muted'
+                                ? 'bg-[#18181B] border border-[#27272A] text-[#A1A1AA]'
+                                : 'bg-[#18181B] border border-[#27272A] text-[#71717A]'
                             )}
                           >
                             {isNatural ? 'natural' : meta.quality}
                           </span>
+                          {renderGenderBadge(meta.gender)}
                         </div>
                       </div>
 
@@ -422,8 +441,8 @@ export function VoiceSelectorBar() {
                           aria-label={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
                           onClick={() => tts.toggleFavorite(meta.voiceURI)}
                           className={cn(
-                            'p-1 rounded hover:bg-surface2 transition-colors',
-                            isFavorite ? 'text-amber-500' : 'text-faint hover:text-ink'
+                            'p-1 rounded hover:bg-[#222226] transition-colors',
+                            isFavorite ? 'text-amber-500 hover:text-amber-400' : 'text-[#71717A] hover:text-[#E4E4E7]'
                           )}
                         >
                           <Star className={cn('h-3.5 w-3.5', isFavorite && 'fill-amber-500')} aria-hidden="true" />
@@ -433,7 +452,10 @@ export function VoiceSelectorBar() {
                           type="button"
                           aria-label={`Preview ${meta.cleanName}`}
                           onClick={() => tts.previewVoice(meta.voice)}
-                          className="p-1 rounded hover:bg-surface2 text-muted hover:text-ink transition-colors"
+                          className={cn(
+                            'p-1 rounded hover:bg-[#222226] transition-colors',
+                            isPreviewing ? 'text-primary' : 'text-[#71717A] hover:text-[#E4E4E7]'
+                          )}
                         >
                           {isPreviewing ? (
                             <Square className="h-3.5 w-3.5 text-primary animate-pulse" aria-hidden="true" />
@@ -468,7 +490,7 @@ export function VoiceSelectorBar() {
                 aria-pressed={active}
                 className={cn(
                   'h-7 rounded text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)]',
-                  active ? 'bg-active text-ink font-semibold shadow-xs' : 'text-muted hover:text-ink hover:bg-surface'
+                  active ? 'bg-active text-ink font-semibold' : 'text-muted hover:text-ink hover:bg-surface'
                 )}
               >
                 {option.label}
@@ -482,13 +504,27 @@ export function VoiceSelectorBar() {
         type="button"
         onClick={handleTest}
         disabled={!tts.isSupported || tts.voices.length === 0}
+        aria-label={
+          isTesting
+            ? `Stop testing ${currentMeta ? currentMeta.cleanName : 'voice'}`
+            : currentMeta
+            ? `Test ${currentMeta.cleanName}`
+            : 'Test voice'
+        }
         className="inline-flex h-8 w-full items-center justify-center gap-2 rounded-md border border-line bg-surface2 px-3 text-xs font-medium text-ink transition-colors hover:bg-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vc-focus)] disabled:cursor-not-allowed disabled:opacity-40"
       >
-        <Volume2 className="h-4 w-4" aria-hidden="true" />
-        Test voice
-        {currentMeta && isEdgeNaturalVoice(currentMeta.voice) && (
-          <span className="text-faint">· natural</span>
+        {isTesting ? (
+          <Square className="h-3.5 w-3.5 text-primary animate-pulse" aria-hidden="true" />
+        ) : (
+          <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />
         )}
+        <span className="truncate">
+          {isTesting
+            ? `Stop ${currentMeta ? currentMeta.cleanName : 'voice'}`
+            : currentMeta
+            ? `Test ${currentMeta.cleanName}`
+            : 'Test voice'}
+        </span>
       </button>
 
       {tts.isSupported && tts.edgeNaturalCount === 0 && (

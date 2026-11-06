@@ -6,7 +6,7 @@ import {
   type BrowserTTSController,
 } from '@/hooks/useBrowserTTS';
 
-const TTSContext = createContext<BrowserTTSController | null>(null);
+export const TTSContext = createContext<BrowserTTSController | null>(null);
 
 /**
  * Shares one speech-synthesis controller between the navbar voice menu and
