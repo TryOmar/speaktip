@@ -193,9 +193,14 @@ export const SentenceBlockCard = memo(function SentenceBlockCard({
     if (isCoachSpeaking) {
       tts.stop();
     } else {
+      if (isActiveVoice) {
+        const audio = audioRef.current;
+        if (audio) audio.pause();
+        setActiveVoiceBlockId(null);
+      }
       onSpeak(feedback?.original || block.original, correctedTtsId);
     }
-  }, [isCoachSpeaking, tts, onSpeak, feedback?.original, block.original, correctedTtsId]);
+  }, [isCoachSpeaking, tts, isActiveVoice, setActiveVoiceBlockId, onSpeak, feedback?.original, block.original, correctedTtsId]);
 
   if (isNatural) {
     return (

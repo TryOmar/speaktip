@@ -681,8 +681,16 @@ export function ShadowingRow({
             active={speakerActive}
             disabled={isRecording || isBusy}
             onClick={() => {
-              if (speakerActive) tts.stop();
-              else onSpeak(targetText, playingId);
+              if (speakerActive) {
+                tts.stop();
+              } else {
+                if (isAttemptPlaying) {
+                  const audio = attemptAudioRef.current;
+                  if (audio) audio.pause();
+                  setIsAttemptPlaying(false);
+                }
+                onSpeak(targetText, playingId);
+              }
             }}
           />
 

@@ -7,6 +7,7 @@ import { useWebSpeechSTT } from '@/hooks/useWebSpeechSTT';
 import { useVoiceRecorder } from '@/hooks/useVoiceRecorder';
 import { useTTS } from '@/components/TTSProvider';
 import { AudioReviewPlayer } from '@/components/AudioReviewPlayer';
+import { LiveTranscriptionCard } from '@/components/LiveTranscriptionCard';
 import { PracticeScriptReader } from '@/components/PracticeScriptReader';
 import { SentenceBlockCard } from '@/components/SentenceBlockCard';
 import { StudioControlBar } from '@/components/StudioControlBar';
@@ -405,6 +406,12 @@ export default function PracticePage() {
     lang,
   });
 
+  useEffect(() => {
+    if (sttPhase === 'live' && pendingRecorderStartRef.current) {
+      triggerDelayedRecorderStart(150);
+    }
+  }, [sttPhase, triggerDelayedRecorderStart]);
+
   const pauseMainSessionForPractice = useCallback((): boolean => {
     if (mainSessionPausedRef.current) return true;
 
@@ -463,7 +470,7 @@ export default function PracticePage() {
   const handleSpeak = useCallback(
     (text: string, playingId: string) => {
       if (!text.trim()) return;
-
+      setActiveVoiceBlockId(null);
       const paused = pauseMainSessionForPractice();
       resumeAfterTtsRef.current = paused && !practiceModeRef.current;
 
@@ -675,7 +682,7 @@ export default function PracticePage() {
         // Decouple getUserMedia hardware initialization to eliminate post-refresh routing collision:
         // Delay startRecording until STT fires onaudiostart (+ 150ms stabilization delay) or 600ms fallback
         pendingRecorderStartRef.current = true;
-        triggerDelayedRecorderStart(600);
+        triggerDelayedRecorderStart(2500);
       }
     }
   };
@@ -1001,20 +1008,14 @@ export default function PracticePage() {
         </div>
 
         <div className="mt-3 space-y-3">
-          {draftText ? (
-            <div
-              className="rounded-xl border border-dashed border-primary/50 bg-surface2/60 p-4 transition-all"
-              aria-live="polite"
-            >
-              <div className="flex items-center gap-2 text-xs text-muted mb-1.5">
-                <span className="h-2 w-2 rounded-full bg-positive rec-pulse" />
-                <span className="font-medium text-ink">Speaking now…</span>
-              </div>
-              <p className="text-sm italic text-ink/90 leading-relaxed">{draftText}</p>
-            </div>
-          ) : null}
+          <LiveTranscriptionCard
+            draftText={draftText}
+            isListening={isListening}
+            sttPhase={sttPhase}
+            isRecording={recorderIsRecording}
+          />
 
-          {items.length === 0 && !draftText ? (
+          {items.length === 0 && !draftText && !isListening && !recorderIsRecording && sttPhase !== 'starting' ? (
             <div className="flex flex-col items-center rounded-xl border border-line bg-surface px-6 py-14 text-center">
               <Mic className="h-5 w-5 text-faint" aria-hidden="true" />
               <p className="mt-3 text-sm font-medium text-ink">
