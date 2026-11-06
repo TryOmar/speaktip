@@ -43,7 +43,7 @@ Voice Coach Web achieves an **ultra-high gross margin (>90%)** through a client-
    - *Core Value:* Integrated auto-scrolling teleprompter with pacing duration calculator, real-time pace speedometer, and instant sentence-by-sentence review.
 4. **Self-Directed ESL/EFL Learners:**
    - Independent learners pursuing accent reduction and oral fluency through deliberate shadowing.
-   - *Core Value:* Word-by-word real-time shadowing feedback, authentic audio playback comparison, and one-click Anki spaced-repetition flashcard export.
+   - *Core Value:* Word-by-word real-time shadowing feedback, authentic audio playback comparison, and in-app interactive spaced-repetition flashcard practice with acoustic speech scoring.
 
 ---
 
@@ -56,7 +56,7 @@ Voice Coach Web achieves an **ultra-high gross margin (>90%)** through a client-
 │ 1. PRACTICE     │ 2. AI COACHING   │ 3. VOICE PERSONA  │ 4. JOURNAL & DRILLS   │
 │ - Teleprompter  │ - Groq / Ollama  │ - Voice Synthesis │ - Audio Replay        │
 │ - Live STT      │ - Safeguards     │ - Karaoke Audio   │ - Shadowing Scorer    │
-│ - False-Start   │ - Visual Diffs   │ - Persona Names   │ - Anki Flashcards     │
+│ - False-Start   │ - Visual Diffs   │ - Persona Names   │ - SRS Flashcards      │
 │ - Opus Audio    │ - Register Modes │ - Echo Interlock  │ - Fluency Analytics   │
 └─────────────────┴──────────────────┴───────────────────┴───────────────────────┘
 ```
@@ -90,7 +90,7 @@ Voice Coach Web achieves an **ultra-high gross margin (>90%)** through a client-
 3. **Acoustic Scorer & Passing Criteria:** Upon completion (auto-silence 1.8s or explicit stop), the drill computes an accuracy percentage. Scores >= 85% earn a "Passed" badge. The result is committed to `shadowing_attempts` in SQLite.
 4. **Daily Journal & Spaced Repetition:** In `src/app/journal/page.tsx`, learners review all historical utterances, filter by "Needs practice" (<85% score) or "Mastered", star key phrases, replay audio slices, and perform one-click exports:
    - **Markdown Export:** Generates `english_learning_log_YYYY-MM-DD.md` with complete transcripts, grammatical reasons, and native upgrades.
-   - **Anki Flashcard Export:** Generates `anki_voice_coach_YYYY-MM-DD.tsv` with pre-styled HTML front/back cards ready for Anki spaced repetition decks.
+   - **In-App Interactive Flashcards:** Drills unpracticed error sentences with speech recognition scoring and SuperMemo SM-2 interval modeling, automatically tracking practice progress in SQLite.
 5. **Fluency Analytics:** In `src/app/analytics/page.tsx`, learners inspect their overall accuracy trajectory, grammatical error category distribution bars, and Shadowing Mastery KPIs.
 
 ---
@@ -169,9 +169,9 @@ The codebase contains **121 enumerated features and sub-capabilities** across 8 
 | 59 | Journal & Shadow | Chronological Journal Feed | **Working Well** | Displays all historical utterances with feedback, timestamps, and audio | Rendered entry cards with status badges and search state | `journal/page.tsx:66-259` |
 | 60 | Journal & Shadow | Journal Search & Category Filtering | **Working Well** | Filters by query and categories (Needs practice, Mastered, Errors, Fluent) | Filtered entry list with live counts; debounced 250ms | `journal/page.tsx:135-159` |
 | 61 | Journal & Shadow | Star Bookmark Persistence | **Working Well** | Stars or unstars entries in database | PATCH `/api/journal`, updates DB `is_starred` with optimistic UI | `journal/page.tsx:161-181` |
-| 62 | Journal & Shadow | Journal Voice Replay | **Working Well** | Replays exact recorded audio segment for historical entries | Plays audio slice from `audioStartMs` to `audioEndMs` | `journal/page.tsx:90-133` |
+| 62 | Journal & Shadow | Journal Voice & Coach Model Replay | **Working Well** | Replays user voice take slice and speaks coach model correction via TTS directly on each card | Plays audio slice and coach model TTS with mutual pause guards | journal/page.tsx:106-170 |
 | 63 | Journal & Shadow | One-Click Markdown Export | **Working Well** | Exports chronological transcripts and corrections to Markdown table | Downloads `english_learning_log_YYYY-MM-DD.md` | `journal/page.tsx:183-220` |
-| 64 | Journal & Shadow | Anki Flashcard TSV Export | **Working Well** | Exports corrections with HTML formatting into Anki-ready TSV file | Downloads `anki_voice_coach_YYYY-MM-DD.tsv` | `journal/page.tsx:222-244` |
+| 64 | Journal & Shadow | In-App Interactive Flashcards (SM-2) | **Working Well** | Drills unpracticed error sentences with Speech Recognition scoring and SM-2 interval modeling, auto-marking passed items as practiced | Interactive review modal with acoustic scoring and audio hints | journal/page.tsx, SRSReviewModal.tsx |
 | 65 | Journal & Shadow | Session Purge Action | **Working Well** | Deletes a session and its audio recording permanently from database and disk | DELETE `/api/journal?sessionId=...`; unlinks disk file atomically | `journal/route.ts:107-153` |
 | 66 | Journal & Shadow | Shadowing Drill Row | **Working Well** | Interactive row for practicing and shadowing native phrasing | Real-time speech alignment and scoring; pauses main mic | `ShadowingRow.tsx:147-596` |
 | 67 | Journal & Shadow | Needleman-Wunsch Alignment Scorer | **Working Well** | Dynamic programming word alignment between target and spoken transcript | `ShadowingResult` with token statuses and score (>=85% to pass) | `shadowingScorer.ts:181-245` |
