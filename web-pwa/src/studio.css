@@ -356,7 +356,14 @@ input[type="file"]::file-selector-button {
   transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease;
 }
 .flashcard-stage:hover { border-color: var(--border-strong); }
-.flashcard-stage.is-flipped { background: var(--accent-fluent-soft); }
+.flashcard-stage.is-flipped {
+  background: #E5F3EC;
+  border-color: rgba(36, 102, 72, 0.28);
+}
+:root[data-theme="dark"] .flashcard-stage.is-flipped {
+  background: #0E2119;
+  border-color: rgba(110, 231, 168, 0.34);
+}
 .flashcard-stage h3 { margin: 0; font-family: var(--font-display); font-size: 26px; font-weight: 500; }
 
 .studio-mini-footer {
