@@ -1,4 +1,4 @@
-# Voice Coach
+# SpeakTip
 
 Real-time spoken English coaching in two local-first apps: a **Windows Desktop Studio** (`desktop/`) for 24/7 private listening across calls and apps, and a **Web Studio** (`web/`) for live practice, teleprompter reading, audio replay, shadowing drills, and flashcards.
 
@@ -42,12 +42,12 @@ $env:PYTHONIOENCODING = "utf-8"
 ## Contributing & Support
 
 - **Open Source:** Contributions and ideas are welcome. Please reach out on Discord first to align on scope before opening large pull requests.
-- **Support:** If Voice Coach helps you speak more confidently, you can support ongoing development on [Buy Me a Coffee](https://buymeacoffee.com/tryomar). Supporters are added manually to the supporters wall and receive the `Supporter` Discord role.
+- **Support:** If SpeakTip helps you speak more confidently, you can support ongoing development on [Buy Me a Coffee](https://buymeacoffee.com/tryomar). Supporters are added manually to the supporters wall and receive the `Supporter` Discord role.
 - **Privacy:** Zero accounts, zero tracking, zero ads. See [`website/privacy.html`](website/privacy.html).
 
 ## Links
 
 - **Website:** Deployed via Vercel (`Root Directory: website`)
-- **GitHub:** https://github.com/TryOmar/voice-coach
+- **GitHub:** https://github.com/TryOmar/speaktip
 - **Support:** https://buymeacoffee.com/tryomar
 - **Contact:** tryomarabbas@gmail.com

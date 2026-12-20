@@ -323,7 +323,7 @@
   const openLb = (src, alt) => {
     if (!lb || !lbImg) return;
     lbImg.src = src;
-    lbImg.alt = alt || 'Voice Coach screenshot';
+    lbImg.alt = alt || 'SpeakTip screenshot';
     lb.classList.add('is-open');
   };
   const closeLb = () => lb?.classList.remove('is-open');

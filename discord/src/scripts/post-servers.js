@@ -17,7 +17,7 @@ function loadSisterServers(currentGuildId) {
     (s) =>
       s.status === 'active' &&
       s.inviteUrl &&
-      s.slug !== 'Voice Coach' &&
+      s.slug !== 'SpeakTip' &&
       s.guildId !== currentGuildId
   );
 }

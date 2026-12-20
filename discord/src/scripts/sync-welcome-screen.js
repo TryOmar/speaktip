@@ -11,7 +11,7 @@ async function main() {
 
   const welcome_channels = [
     ['📜・rules', 'Read the community rules', '📜'],
-    ['💎・info', 'Explore Voice Coach', '💎'],
+    ['💎・info', 'Explore SpeakTip', '💎'],
     ['🎭・roles', 'Pick platforms and goals', '🎭'],
     ['💬・general', 'Say hello to the lounge', '💬'],
   ].map(([name, description, emoji_name]) => ({
@@ -28,7 +28,7 @@ async function main() {
       description: 'Private real-time English speaking coach for Windows and the browser.',
       welcome_channels,
     },
-    { reason: 'Voice Coach Welcome Screen Sync' }
+    { reason: 'SpeakTip Welcome Screen Sync' }
   );
   console.log('Synced Welcome Screen with 4 action tasks.');
 }

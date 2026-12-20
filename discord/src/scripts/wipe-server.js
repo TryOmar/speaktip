@@ -26,7 +26,7 @@ async function main() {
   for (const ch of nonCats) {
     try {
       await discordApi('DELETE', `/channels/${ch.id}`, undefined, {
-        reason: 'Voice Coach Ecosystem Rebuild',
+        reason: 'SpeakTip Ecosystem Rebuild',
       });
       console.log(`  - Deleted channel: ${ch.name}`);
       await sleep(450);
@@ -37,7 +37,7 @@ async function main() {
   for (const cat of cats) {
     try {
       await discordApi('DELETE', `/channels/${cat.id}`, undefined, {
-        reason: 'Voice Coach Ecosystem Rebuild',
+        reason: 'SpeakTip Ecosystem Rebuild',
       });
       console.log(`  - Deleted category: ${cat.name}`);
       await sleep(450);
@@ -51,7 +51,7 @@ async function main() {
     if (r.id === guildId || r.managed) continue;
     try {
       await discordApi('DELETE', `/guilds/${guildId}/roles/${r.id}`, undefined, {
-        reason: 'Voice Coach Ecosystem Rebuild',
+        reason: 'SpeakTip Ecosystem Rebuild',
       });
       console.log(`  - Deleted role: ${r.name}`);
       await sleep(450);

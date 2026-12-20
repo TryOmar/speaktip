@@ -21,8 +21,8 @@ async function main() {
   const embeds = [
     {
       color: config.colors.obsidian,
-      author: { name: 'VOICE COACH • OFFICIAL COMMUNITY' },
-      title: '💎 Voice Coach: Private Real-Time English Coaching',
+      author: { name: 'SPEAKTIP • OFFICIAL COMMUNITY' },
+      title: '💎 SpeakTip: Private Real-Time English Coaching',
       description:
         '> Free, ad-free, local-first spoken English studio for Windows desktop and Chrome/Edge.\n\n' +
         'Speak naturally or read from a teleprompter, get instant grammar corrections with more native phrasing, replay your own voice, and drill tricky phrases until they stick.',
@@ -57,14 +57,14 @@ async function main() {
       color: config.colors.purple,
       title: 'Get Involved & Support',
       description:
-        'Voice Coach is free, ad-free, and local-first. Your audio recordings and journals stay on your own computer.\n\n' +
+        'SpeakTip is free, ad-free, and local-first. Your audio recordings and journals stay on your own computer.\n\n' +
         `> • Read community guidelines in ${rulesRef}\n` +
         `> • Pick your platforms, focus, and alerts in ${rolesRef}\n` +
         `> • Share shadowing tips and phrasing questions in ${tipsRef}\n` +
         `> • Post bugs, ideas, or PR proposals in ${feedbackRef} before opening large pull requests\n\n` +
         '**Supporters Perk**\n' +
         'Buy Me a Coffee supporters are added manually to our supporters wall and receive the `Supporter` Discord role.',
-      footer: { text: 'Voice Coach v2.0 • Local-First • Free & Open Source' },
+      footer: { text: 'SpeakTip v2.0 • Local-First • Free & Open Source' },
     },
   ];
 

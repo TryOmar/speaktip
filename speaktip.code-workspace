@@ -1,6 +1,6 @@
 {
   "folders": [
-    { "name": "Voice Coach (Root)", "path": "." },
+    { "name": "SpeakTip (Root)", "path": "." },
     { "name": "Desktop (Python/PyQt)", "path": "desktop" },
     { "name": "Web Studio (Next.js)", "path": "web" },
     { "name": "Website (Static)", "path": "website" },

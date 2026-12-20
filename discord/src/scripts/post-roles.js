@@ -12,10 +12,10 @@ async function main() {
     embeds: [
       {
         color: config.colors.obsidian,
-        author: { name: 'VOICE COACH • IDENTITY & ALERTS' },
+        author: { name: 'SPEAKTIP • IDENTITY & ALERTS' },
         title: '🎭 Choose Your Roles',
         description:
-          'Voice Coach uses Discord built-in **Channels & Roles** at the top of the server list.\n\n' +
+          'SpeakTip uses Discord built-in **Channels & Roles** at the top of the server list.\n\n' +
           '**Platforms**\n' +
           '`Desktop Windows` • `Web Studio`\n\n' +
           '**Focus**\n' +

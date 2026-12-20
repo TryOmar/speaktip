@@ -22,14 +22,14 @@ export const config = {
   },
 
   brand: {
-    name: 'Voice Coach',
+    name: 'SpeakTip',
     tagline: 'Speak natural English with a private coach that listens.',
     description:
       'Free, ad-free, local-first spoken English studio for Windows desktop and Chrome/Edge. Real-time grammar coaching, native phrasing upgrades, audio replay, shadowing drills, and searchable daily journals.',
     links: {
-      website: 'https://voice-coach-web.vercel.app/',
-      privacy: 'https://voice-coach-web.vercel.app/privacy',
-      github: 'https://github.com/TryOmar/voice-coach',
+      website: 'https://speaktip.vercel.app/',
+      privacy: 'https://speaktip.vercel.app/privacy',
+      github: 'https://github.com/TryOmar/speaktip',
       donate: 'https://buymeacoffee.com/tryomar',
     },
   },
@@ -97,9 +97,9 @@ export const config = {
       name: '⛩️・SANCTUARY',
       readOnly: true,
       channels: [
-        { name: '💎・info', type: 0, topic: 'About Voice Coach, core features, official links, privacy policy, and support.' },
+        { name: '💎・info', type: 0, topic: 'About SpeakTip, core features, official links, privacy policy, and support.' },
         { name: '📜・rules', type: 0, topic: 'Community guidelines for constructive English practice and feedback.' },
-        { name: '📢・announcements', type: 0, upgradeToNews: true, topic: 'Official Voice Coach releases, updates, and ecosystem news.' },
+        { name: '📢・announcements', type: 0, upgradeToNews: true, topic: 'Official SpeakTip releases, updates, and ecosystem news.' },
         { name: '📡・network', type: 0, topic: 'Cross-ecosystem release updates followed from sister Joy servers.' },
         { name: '🎭・roles', type: 0, topic: 'Guide to self-assignable platforms, focus areas, accents, and alerts.' },
         { name: '🌐・servers', type: 0, topic: 'Explore all official communities across the Joy Ecosystem.' },
@@ -118,7 +118,7 @@ export const config = {
       name: '⚡・DEVELOPMENT',
       readOnly: true,
       channels: [
-        { name: '💻・github', type: 0, topic: 'Live repository activity and commits from TryOmar/voice-coach.' },
+        { name: '💻・github', type: 0, topic: 'Live repository activity and commits from TryOmar/speaktip.' },
         { name: '🛠️・devlog', type: 0, topic: 'Silent live development pushes across sister Joy Ecosystem repos.' },
       ],
     },

@@ -17,10 +17,10 @@ async function main() {
     embeds: [
       {
         color: config.colors.obsidian,
-        author: { name: 'VOICE COACH • COMMUNITY GUIDELINES' },
+        author: { name: 'SPEAKTIP • COMMUNITY GUIDELINES' },
         title: '📜 Community Rules',
         description:
-          '> Four simple guidelines to keep Voice Coach supportive, focused, and respectful.\n\n' +
+          '> Four simple guidelines to keep SpeakTip supportive, focused, and respectful.\n\n' +
           '**1. Be Encouraging**\n' +
           '> • Learning a spoken language takes courage. Never mock accents or mistakes.\n\n' +
           '**2. Give Actionable Feedback**\n' +
@@ -29,7 +29,7 @@ async function main() {
           '> • Never share private recordings, API keys, or confidential work calls.\n\n' +
           '**4. Keep Contributions Aligned**\n' +
           `> • Discuss large bugs, features, or PR ideas in ${feedbackRef} before opening big pull requests.`,
-        footer: { text: 'Voice Coach Protocol • Enforced by Founder & Staff' },
+        footer: { text: 'SpeakTip Protocol • Enforced by Founder & Staff' },
       },
     ],
     allowed_mentions: { parse: [] },

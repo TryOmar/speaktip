@@ -1,7 +1,7 @@
 {
-  "name": "voice-coach-discord",
+  "name": "speaktip-discord",
   "version": "2.0.0",
-  "description": "Modular Discord Server Architect for Voice Coach (Joy Gold Standard)",
+  "description": "Modular Discord Server Architect for SpeakTip (Joy Gold Standard)",
   "type": "module",
   "scripts": {
     "inspect": "node src/scripts/inspect-server.js",

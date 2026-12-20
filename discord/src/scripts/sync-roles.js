@@ -21,7 +21,7 @@ async function main() {
           mentionable: spec.mentionable,
           permissions: spec.permissions,
         },
-        { reason: 'Voice Coach Role Sync' }
+        { reason: 'SpeakTip Role Sync' }
       );
       console.log(`  + Created role: ${spec.name}`);
       await sleep(450);
@@ -35,7 +35,7 @@ async function main() {
           mentionable: spec.mentionable,
           permissions: spec.permissions,
         },
-        { reason: 'Voice Coach Role Sync' }
+        { reason: 'SpeakTip Role Sync' }
       );
       console.log(`  = Updated role: ${spec.name}`);
     }
@@ -55,7 +55,7 @@ async function main() {
 
   try {
     await discordApi('PATCH', `/guilds/${guildId}/roles`, positionsPayload, {
-      reason: 'Voice Coach Role Hierarchy Ordering',
+      reason: 'SpeakTip Role Hierarchy Ordering',
     });
     console.log(`  âœ“ Ordered ${positionsPayload.length} roles cleanly below bot role.`);
   } catch (e) {

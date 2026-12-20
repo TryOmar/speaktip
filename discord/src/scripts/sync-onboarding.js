@@ -65,7 +65,7 @@ async function main() {
     {
       id: generateSnowflake(1n),
       type: 0,
-      title: 'How do you use Voice Coach?',
+      title: 'How do you use SpeakTip?',
       single_select: false,
       required: true,
       in_onboarding: true,
@@ -110,7 +110,7 @@ async function main() {
       in_onboarding: true,
       options: [
         opt('Release Alerts', 'New desktop and web releases', '🚀', ['Release Alerts']),
-        opt('Announcements', 'Major Voice Coach news and milestones', '📢', ['Announcements']),
+        opt('Announcements', 'Major SpeakTip news and milestones', '📢', ['Announcements']),
         opt('Beta Builds', 'Early testing builds and feedback rounds', '🧪', ['Beta Builds']),
       ],
     },
@@ -120,7 +120,7 @@ async function main() {
     'PUT',
     `/guilds/${guildId}/onboarding`,
     { prompts, default_channel_ids: defaultChannelIds, enabled: true, mode: 0 },
-    { reason: 'Voice Coach 4-Step Pre-Join Onboarding' }
+    { reason: 'SpeakTip 4-Step Pre-Join Onboarding' }
   );
   console.log('Enabled COMMUNITY mode, upgraded announcements, and synced 4-step onboarding.');
 }

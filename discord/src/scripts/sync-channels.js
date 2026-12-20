@@ -51,7 +51,7 @@ async function main() {
           position: catPos++,
           permission_overwrites: overwrites,
         },
-        { reason: 'Voice Coach Channel Sync' }
+        { reason: 'SpeakTip Channel Sync' }
       );
       channels.push(category);
       console.log(`  + Created category: ${category.name}`);
@@ -79,7 +79,7 @@ async function main() {
         if (chSpec.userLimit) body.user_limit = chSpec.userLimit;
 
         ch = await discordApi('POST', `/guilds/${guildId}/channels`, body, {
-          reason: 'Voice Coach Channel Sync',
+          reason: 'SpeakTip Channel Sync',
         });
         channels.push(ch);
         console.log(`    + Created channel: ${ch.name} (${ch.id})`);
@@ -94,7 +94,7 @@ async function main() {
           patch.user_limit = chSpec.userLimit;
         }
         await discordApi('PATCH', `/channels/${ch.id}`, patch, {
-          reason: 'Voice Coach Channel Sync',
+          reason: 'SpeakTip Channel Sync',
         });
         console.log(`    = Synced: ${ch.name} (${ch.id})`);
       }
