@@ -41,7 +41,7 @@ import {
   type VoiceOption,
 } from './providers/ttsProvider';
 import { AI_MODEL_OPTIONS, AI_PROVIDER_META, TTS_PROVIDER_META, TTS_VOICE_PRESETS } from './providers/catalog';
-import { clearProviderKeys, loadProviderKeys, saveProviderKeys, type KeyScope } from './providers/keyStore';
+import { clearProviderKeys, loadProviderKeys, saveProviderKeys } from './providers/keyStore';
 import { KeyPoolField } from './components/KeyPoolField';
 import { VoicePicker } from './components/VoicePicker';
 import { AiSetupCard } from './components/AiSetupCard';
@@ -142,11 +142,12 @@ export const App: React.FC = () => {
   const [journalFilter, setJournalFilter] = useState<'all' | 'fix' | 'ok'>('all');
   const [flippedCardId, setFlippedCardId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
-  const [undoItem, setUndoItem] = useState<{ rec: UtteranceRecord; timerId: number } | null>(null);
+  const [undoItem, setUndoItem] = useState<{ rec: UtteranceRecord; audioBlob: Blob | null; timerId: number } | null>(null);
 
   const recRef = useRef<SpeechRecLike | null>(null);
   const shadowRecRef = useRef<SpeechRecLike | null>(null);
   const mediaRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const keepListeningRef = useRef(false);
   const ownAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -169,6 +170,10 @@ export const App: React.FC = () => {
       if (mediaRef.current && mediaRef.current.state !== 'inactive') mediaRef.current.stop();
     } catch { /* noop */ }
     mediaRef.current = null;
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
   }, []);
 
   const stopShadowMic = useCallback(() => {
@@ -403,6 +408,7 @@ export const App: React.FC = () => {
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
       const mr = new MediaRecorder(stream, {
         mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : undefined,
       });
@@ -523,21 +529,25 @@ export const App: React.FC = () => {
     if (undoItem) {
       window.clearTimeout(undoItem.timerId);
     }
+    const audioBlob = u.hasAudio ? await getAudioBlob(u.id).catch(() => null) : null;
+    // Delete immediately in IndexedDB so multi-deletes and quick reloads always stick
+    await deleteUtterance(u.id);
     setUtterances((prev) => prev.filter((x) => x.id !== u.id));
-    const timerId = window.setTimeout(async () => {
-      await deleteUtterance(u.id);
-      setStorageInfo(await getStorageStats());
+    setStorageInfo(await getStorageStats());
+    const timerId = window.setTimeout(() => {
       setUndoItem((cur) => (cur?.rec.id === u.id ? null : cur));
-    }, 4200);
-    setUndoItem({ rec: u, timerId });
+    }, 4500);
+    setUndoItem({ rec: u, audioBlob, timerId });
   }, [undoItem]);
 
-  const handleUndoDelete = useCallback(() => {
+  const handleUndoDelete = useCallback(async () => {
     if (!undoItem) return;
     window.clearTimeout(undoItem.timerId);
-    const restored = undoItem.rec;
-    setUtterances((prev) => [restored, ...prev].sort((a, b) => b.createdAt - a.createdAt));
+    const { rec, audioBlob } = undoItem;
     setUndoItem(null);
+    await saveUtterance(rec, audioBlob);
+    setUtterances((prev) => [rec, ...prev.filter((x) => x.id !== rec.id)].sort((a, b) => b.createdAt - a.createdAt));
+    setStorageInfo(await getStorageStats());
   }, [undoItem]);
 
   const savedCardIds = useMemo(() => new Set(cards.map((c) => c.utteranceId)), [cards]);
@@ -701,7 +711,6 @@ export const App: React.FC = () => {
           {!hasAiConfigured && !setupDismissed && (
             <AiSetupCard
               register={settings.register}
-              sessionOnly={settings.aiSessionOnly}
               expanded={aiDrawerOpen}
               onExpandedChange={setAiDrawerOpen}
               onConnected={(provider, savedKeys) => {
@@ -1161,16 +1170,10 @@ export const App: React.FC = () => {
                   label="API Key"
                   meta={AI_PROVIDER_META[settings.aiProvider]}
                   keys={aiKeys}
-                  sessionOnly={settings.aiSessionOnly}
-                  hideScopeToggle
-                  onChangeKeys={(nextKeys, scope: KeyScope) => {
-                    const saved = saveProviderKeys(`ai.${settings.aiProvider}`, nextKeys, scope);
+                  onChangeKeys={(nextKeys) => {
+                    const saved = saveProviderKeys(`ai.${settings.aiProvider}`, nextKeys, 'local');
                     setAiKeys(saved);
                     setAiTest(null);
-                  }}
-                  onToggleSessionOnly={(checked) => {
-                    persistSettings({ aiSessionOnly: checked });
-                    saveProviderKeys(`ai.${settings.aiProvider}`, aiKeys, checked ? 'session' : 'local');
                   }}
                 />
               </>
@@ -1265,22 +1268,10 @@ export const App: React.FC = () => {
                   </div>
                 )}
 
-                {settings.aiProvider === 'ollama' ? (
+                {settings.aiProvider === 'ollama' && (
                   <p className="calm-tip" style={{ margin: 0 }}>
                     Start Ollama with <code className="mono">OLLAMA_ORIGINS=&quot;https://speaktip.vercel.app&quot; ollama serve</code>.
                   </p>
-                ) : (
-                  <label className="check-row" style={{ fontSize: 13 }}>
-                    <input
-                      type="checkbox"
-                      checked={settings.aiSessionOnly}
-                      onChange={(e) => {
-                        persistSettings({ aiSessionOnly: e.target.checked });
-                        saveProviderKeys(`ai.${settings.aiProvider}`, aiKeys, e.target.checked ? 'session' : 'local');
-                      }}
-                    />
-                    <span>Keep keys in this tab only</span>
-                  </label>
                 )}
               </div>
             )}
@@ -1328,16 +1319,10 @@ export const App: React.FC = () => {
                 label="Voice API Key"
                 meta={TTS_PROVIDER_META[settings.ttsProvider]}
                 keys={ttsKeys}
-                sessionOnly={settings.ttsSessionOnly}
-                hideScopeToggle
-                onChangeKeys={(nextKeys, scope: KeyScope) => {
-                  const saved = saveProviderKeys(`tts.${settings.ttsProvider}`, nextKeys, scope);
+                onChangeKeys={(nextKeys) => {
+                  const saved = saveProviderKeys(`tts.${settings.ttsProvider}`, nextKeys, 'local');
                   setTtsKeys(saved);
                   setTtsTest(null);
-                }}
-                onToggleSessionOnly={(checked) => {
-                  persistSettings({ ttsSessionOnly: checked });
-                  saveProviderKeys(`tts.${settings.ttsProvider}`, ttsKeys, checked ? 'session' : 'local');
                 }}
               />
             )}
@@ -1423,7 +1408,7 @@ export const App: React.FC = () => {
               {ttsTest && <span className={ttsTest.ok ? 'status-ok' : 'status-err'}>{ttsTest.message}</span>}
             </div>
 
-            {settings.ttsProvider !== 'browser' && (
+            {settings.ttsProvider === 'openai-tts' && (
               <>
                 <button
                   type="button"
@@ -1435,23 +1420,10 @@ export const App: React.FC = () => {
                 </button>
                 {showTtsAdvanced && (
                   <div className="advanced-box">
-                    {settings.ttsProvider === 'openai-tts' && (
-                      <div className="field" style={{ marginBottom: 10 }}>
-                        <label htmlFor="ttsBase">Base URL</label>
-                        <input id="ttsBase" type="url" value={settings.ttsBaseUrl} onChange={(e) => persistSettings({ ttsBaseUrl: e.target.value })} />
-                      </div>
-                    )}
-                    <label className="check-row" style={{ fontSize: 13 }}>
-                      <input
-                        type="checkbox"
-                        checked={settings.ttsSessionOnly}
-                        onChange={(e) => {
-                          persistSettings({ ttsSessionOnly: e.target.checked });
-                          saveProviderKeys(`tts.${settings.ttsProvider}`, ttsKeys, e.target.checked ? 'session' : 'local');
-                        }}
-                      />
-                      <span>Keep voice keys in this tab only</span>
-                    </label>
+                    <div className="field" style={{ marginBottom: 0 }}>
+                      <label htmlFor="ttsBase">Base URL</label>
+                      <input id="ttsBase" type="url" value={settings.ttsBaseUrl} onChange={(e) => persistSettings({ ttsBaseUrl: e.target.value })} />
+                    </div>
                   </div>
                 )}
               </>
@@ -1466,10 +1438,16 @@ export const App: React.FC = () => {
               onChange={async (e) => {
                 const file = e.target.files?.[0];
                 if (!file) return;
-                const res = await importBackupJson(await file.text());
-                setUtterances(await loadAllUtterances());
-                setCards(await loadAllFlashcards());
-                flashNotice(`Restored ${res.utterances} entries and ${res.flashcards} cards.`);
+                try {
+                  const res = await importBackupJson(await file.text());
+                  setUtterances(await loadAllUtterances());
+                  setCards(await loadAllFlashcards());
+                  flashNotice(`Restored ${res.utterances} entries and ${res.flashcards} cards.`);
+                } catch {
+                  flashNotice('Could not read backup file. Use a valid SpeakTip JSON backup.');
+                } finally {
+                  e.target.value = '';
+                }
               }}
             />
           </div>
@@ -1482,9 +1460,14 @@ export const App: React.FC = () => {
               type="button"
               className="btn btn-danger btn-sm"
               onClick={async () => {
+                if (undoItem) {
+                  window.clearTimeout(undoItem.timerId);
+                  setUndoItem(null);
+                }
                 await clearAllStudioData();
                 setUtterances([]);
                 setCards([]);
+                setShadowResults({});
                 setStorageInfo({ audioBytes: 0, audioCount: 0 });
                 flashNotice('All local studio data cleared.');
               }}

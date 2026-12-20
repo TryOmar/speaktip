@@ -60,18 +60,25 @@ function readPoolFromStorage(storage: Storage, providerId: string): string[] | n
 
 export function loadProviderKeys(providerId: string): StoredKeyPool {
   try {
-    const sessionPool = readPoolFromStorage(window.sessionStorage, providerId);
-    if (sessionPool && sessionPool.length > 0) return { keys: sessionPool, scope: 'session' };
-
     const localPool = readPoolFromStorage(window.localStorage, providerId);
     if (localPool && localPool.length > 0) return { keys: localPool, scope: 'local' };
 
-    // Migrate legacy v1 single-key entry transparently
-    const sessionLegacy = window.sessionStorage.getItem(LEGACY_PREFIX + providerId);
-    if (sessionLegacy?.trim()) return { keys: [sessionLegacy.trim()], scope: 'session' };
+    const sessionPool = readPoolFromStorage(window.sessionStorage, providerId);
+    if (sessionPool && sessionPool.length > 0) {
+      // Promote any legacy session-only keys to localStorage so they stay saved across reloads
+      saveProviderKeys(providerId, sessionPool, 'local');
+      return { keys: sessionPool, scope: 'local' };
+    }
 
+    // Migrate legacy v1 single-key entry transparently
     const localLegacy = window.localStorage.getItem(LEGACY_PREFIX + providerId);
     if (localLegacy?.trim()) return { keys: [localLegacy.trim()], scope: 'local' };
+
+    const sessionLegacy = window.sessionStorage.getItem(LEGACY_PREFIX + providerId);
+    if (sessionLegacy?.trim()) {
+      saveProviderKeys(providerId, [sessionLegacy.trim()], 'local');
+      return { keys: [sessionLegacy.trim()], scope: 'local' };
+    }
   } catch {
     // ignore storage access issues
   }

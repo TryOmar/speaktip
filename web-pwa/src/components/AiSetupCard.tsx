@@ -2,12 +2,11 @@ import React, { useState } from 'react';
 import { ArrowRight, ChevronDown, ChevronUp, ExternalLink, Loader2, ShieldCheck, X } from 'lucide-react';
 import { testAIConnection } from '../providers/aiProvider';
 import { AI_PROVIDER_META } from '../providers/catalog';
-import { loadProviderKeys, saveProviderKeys, type KeyScope } from '../providers/keyStore';
+import { loadProviderKeys, saveProviderKeys } from '../providers/keyStore';
 import type { AIProviderId, RegisterMode } from '../types';
 
 interface AiSetupCardProps {
   register: RegisterMode;
-  sessionOnly: boolean;
   expanded: boolean;
   onExpandedChange: (open: boolean) => void;
   onConnected: (provider: AIProviderId, keys: string[]) => void;
@@ -24,7 +23,6 @@ function detectProviderFromKey(raw: string): 'groq' | 'gemini' | null {
 
 export const AiSetupCard: React.FC<AiSetupCardProps> = ({
   register,
-  sessionOnly,
   expanded,
   onExpandedChange,
   onConnected,
@@ -62,8 +60,7 @@ export const AiSetupCard: React.FC<AiSetupCardProps> = ({
         return;
       }
       const existing = loadProviderKeys(`ai.${detected}`).keys;
-      const scope: KeyScope = sessionOnly ? 'session' : 'local';
-      const saved = saveProviderKeys(`ai.${detected}`, [...existing, trimmed], scope);
+      const saved = saveProviderKeys(`ai.${detected}`, [...existing, trimmed], 'local');
       setDraft('');
       onExpandedChange(false);
       onConnected(detected, saved);
