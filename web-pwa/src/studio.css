@@ -837,16 +837,44 @@ input[type="file"]::file-selector-button {
 .studio-mini-footer a:hover { color: var(--ink-primary); }
 
 @media (max-width: 720px) {
-  .studio-bar { border-radius: 22px; padding: 12px; }
-  .tabs { width: 100%; justify-content: space-between; }
-  .tab-btn { padding: 6px 8px; font-size: 11.5px; gap: 4px; }
-  .tab-btn svg { width: 13px; height: 13px; }
+  .app-shell { padding: 12px 12px 64px; }
+  .studio-bar { border-radius: 22px; padding: 10px; gap: 10px; }
+  .tabs {
+    order: 3;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    padding: 3px;
+  }
+  .tab-btn {
+    padding: 7px 4px;
+    font-size: 11px;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    position: relative;
+  }
+  .tab-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
+  .tab-count { font-size: 9.5px; padding: 0 4px; line-height: 14px; }
   .card-actions-bar { align-items: flex-start; }
   .card-actions-primary .btn-sm { padding: 6px 10px; font-size: 12px; }
   .ai-setup-paste { flex-direction: column; align-items: stretch; }
   .dial button { padding: 5px 10px; font-size: 12px; }
   .panel { padding: 18px; border-radius: 20px; }
   .spoken { font-size: 18px; }
+}
+
+@media (max-width: 460px) {
+  .tab-btn { flex-direction: column; gap: 2px; padding: 7px 2px; font-size: 10.5px; }
+  .tab-count {
+    position: absolute;
+    top: 2px;
+    right: 6px;
+    font-size: 9px;
+    padding: 0 4px;
+    line-height: 13px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
