@@ -119,6 +119,7 @@ export const App: React.FC = () => {
   const [setupDismissed, setSetupDismissed] = useState(() => {
     try { return localStorage.getItem(DISMISS_SETUP_KEY) === '1'; } catch { return false; }
   });
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
 
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -233,7 +234,9 @@ export const App: React.FC = () => {
       const resolvedTheme: 'light' | 'dark' = localTheme === 'dark' || localTheme === 'light' ? localTheme : prefersDark ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', resolvedTheme);
       document.documentElement.style.colorScheme = resolvedTheme;
-      const merged = { ...DEFAULT_SETTINGS, ...s, theme: resolvedTheme };
+      const rawProvider = s?.aiProvider;
+      const migratedProvider: AIProviderId = !rawProvider || rawProvider === 'offline' ? 'groq' : rawProvider;
+      const merged = { ...DEFAULT_SETTINGS, ...s, aiProvider: migratedProvider, theme: resolvedTheme };
       setSettings(merged);
       setAiKeys(loadProviderKeys(`ai.${merged.aiProvider}`).keys);
       setTtsKeys(loadProviderKeys(`tts.${merged.ttsProvider}`).keys);
@@ -336,6 +339,12 @@ export const App: React.FC = () => {
   }, [playingId, settings, ttsKeys, stopAllMedia, flashNotice]);
 
   const evaluateText = useCallback(async (raw: string, audioBlob?: Blob | null) => {
+    if (!hasAiConfigured) {
+      setSetupDismissed(false);
+      setAiDrawerOpen(true);
+      flashNotice('Add a free Groq or Gemini key to check sentences.');
+      return;
+    }
     const parts = splitIntoAtomicSentences(raw, 22);
     const list = parts.length ? parts : [raw.trim()];
     setBusy(true);
@@ -349,6 +358,10 @@ export const App: React.FC = () => {
           model: settings.aiModel || undefined,
           register: settings.register,
         });
+        if (result.tierUsed === 'offline') {
+          flashNotice('Could not reach your AI provider. Check your key or connection.');
+          continue;
+        }
         const rec: UtteranceRecord = {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           createdAt: Date.now(),
@@ -371,7 +384,7 @@ export const App: React.FC = () => {
     } finally {
       setBusy(false);
     }
-  }, [settings, aiKeys]);
+  }, [hasAiConfigured, settings, aiKeys, flashNotice]);
 
   const startMainMic = useCallback(async () => {
     const Ctor = getSpeechRecCtor();
@@ -685,6 +698,8 @@ export const App: React.FC = () => {
             <AiSetupCard
               register={settings.register}
               sessionOnly={settings.aiSessionOnly}
+              expanded={aiDrawerOpen}
+              onExpandedChange={setAiDrawerOpen}
               onConnected={(provider, savedKeys) => {
                 persistSettings({ aiProvider: provider });
                 setAiKeys(savedKeys);
@@ -692,6 +707,7 @@ export const App: React.FC = () => {
               }}
               onOpenSettings={() => setTab('settings')}
               onDismiss={() => {
+                setAiDrawerOpen(false);
                 setSetupDismissed(true);
                 try { localStorage.setItem(DISMISS_SETUP_KEY, '1'); } catch { /* noop */ }
               }}
@@ -1108,19 +1124,12 @@ export const App: React.FC = () => {
                   setAiTest(null);
                 }}
               >
-                <option value="offline">Basic Check (Offline, 27 phrases only)</option>
-                <option value="groq">Groq (Recommended, Free AI Key)</option>
-                <option value="gemini">Google Gemini (Free AI Key)</option>
-                <option value="ollama">Local Ollama (On this computer)</option>
-                <option value="openai-compatible">Custom OpenAI-Compatible</option>
+                <option value="groq">Groq (Free, Recommended)</option>
+                <option value="gemini">Google Gemini (Free)</option>
+                <option value="ollama">Ollama (Local)</option>
+                <option value="openai-compatible">OpenAI-Compatible</option>
               </select>
             </div>
-
-            {settings.aiProvider === 'offline' && (
-              <p className="calm-tip" style={{ marginBottom: 14 }}>
-                Basic Check only catches 27 common phrase patterns. Pick Groq or Gemini for real grammar coaching.
-              </p>
-            )}
 
             {settings.aiProvider === 'ollama' && (
               <>

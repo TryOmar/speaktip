@@ -107,8 +107,8 @@ export const VoicePicker: React.FC<VoicePickerProps> = ({
           onClick={() => onSelectVoice(v.id)}
           title={v.rawName}
         >
-          <span className="voice-check" aria-hidden="true">
-            {isSelected ? <Check size={14} strokeWidth={2.4} /> : null}
+          <span className={`voice-check ${isSelected ? 'is-checked' : ''}`} aria-hidden="true">
+            {isSelected ? <Check size={11} strokeWidth={3} /> : null}
           </span>
           <span className="voice-name">{v.displayName}</span>
           <span className="voice-badges">

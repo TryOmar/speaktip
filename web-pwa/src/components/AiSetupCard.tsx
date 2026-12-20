@@ -8,6 +8,8 @@ import type { AIProviderId, RegisterMode } from '../types';
 interface AiSetupCardProps {
   register: RegisterMode;
   sessionOnly: boolean;
+  expanded: boolean;
+  onExpandedChange: (open: boolean) => void;
   onConnected: (provider: AIProviderId, keys: string[]) => void;
   onOpenSettings: () => void;
   onDismiss: () => void;
@@ -23,11 +25,12 @@ function detectProviderFromKey(raw: string): 'groq' | 'gemini' | null {
 export const AiSetupCard: React.FC<AiSetupCardProps> = ({
   register,
   sessionOnly,
+  expanded,
+  onExpandedChange,
   onConnected,
   onOpenSettings,
   onDismiss,
 }) => {
-  const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState('');
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState('');
@@ -62,7 +65,7 @@ export const AiSetupCard: React.FC<AiSetupCardProps> = ({
       const scope: KeyScope = sessionOnly ? 'session' : 'local';
       const saved = saveProviderKeys(`ai.${detected}`, [...existing, trimmed], scope);
       setDraft('');
-      setExpanded(false);
+      onExpandedChange(false);
       onConnected(detected, saved);
     } finally {
       setTesting(false);
@@ -74,14 +77,14 @@ export const AiSetupCard: React.FC<AiSetupCardProps> = ({
       <div className="ai-strip-row">
         <span className="ai-strip-dot" aria-hidden="true" />
         <p className="ai-strip-text">
-          Basic check only. Add a free AI key for full grammar.
+          Add a free Groq or Gemini key to check sentences.
         </p>
         <div className="ai-strip-actions">
           <button
             type="button"
             className="btn btn-paper btn-sm ai-strip-toggle"
             aria-expanded={expanded}
-            onClick={() => setExpanded((v) => !v)}
+            onClick={() => onExpandedChange(!expanded)}
           >
             <span>Add Key</span>
             {expanded ? <ChevronUp size={13} strokeWidth={2} /> : <ChevronDown size={13} strokeWidth={2} />}

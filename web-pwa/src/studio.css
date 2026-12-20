@@ -581,8 +581,15 @@ input[type="file"]::file-selector-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--accent-signal);
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  color: var(--accent-signal-ink);
   flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.voice-check.is-checked {
+  background: var(--accent-signal);
+  border-color: var(--accent-signal);
 }
 .voice-name {
   font-size: 13.5px;

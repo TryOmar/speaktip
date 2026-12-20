@@ -69,7 +69,7 @@ export interface StudioSettings {
 export const DEFAULT_SETTINGS: StudioSettings = {
   theme: 'dark',
   register: 'workplace',
-  aiProvider: 'offline',
+  aiProvider: 'groq',
   ollamaUrl: 'http://localhost:11434',
   aiBaseUrl: 'https://api.openai.com/v1',
   aiModel: '',
