@@ -5,16 +5,17 @@ import {
   Bookmark,
   BookmarkCheck,
   Check,
+  ChevronDown,
   Copy,
   Download,
   ExternalLink,
   FileText,
   Headphones,
-  KeyRound,
   Layers,
   Loader2,
   Mic,
   Moon,
+  MoreHorizontal,
   Plug,
   RotateCcw,
   RotateCw,
@@ -23,6 +24,7 @@ import {
   Sun,
   ThumbsUp,
   Trash2,
+  Undo2,
   Volume2,
 } from 'lucide-react';
 import { evaluateShadowing, type ShadowingResult } from '@engine/coach/shadowingScorer';
@@ -42,6 +44,7 @@ import { clearProviderKeys, loadProviderKeys, saveProviderKeys, type KeyScope } 
 import { KeyPoolField } from './components/KeyPoolField';
 import { VoicePicker } from './components/VoicePicker';
 import { AiSetupCard } from './components/AiSetupCard';
+import { buildWordDiff } from './wordDiff';
 import {
   clearAllStudioData,
   deleteFlashcard,
@@ -87,25 +90,15 @@ function getSpeechRecCtor(): (new () => SpeechRecLike) | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
-function renderHighlighted(text: string, diffs: UtteranceRecord['diffs']): React.ReactNode {
-  if (!diffs.length) return text;
-  const first = diffs[0];
-  const idx = text.toLowerCase().indexOf(first.bad.toLowerCase());
-  if (idx === -1) return text;
-  return (
-    <>
-      {text.slice(0, idx)}
-      <span className="err-mark">{text.slice(idx, idx + first.bad.length)}</span>
-      {text.slice(idx + first.bad.length)}
-    </>
-  );
-}
+const TONE_LABELS: Record<RegisterMode, string> = {
+  casual: 'Casual',
+  workplace: 'Workplace',
+  native: 'Natural',
+};
 
 const QUICK_SAMPLES = [
   'I am working here since three years.',
-  'We need to discuss about the launch date on tomorrow.',
-  'I have went to the office in yesterday morning.',
-  'Can you explain me how this works?',
+  'We need to discuss about the launch.',
 ];
 
 export const App: React.FC = () => {
@@ -133,6 +126,9 @@ export const App: React.FC = () => {
   const [interim, setInterim] = useState('');
   const [micNote, setMicNote] = useState('');
 
+  const [toneMenuOpen, setToneMenuOpen] = useState(false);
+  const [openCardMenuId, setOpenCardMenuId] = useState<string | null>(null);
+
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [shadowTargetId, setShadowTargetId] = useState<string | null>(null);
@@ -141,6 +137,7 @@ export const App: React.FC = () => {
   const [journalFilter, setJournalFilter] = useState<'all' | 'fix' | 'ok'>('all');
   const [flippedCardId, setFlippedCardId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [undoItem, setUndoItem] = useState<{ rec: UtteranceRecord; timerId: number } | null>(null);
 
   const recRef = useRef<SpeechRecLike | null>(null);
   const shadowRecRef = useRef<SpeechRecLike | null>(null);
@@ -150,10 +147,11 @@ export const App: React.FC = () => {
   const ownAudioRef = useRef<HTMLAudioElement | null>(null);
   const ownAudioUrlRef = useRef<string | null>(null);
   const voiceSectionRef = useRef<HTMLDivElement | null>(null);
+  const toneWrapRef = useRef<HTMLDivElement | null>(null);
 
   const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
-    setTimeout(() => setNotice((cur) => (cur === msg ? '' : cur)), 3200);
+    window.setTimeout(() => setNotice((cur) => (cur === msg ? '' : cur)), 2800);
   }, []);
 
   const stopMainMic = useCallback(() => {
@@ -195,6 +193,32 @@ export const App: React.FC = () => {
     stopSpeaking();
     setPlayingId(null);
   }, [stopMainMic, stopShadowMic, stopOwnAudio]);
+
+  // Close menus on Escape or click outside
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setToneMenuOpen(false);
+        setOpenCardMenuId(null);
+      }
+    };
+    const onClick = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (toneMenuOpen && toneWrapRef.current && !toneWrapRef.current.contains(target)) {
+        setToneMenuOpen(false);
+      }
+      if (openCardMenuId) {
+        const el = document.querySelector(`[data-card-menu="${openCardMenuId}"]`);
+        if (el && !el.contains(target)) setOpenCardMenuId(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onClick);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onClick);
+    };
+  }, [toneMenuOpen, openCardMenuId]);
 
   useEffect(() => {
     (async () => {
@@ -272,28 +296,18 @@ export const App: React.FC = () => {
     return aiKeys.length > 0;
   }, [settings.aiProvider, aiKeys.length]);
 
-  const aiPillLabel = useMemo(() => {
-    if (settings.aiProvider === 'offline') return 'Basic Check · Add AI key';
-    if (settings.aiProvider === 'ollama') return 'Ollama Local';
-    const name = AI_PROVIDER_META[settings.aiProvider]?.label || settings.aiProvider;
-    if (aiKeys.length === 0) return `${name} · Add key`;
-    return aiKeys.length > 1 ? `${name} · ${aiKeys.length} keys` : `${name} Ready`;
-  }, [settings.aiProvider, aiKeys.length]);
-
-  const voicePillLabel = useMemo(() => {
+  const voiceShortName = useMemo(() => {
     if (settings.ttsProvider === 'browser') {
       const chosen = browserVoices.find((v) => v.id === settings.ttsVoiceId) || browserVoices[0];
-      if (!chosen) return 'Browser Voice';
-      const tier = chosen.tier === 'natural' ? ' Natural' : '';
-      return `${chosen.displayName} · ${chosen.accentCode}${tier}`;
+      return chosen ? chosen.displayName : 'Browser';
     }
     const presets = TTS_VOICE_PRESETS[settings.ttsProvider] || [];
     const preset = presets.find((p) => p.id === settings.ttsVoiceId) || presets[0];
-    const providerName = TTS_PROVIDER_META[settings.ttsProvider]?.label || settings.ttsProvider;
-    return preset ? `${providerName} · ${preset.name}` : providerName;
+    return preset ? preset.name : TTS_PROVIDER_META[settings.ttsProvider]?.label || 'Voice';
   }, [settings.ttsProvider, settings.ttsVoiceId, browserVoices]);
 
   const jumpToVoiceSettings = useCallback(() => {
+    setToneMenuOpen(false);
     setTab('settings');
     window.setTimeout(() => {
       voiceSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -317,7 +331,7 @@ export const App: React.FC = () => {
     });
     setPlayingId((cur) => (cur === id ? null : cur));
     if (res.usedFallback && !res.cancelled && overrideVoiceId === undefined && settings.ttsProvider !== 'browser') {
-      flashNotice('Voice provider unavailable. Played with your free browser voice.');
+      flashNotice('Voice provider unavailable. Played with your browser voice.');
     }
   }, [playingId, settings, ttsKeys, stopAllMedia, flashNotice]);
 
@@ -362,7 +376,7 @@ export const App: React.FC = () => {
   const startMainMic = useCallback(async () => {
     const Ctor = getSpeechRecCtor();
     if (!Ctor) {
-      setMicNote('Live speech recognition works best in Microsoft Edge or Chrome. You can still type or paste sentences below.');
+      setMicNote('Speech input works best in Microsoft Edge or Chrome.');
       return;
     }
     stopAllMedia();
@@ -380,7 +394,7 @@ export const App: React.FC = () => {
       mr.start(1000);
       mediaRef.current = mr;
     } catch {
-      setMicNote('Microphone access denied. Type or paste sentences below instead.');
+      setMicNote('Microphone access denied. Type a sentence instead.');
       setListening(false);
       keepListeningRef.current = false;
       return;
@@ -406,7 +420,7 @@ export const App: React.FC = () => {
     };
     rec.onerror = (ev) => {
       if (ev.error === 'network') {
-        setMicNote('Offline right now: live captions need internet. Type or paste any sentence below.');
+        setMicNote('Offline: live captions need internet. Type below instead.');
         stopMainMic();
       }
     };
@@ -425,7 +439,7 @@ export const App: React.FC = () => {
       return;
     }
     const Ctor = getSpeechRecCtor();
-    if (!Ctor) { flashNotice('Shadow mic works best in Microsoft Edge or Chrome.'); return; }
+    if (!Ctor) { flashNotice('Shadow mic works best in Edge or Chrome.'); return; }
     stopAllMedia();
     setShadowTargetId(u.id);
     const rec = new Ctor();
@@ -460,7 +474,7 @@ export const App: React.FC = () => {
     }
     stopAllMedia();
     const blob = await getAudioBlob(id);
-    if (!blob) { flashNotice('No local recording saved for this sentence.'); return; }
+    if (!blob) { flashNotice('No local recording saved.'); return; }
     const url = URL.createObjectURL(blob);
     ownAudioUrlRef.current = url;
     const a = new Audio(url);
@@ -476,14 +490,38 @@ export const App: React.FC = () => {
   }, [playingId, stopAllMedia, stopOwnAudio, flashNotice]);
 
   const copySentence = useCallback(async (id: string, text: string) => {
+    setOpenCardMenuId(null);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
+      flashNotice('Copied phrasing.');
       window.setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1500);
     } catch {
       flashNotice('Could not copy text.');
     }
   }, [flashNotice]);
+
+  const removeWithUndo = useCallback(async (u: UtteranceRecord) => {
+    setOpenCardMenuId(null);
+    if (undoItem) {
+      window.clearTimeout(undoItem.timerId);
+    }
+    setUtterances((prev) => prev.filter((x) => x.id !== u.id));
+    const timerId = window.setTimeout(async () => {
+      await deleteUtterance(u.id);
+      setStorageInfo(await getStorageStats());
+      setUndoItem((cur) => (cur?.rec.id === u.id ? null : cur));
+    }, 4200);
+    setUndoItem({ rec: u, timerId });
+  }, [undoItem]);
+
+  const handleUndoDelete = useCallback(() => {
+    if (!undoItem) return;
+    window.clearTimeout(undoItem.timerId);
+    const restored = undoItem.rec;
+    setUtterances((prev) => [restored, ...prev].sort((a, b) => b.createdAt - a.createdAt));
+    setUndoItem(null);
+  }, [undoItem]);
 
   const savedCardIds = useMemo(() => new Set(cards.map((c) => c.utteranceId)), [cards]);
 
@@ -546,10 +584,44 @@ export const App: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  const hasDraft = draft.trim().length > 0;
+  const submitDraft = () => {
+    if (!hasDraft || busy) return;
+    const text = draft;
+    setDraft('');
+    evaluateText(text);
+  };
+
   const renderBadgeClass = (u: UtteranceRecord) => {
     if (!u.isAccurate) return 'badge-fix';
     if (u.tierUsed === 'offline' && u.category === 'Basic Check') return 'badge-neutral';
     return 'badge-ok';
+  };
+
+  const renderTypographicDiff = (u: UtteranceRecord) => {
+    const targetText = u.nativeUpgrade || u.correctedText;
+    if (u.isAccurate) {
+      return <p className="diff-original-clean">{u.rawText}</p>;
+    }
+    const { origTokens, corrTokens } = buildWordDiff(u.rawText, targetText);
+    return (
+      <div className="typo-diff">
+        <p className="diff-line-orig">
+          {origTokens.map((t, idx) => (
+            <span key={idx} className={t.changed ? 'tok-del' : undefined}>
+              {t.text}{' '}
+            </span>
+          ))}
+        </p>
+        <p className="diff-line-corr">
+          {corrTokens.map((t, idx) => (
+            <span key={idx} className={t.changed ? 'tok-add' : undefined}>
+              {t.text}{' '}
+            </span>
+          ))}
+        </p>
+      </div>
+    );
   };
 
   return (
@@ -557,29 +629,32 @@ export const App: React.FC = () => {
       <header className="studio-bar">
         <a className="brand-link" href="/">
           <img src="/assets/logo.svg" alt="SpeakTip" />
-          <span>SpeakTip Studio</span>
+          <span>SpeakTip</span>
         </a>
 
         <nav className="tabs" aria-label="Studio views">
           {([
-            ['practice', 'Practice', Mic],
-            ['journal', `Journal`, BookOpen, utterances.length],
-            ['cards', `Cards`, Layers, dueCards.length],
-            ['settings', 'Settings', SettingsIcon],
-          ] as Array<[TabKey, string, React.FC<{ size?: number; strokeWidth?: number }>, number?]>).map(([k, label, Icon, count]) => (
-            <button key={k} type="button" className={`tab-btn ${tab === k ? 'is-active' : ''}`} onClick={() => setTab(k)}>
-              <Icon size={14} strokeWidth={1.85} />
-              <span>{label}</span>
-              {typeof count === 'number' && count > 0 && <span className="tab-count mono">{count}</span>}
-            </button>
-          ))}
+            ['practice', 'Practice', Mic, 0],
+            ['journal', 'Journal', BookOpen, utterances.length],
+            ['cards', 'Cards', Layers, dueCards.length],
+            ['settings', 'Settings', SettingsIcon, 0],
+          ] as Array<[TabKey, string, React.FC<{ size?: number; strokeWidth?: number }>, number]>).map(([k, label, Icon, count]) => {
+            const showBrassDot = k === 'settings' && !hasAiConfigured && setupDismissed;
+            return (
+              <button key={k} type="button" className={`tab-btn ${tab === k ? 'is-active' : ''}`} onClick={() => setTab(k)}>
+                <Icon size={14} strokeWidth={1.85} />
+                <span>{label}</span>
+                {count > 0 && <span className="tab-count mono">{count}</span>}
+                {showBrassDot && <span className="tab-dot-brass" aria-label="AI key not configured" />}
+              </button>
+            );
+          })}
         </nav>
 
         <div className="bar-right">
-          <span className="pill-status" title="All notes stay on your device">
-            <span className={`lamp ${listening ? 'lamp-rec' : ''}`} />
-            <span>{listening ? 'Listening' : online ? 'Local Ready' : 'Offline'}</span>
-          </span>
+          {!online && (
+            <span className="offline-pill" title="Offline mode">Offline</span>
+          )}
           <button
             type="button"
             className="icon-btn icon-btn-bordered"
@@ -592,7 +667,17 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {notice && <div className="tip-line" style={{ marginBottom: 16 }} role="status">{notice}</div>}
+      {(notice || undoItem) && (
+        <div className="toast-bar" role="status">
+          <span>{undoItem ? 'Entry deleted.' : notice}</span>
+          {undoItem && (
+            <button type="button" className="toast-undo" onClick={handleUndoDelete}>
+              <Undo2 size={13} strokeWidth={2} />
+              <span>Undo</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {tab === 'practice' && (
         <div className="view-enter">
@@ -603,7 +688,7 @@ export const App: React.FC = () => {
               onConnected={(provider, savedKeys) => {
                 persistSettings({ aiProvider: provider });
                 setAiKeys(savedKeys);
-                flashNotice(`Connected ${AI_PROVIDER_META[provider]?.label || provider} AI coach.`);
+                flashNotice(`Connected ${AI_PROVIDER_META[provider]?.label || provider}.`);
               }}
               onOpenSettings={() => setTab('settings')}
               onDismiss={() => {
@@ -613,213 +698,259 @@ export const App: React.FC = () => {
             />
           )}
 
-          <section className="panel">
-            <div className="panel-head">
-              <div>
-                <h1>Practice Studio</h1>
-                <div className="setup-strip">
-                  <button
-                    type="button"
-                    className={`status-chip ${hasAiConfigured ? 'status-chip-ok' : 'status-chip-warn'}`}
-                    onClick={() => setTab('settings')}
-                  >
-                    <KeyRound size={12} strokeWidth={2} />
-                    <span>{aiPillLabel}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="status-chip"
-                    onClick={jumpToVoiceSettings}
-                  >
-                    <Volume2 size={12} strokeWidth={2} />
-                    <span>{voicePillLabel}</span>
-                  </button>
-                </div>
-              </div>
-              <button
-                type="button"
-                className={`btn ${listening ? 'btn-danger' : 'btn-signal'}`}
-                onClick={listening ? stopMainMic : startMainMic}
-              >
-                {listening ? <Square size={14} fill="currentColor" strokeWidth={0} /> : <Mic size={16} strokeWidth={2} />}
-                <span>{listening ? 'Stop' : 'Speak'}</span>
-              </button>
-            </div>
+          {/* Unified Calm Composer */}
+          <section className={`calm-composer ${listening ? 'is-listening' : ''}`} aria-label="Practice input">
+            <textarea
+              placeholder="Speak a sentence, or type here..."
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && hasDraft) {
+                  e.preventDefault();
+                  submitDraft();
+                }
+              }}
+            />
 
-            <div className="composer">
-              <textarea
-                placeholder="Type or paste a sentence to check..."
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && draft.trim()) {
-                    e.preventDefault();
-                    const text = draft;
-                    setDraft('');
-                    evaluateText(text);
-                  }
-                }}
-              />
-              <div className="composer-row">
-                <div className="dial" role="group" aria-label="Tone register">
-                  {([
-                    ['casual', 'Casual'],
-                    ['workplace', 'Workplace'],
-                    ['native', 'Natural'],
-                  ] as Array<[RegisterMode, string]>).map(([k, label]) => (
-                    <button key={k} type="button" className={settings.register === k ? 'is-active' : ''} onClick={() => persistSettings({ register: k })}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
+            {listening && (
+              <div className="composer-listening">
+                <span className="lamp lamp-rec" aria-hidden="true" />
+                <span>{interim || 'Listening... speak naturally.'}</span>
+              </div>
+            )}
+
+            <div className="composer-toolbar">
+              <div className="tone-menu-wrap" ref={toneWrapRef}>
                 <button
                   type="button"
-                  className="btn btn-signal btn-sm"
-                  disabled={!draft.trim() || busy}
-                  onClick={() => {
-                    const text = draft;
-                    setDraft('');
-                    evaluateText(text);
-                  }}
+                  className="tone-trigger"
+                  aria-haspopup="menu"
+                  aria-expanded={toneMenuOpen}
+                  onClick={() => setToneMenuOpen((v) => !v)}
                 >
-                  {busy ? <Loader2 size={14} className="spin" /> : hasAiConfigured ? <ArrowUpRight size={15} strokeWidth={2.2} /> : <Check size={15} strokeWidth={2.2} />}
+                  <span>{TONE_LABELS[settings.register]}</span>
+                  <ChevronDown size={13} strokeWidth={2} />
+                </button>
+                {toneMenuOpen && (
+                  <div className="popover-menu" role="menu">
+                    {(['casual', 'workplace', 'native'] as RegisterMode[]).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="menuitem"
+                        className={`popover-item ${settings.register === mode ? 'is-active' : ''}`}
+                        onClick={() => {
+                          persistSettings({ register: mode });
+                          setToneMenuOpen(false);
+                        }}
+                      >
+                        <span>{TONE_LABELS[mode]}</span>
+                        {settings.register === mode && <Check size={13} strokeWidth={2.3} />}
+                      </button>
+                    ))}
+                    <div className="popover-sep" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="popover-item popover-item-muted"
+                      onClick={jumpToVoiceSettings}
+                    >
+                      <span>Voice: {voiceShortName}</span>
+                      <ChevronDown size={12} style={{ transform: 'rotate(-90deg)' }} />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="composer-right-actions">
+                <button
+                  type="button"
+                  className={`btn btn-sm ${
+                    listening
+                      ? 'btn-danger'
+                      : hasDraft
+                        ? 'btn-paper'
+                        : 'btn-signal'
+                  }`}
+                  onClick={listening ? stopMainMic : startMainMic}
+                  aria-label={listening ? 'Stop recording' : 'Speak'}
+                  title={listening ? 'Stop' : 'Speak'}
+                >
+                  {listening ? (
+                    <>
+                      <Square size={12} fill="currentColor" strokeWidth={0} />
+                      <span>Stop</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mic size={15} strokeWidth={2} />
+                      {!hasDraft && <span>Speak</span>}
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  className={`btn btn-sm ${hasDraft ? 'btn-signal' : 'btn-paper'}`}
+                  disabled={!hasDraft || busy}
+                  onClick={submitDraft}
+                >
+                  {busy ? (
+                    <Loader2 size={14} className="spin" />
+                  ) : (
+                    <ArrowUpRight size={15} strokeWidth={2.2} />
+                  )}
                   <span>{busy ? 'Checking...' : 'Check'}</span>
                 </button>
               </div>
             </div>
 
-            {interim && <div className="interim-box">Listening: {interim}</div>}
-            {micNote && <div className="tip-line">{micNote}</div>}
+            {micNote && <div className="composer-note">{micNote}</div>}
+          </section>
 
-            <div className="sample-row">
+          {utterances.length === 0 ? (
+            <div className="empty-samples">
+              <span className="muted" style={{ fontSize: 13 }}>Try an example:</span>
               {QUICK_SAMPLES.map((s) => (
                 <button key={s} type="button" className="chip" onClick={() => evaluateText(s)}>
                   {s}
                 </button>
               ))}
             </div>
-          </section>
-
-          {utterances.length === 0 ? (
-            <section className="panel" style={{ textAlign: 'center', padding: '40px 24px' }}>
-              <h2 className="serif" style={{ margin: '0 0 8px' }}>Ready when you are.</h2>
-              <p className="muted" style={{ margin: 0 }}>Tap a sample, type above, or press Speak.</p>
-            </section>
           ) : (
-            utterances.slice(0, 12).map((u) => {
-              const sr = shadowResults[u.id];
-              const isPlaying = playingId === `tts-${u.id}`;
-              const isOwnPlaying = playingId === `own-${u.id}`;
-              const isSaved = savedCardIds.has(u.id);
-              const isCopied = copiedId === u.id;
-              const isShadowing = shadowTargetId === u.id;
-              const targetText = u.nativeUpgrade || u.correctedText;
+            <div className="cards-stack">
+              {utterances.slice(0, 12).map((u) => {
+                const sr = shadowResults[u.id];
+                const isPlaying = playingId === `tts-${u.id}`;
+                const isOwnPlaying = playingId === `own-${u.id}`;
+                const isSaved = savedCardIds.has(u.id);
+                const isCopied = copiedId === u.id;
+                const isShadowing = shadowTargetId === u.id;
+                const menuOpen = openCardMenuId === u.id;
+                const targetText = u.nativeUpgrade || u.correctedText;
 
-              return (
-                <article className="card" key={u.id}>
-                  <div className="card-meta">
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                return (
+                  <article className="calm-card" key={u.id}>
+                    <div className="calm-card-head">
                       <span className={`badge ${renderBadgeClass(u)}`}>{u.category}</span>
-                      <span className="mono">{new Date(u.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                      <span className="mono">{u.tierUsed === 'offline' ? 'basic-rules' : u.tierUsed}</span>
                     </div>
-                  </div>
-                  <p className="spoken">{renderHighlighted(u.rawText, u.diffs)}</p>
-                  {!u.isAccurate && <div className="fluent-box">{targetText}</div>}
-                  <div className="tip-line">{u.tip}</div>
 
-                  <div className="card-actions-bar">
-                    <div className="card-actions-primary">
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${isPlaying ? 'btn-active-play' : 'btn-paper'}`}
-                        onClick={() => speakText(targetText, `tts-${u.id}`)}
-                      >
-                        {isPlaying ? (
-                          <>
-                            <span className="mini-eq" aria-hidden="true"><i /><i /><i /></span>
-                            <Square size={12} fill="currentColor" strokeWidth={0} />
-                            <span>Stop</span>
-                          </>
-                        ) : (
-                          <>
-                            <Volume2 size={14} strokeWidth={1.85} />
-                            <span>Listen</span>
-                          </>
-                        )}
-                      </button>
+                    {renderTypographicDiff(u)}
 
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${isShadowing ? 'btn-danger' : 'btn-paper'}`}
-                        onClick={() => runShadow(u)}
-                      >
-                        {isShadowing ? <Square size={12} fill="currentColor" strokeWidth={0} /> : <Mic size={14} strokeWidth={1.85} />}
-                        <span>{isShadowing ? 'Listening...' : 'Shadow'}</span>
-                      </button>
+                    <p className="calm-tip">{u.tip}</p>
 
-                      {u.hasAudio && (
+                    <div className="calm-actions">
+                      <div className="card-actions-primary">
                         <button
                           type="button"
-                          className={`btn btn-sm ${isOwnPlaying ? 'btn-active-play' : 'btn-paper'}`}
-                          onClick={() => playOwnAudio(u.id)}
+                          className={`btn btn-sm ${isPlaying ? 'btn-active-play' : 'btn-paper'}`}
+                          title={`Listen (${voiceShortName})`}
+                          onClick={() => speakText(targetText, `tts-${u.id}`)}
                         >
-                          {isOwnPlaying ? <Square size={12} fill="currentColor" strokeWidth={0} /> : <Headphones size={14} strokeWidth={1.85} />}
-                          <span>My Take</span>
+                          {isPlaying ? (
+                            <>
+                              <span className="mini-eq" aria-hidden="true"><i /><i /><i /></span>
+                              <Square size={11} fill="currentColor" strokeWidth={0} />
+                              <span>Stop</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 size={14} strokeWidth={1.85} />
+                              <span>Listen</span>
+                            </>
+                          )}
                         </button>
-                      )}
 
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${isSaved ? 'btn-saved' : 'btn-ghost'}`}
-                        onClick={() => addFlashcard(u)}
-                      >
-                        {isSaved ? <BookmarkCheck size={14} strokeWidth={2} /> : <Bookmark size={14} strokeWidth={1.85} />}
-                        <span>{isSaved ? 'Saved' : 'Save'}</span>
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${isShadowing ? 'btn-danger' : 'btn-paper'}`}
+                          onClick={() => runShadow(u)}
+                        >
+                          {isShadowing ? <Square size={11} fill="currentColor" strokeWidth={0} /> : <Mic size={14} strokeWidth={1.85} />}
+                          <span>{isShadowing ? 'Stop' : 'Shadow'}</span>
+                        </button>
 
-                    <div className="card-actions-util">
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label="Copy phrasing"
-                        title={isCopied ? 'Copied' : 'Copy'}
-                        onClick={() => copySentence(u.id, targetText)}
-                      >
-                        {isCopied ? <Check size={15} strokeWidth={2.2} style={{ color: 'var(--accent-fluent)' }} /> : <Copy size={15} strokeWidth={1.8} />}
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label="Delete entry"
-                        title="Delete"
-                        onClick={async () => {
-                          await deleteUtterance(u.id);
-                          setUtterances((p) => p.filter((x) => x.id !== u.id));
-                          setStorageInfo(await getStorageStats());
-                        }}
-                      >
-                        <Trash2 size={15} strokeWidth={1.8} />
-                      </button>
-                    </div>
-                  </div>
+                        {u.hasAudio && (
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${isOwnPlaying ? 'btn-active-play' : 'btn-paper'}`}
+                            onClick={() => playOwnAudio(u.id)}
+                          >
+                            {isOwnPlaying ? <Square size={11} fill="currentColor" strokeWidth={0} /> : <Headphones size={14} strokeWidth={1.85} />}
+                            <span>My Take</span>
+                          </button>
+                        )}
+                      </div>
 
-                  {sr && (
-                    <div className="shadow-result">
-                      <strong className="mono" style={{ color: sr.isPassed ? 'var(--accent-fluent)' : 'var(--accent-brass)' }}>
-                        Match: {sr.accuracyPercent}% {sr.isPassed ? '(Passed)' : '(Try again)'}
-                      </strong>
-                      <div className="word-list">
-                        {sr.tokens.map((t, i) => (
-                          <span key={i} className={t.status === 'correct' ? 'w-ok' : t.status === 'wrong' ? 'w-bad' : 'w-miss'}>{t.word}</span>
-                        ))}
+                      <div className="card-actions-util">
+                        <button
+                          type="button"
+                          className={`icon-btn ${isSaved ? 'icon-btn-saved' : ''}`}
+                          aria-label={isSaved ? 'Saved to cards' : 'Save to cards'}
+                          title={isSaved ? 'Saved' : 'Save to cards'}
+                          onClick={() => addFlashcard(u)}
+                        >
+                          {isSaved ? <BookmarkCheck size={16} strokeWidth={2} /> : <Bookmark size={16} strokeWidth={1.8} />}
+                        </button>
+
+                        <div className="card-menu-wrap" data-card-menu={u.id}>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            aria-label="More actions"
+                            aria-haspopup="menu"
+                            aria-expanded={menuOpen}
+                            title="More"
+                            onClick={() => setOpenCardMenuId(menuOpen ? null : u.id)}
+                          >
+                            <MoreHorizontal size={16} strokeWidth={2} />
+                          </button>
+                          {menuOpen && (
+                            <div className="popover-menu popover-menu-right" role="menu">
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="popover-item"
+                                onClick={() => copySentence(u.id, targetText)}
+                              >
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                                  {isCopied ? <Check size={13} strokeWidth={2.2} /> : <Copy size={13} strokeWidth={1.85} />}
+                                  <span>{isCopied ? 'Copied' : 'Copy'}</span>
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="popover-item popover-item-danger"
+                                onClick={() => removeWithUndo(u)}
+                              >
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                                  <Trash2 size={13} strokeWidth={1.85} />
+                                  <span>Delete</span>
+                                </span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  )}
-                </article>
-              );
-            })
+
+                    {sr && (
+                      <div className="shadow-result">
+                        <strong className="mono" style={{ color: sr.isPassed ? 'var(--accent-fluent)' : 'var(--accent-brass)' }}>
+                          Match: {sr.accuracyPercent}% {sr.isPassed ? '(Passed)' : '(Try again)'}
+                        </strong>
+                        <div className="word-list">
+                          {sr.tokens.map((t, i) => (
+                            <span key={i} className={t.status === 'correct' ? 'w-ok' : t.status === 'wrong' ? 'w-bad' : 'w-miss'}>{t.word}</span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
           )}
         </div>
       )}
@@ -828,8 +959,8 @@ export const App: React.FC = () => {
         <section className="panel view-enter">
           <div className="panel-head">
             <div>
-              <h2>Speaking Journal</h2>
-              <p className="muted" style={{ margin: '4px 0 0' }}>Saved locally. Keys are never backed up.</p>
+              <h2>Journal</h2>
+              <p className="muted" style={{ margin: '4px 0 0' }}>Saved locally. Keys are excluded from backups.</p>
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <button
@@ -846,13 +977,13 @@ export const App: React.FC = () => {
                 onClick={() => downloadFile(`speaktip-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ utterances, flashcards: cards }, null, 2), 'application/json')}
               >
                 <Download size={14} strokeWidth={1.85} />
-                <span>Backup JSON</span>
+                <span>Backup</span>
               </button>
             </div>
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 18 }}>
-            <input className="search-input" type="search" placeholder="Search your journal..." value={journalQuery} onChange={(e) => setJournalQuery(e.target.value)} />
+            <input className="search-input" type="search" placeholder="Search..." value={journalQuery} onChange={(e) => setJournalQuery(e.target.value)} />
             <div className="dial">
               {([['all', 'All'], ['fix', 'Tips'], ['ok', 'Checked']] as const).map(([k, l]) => (
                 <button key={k} type="button" className={journalFilter === k ? 'is-active' : ''} onClick={() => setJournalFilter(k)}>{l}</button>
@@ -863,32 +994,26 @@ export const App: React.FC = () => {
           {filteredJournal.length === 0 ? (
             <p className="muted">No entries match your filter yet.</p>
           ) : (
-            filteredJournal.map((u) => (
-              <article className="card" key={u.id}>
-                <div className="card-meta">
-                  <span className={`badge ${renderBadgeClass(u)}`}>{u.category}</span>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <span className="mono">{new Date(u.createdAt).toLocaleString()}</span>
+            <div className="cards-stack">
+              {filteredJournal.map((u) => (
+                <article className="calm-card" key={u.id}>
+                  <div className="calm-card-head">
+                    <span className={`badge ${renderBadgeClass(u)}`}>{u.category}</span>
                     <button
                       type="button"
                       className="icon-btn"
                       aria-label="Delete entry"
                       title="Delete"
-                      onClick={async () => {
-                        await deleteUtterance(u.id);
-                        setUtterances((p) => p.filter((x) => x.id !== u.id));
-                        setStorageInfo(await getStorageStats());
-                      }}
+                      onClick={() => removeWithUndo(u)}
                     >
                       <Trash2 size={14} strokeWidth={1.8} />
                     </button>
                   </div>
-                </div>
-                <p className="spoken">{u.rawText}</p>
-                {!u.isAccurate && <div className="fluent-box">{u.nativeUpgrade || u.correctedText}</div>}
-                <div className="tip-line">{u.tip}</div>
-              </article>
-            ))
+                  {renderTypographicDiff(u)}
+                  <p className="calm-tip">{u.tip}</p>
+                </article>
+              ))}
+            </div>
           )}
         </section>
       )}
@@ -897,15 +1022,15 @@ export const App: React.FC = () => {
         <section className="panel view-enter">
           <div className="panel-head">
             <div>
-              <h2>Daily Review Cards</h2>
-              <p className="muted" style={{ margin: '4px 0 0' }}>{dueCards.length} due now &middot; {cards.length} total saved.</p>
+              <h2>Review Cards</h2>
+              <p className="muted" style={{ margin: '4px 0 0' }}>{dueCards.length} due &middot; {cards.length} saved</p>
             </div>
           </div>
 
           {!activeCard ? (
             <div className="flashcard-stage" style={{ cursor: 'default' }}>
               <h3>All caught up.</h3>
-              <p className="muted" style={{ margin: 0 }}>Click Save on any sentence in Practice to build your deck.</p>
+              <p className="muted" style={{ margin: 0 }}>Bookmark any sentence in Practice to add cards.</p>
             </div>
           ) : (
             <div className="flashcard-wrap">
@@ -930,7 +1055,7 @@ export const App: React.FC = () => {
                   className={`btn btn-sm ${playingId === `card-${activeCard.id}` ? 'btn-active-play' : 'btn-paper'}`}
                   onClick={() => speakText(activeCard.targetPhrase, `card-${activeCard.id}`)}
                 >
-                  {playingId === `card-${activeCard.id}` ? <Square size={12} fill="currentColor" strokeWidth={0} /> : <Volume2 size={14} strokeWidth={1.85} />}
+                  {playingId === `card-${activeCard.id}` ? <Square size={11} fill="currentColor" strokeWidth={0} /> : <Volume2 size={14} strokeWidth={1.85} />}
                   <span>{playingId === `card-${activeCard.id}` ? 'Stop' : 'Listen'}</span>
                 </button>
                 <button type="button" className="btn btn-danger btn-sm" onClick={() => gradeCard(activeCard, 1)}>
@@ -966,10 +1091,9 @@ export const App: React.FC = () => {
       {tab === 'settings' && (
         <section className="panel view-enter">
           <div className="panel-head">
-            <h2>Studio Settings</h2>
+            <h2>Settings</h2>
           </div>
 
-          {/* 1. Coaching Engine (BYO AI) */}
           <div className="settings-group">
             <h3>Coaching Engine</h3>
             <div className="field">
@@ -993,9 +1117,9 @@ export const App: React.FC = () => {
             </div>
 
             {settings.aiProvider === 'offline' && (
-              <div className="tip-line" style={{ marginTop: 0, marginBottom: 14 }}>
-                Basic Check only catches 27 common phrase patterns. Choose Groq or Google Gemini above for real grammar coaching.
-              </div>
+              <p className="calm-tip" style={{ marginBottom: 14 }}>
+                Basic Check only catches 27 common phrase patterns. Pick Groq or Gemini for real grammar coaching.
+              </p>
             )}
 
             {settings.aiProvider === 'ollama' && (
@@ -1014,9 +1138,9 @@ export const App: React.FC = () => {
                   <label htmlFor="aiModel">Model name</label>
                   <input id="aiModel" type="text" placeholder="llama3.2:3b" value={settings.aiModel} onChange={(e) => persistSettings({ aiModel: e.target.value })} />
                 </div>
-                <div className="tip-line" style={{ marginTop: 0, marginBottom: 14 }}>
-                  Run Ollama with <code className="mono">OLLAMA_ORIGINS=&quot;https://speaktip.vercel.app&quot; ollama serve</code>.
-                </div>
+                <p className="calm-tip" style={{ marginBottom: 14 }}>
+                  Run with <code className="mono">OLLAMA_ORIGINS=&quot;https://speaktip.vercel.app&quot; ollama serve</code>.
+                </p>
               </>
             )}
 
@@ -1100,7 +1224,6 @@ export const App: React.FC = () => {
             </div>
           </div>
 
-          {/* 2. Coach Voice (TTS) */}
           <div className="settings-group" ref={voiceSectionRef}>
             <h3>Coach Voice</h3>
             <div className="field">
@@ -1217,7 +1340,7 @@ export const App: React.FC = () => {
                 {playingId === 'test-voice' ? (
                   <>
                     <span className="mini-eq" aria-hidden="true"><i /><i /><i /></span>
-                    <Square size={12} fill="currentColor" strokeWidth={0} />
+                    <Square size={11} fill="currentColor" strokeWidth={0} />
                     <span>Stop</span>
                   </>
                 ) : (
