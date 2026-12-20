@@ -61,10 +61,31 @@ export async function deleteUtterance(id: string): Promise<void> {
   const tx = db.transaction(['utterances', 'audio_blobs'], 'readwrite');
   tx.objectStore('utterances').delete(id);
   tx.objectStore('audio_blobs').delete(id);
+  tx.objectStore('audio_blobs').delete(`shadow:${id}`);
   await new Promise<void>((res, rej) => {
     tx.oncomplete = () => res();
     tx.onerror = () => rej(tx.error);
   });
+}
+
+export async function saveShadowAudio(id: string, audioBlob: Blob): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction('audio_blobs', 'readwrite');
+  tx.objectStore('audio_blobs').put({
+    id: `shadow:${id}`,
+    blob: audioBlob,
+    mimeType: audioBlob.type || 'audio/webm',
+    size: audioBlob.size,
+    createdAt: Date.now(),
+  });
+  await new Promise<void>((res, rej) => {
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+  });
+}
+
+export async function getShadowAudioBlob(id: string): Promise<Blob | null> {
+  return getAudioBlob(`shadow:${id}`);
 }
 
 export async function getAudioBlob(id: string): Promise<Blob | null> {

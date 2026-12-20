@@ -9,19 +9,30 @@
   <link rel="icon" type="image/svg+xml" href="/assets/logo.svg" />
   <script>
     (function () {
+      var map = {
+        obsidian: { c: '#0B0A09', p: 'dark' },
+        paper: { c: '#FAF6EF', p: 'light' },
+        forest: { c: '#0D1511', p: 'dark' },
+        slate: { c: '#0E1319', p: 'dark' },
+        sepia: { c: '#F2E9D8', p: 'light' }
+      };
       var stored = null;
       try { stored = localStorage.getItem('speaktip-theme'); } catch (e) {}
+      if (stored === 'dark') stored = 'obsidian';
+      if (stored === 'light') stored = 'paper';
       var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      var theme = stored === 'light' || stored === 'dark' ? stored : (prefersDark ? 'dark' : 'light');
+      var theme = (stored && map[stored]) ? stored : (prefersDark ? 'obsidian' : 'paper');
       document.documentElement.setAttribute('data-theme', theme);
-      document.documentElement.style.colorScheme = theme;
+      document.documentElement.style.colorScheme = map[theme].p;
+      var m = document.querySelector('meta[name="theme-color"]');
+      if (m) m.setAttribute('content', map[theme].c);
     })();
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,SOFT,wght@9..144,60,500;9..144,60,600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="/app/assets/index-D55Pi-c8.js"></script>
-  <link rel="stylesheet" crossorigin href="/app/assets/index-CU_Wk9ii.css">
+  <script type="module" crossorigin src="/app/assets/index-D0IOZIcY.js"></script>
+  <link rel="stylesheet" crossorigin href="/app/assets/index-BIMFNbRK.css">
 </head>
 <body>
   <div id="root"></div>

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   ArrowUpRight,
   BookOpen,
   Bookmark,
@@ -45,13 +46,24 @@ import { clearProviderKeys, loadProviderKeys, saveProviderKeys } from './provide
 import { KeyPoolField } from './components/KeyPoolField';
 import { VoicePicker } from './components/VoicePicker';
 import { AiSetupCard } from './components/AiSetupCard';
+import { ThemePicker } from './components/ThemePicker';
+import { LiveMicMeter } from './components/LiveMicMeter';
 import { buildWordDiff } from './wordDiff';
+import {
+  buildTargetWordSpans,
+  findWordIndexAtChar,
+  formatDurationSec,
+  matchInterimBounded,
+  pickSupportedAudioMimeType,
+} from './audio/mediaHelpers';
+import { applyThemeToDom, getToggleTargetTheme, normalizeThemeId, THEME_MAP } from './themes';
 import {
   clearAllStudioData,
   deleteFlashcard,
   deleteUtterance,
   exportJournalMarkdown,
   getAudioBlob,
+  getShadowAudioBlob,
   getStorageStats,
   importBackupJson,
   loadAllFlashcards,
@@ -59,13 +71,16 @@ import {
   loadSettings,
   saveFlashcard,
   saveSettings,
+  saveShadowAudio,
   saveUtterance,
 } from './storage';
 import type {
   AIProviderId,
   FlashcardRecord,
   RegisterMode,
+  StudioMode,
   StudioSettings,
+  ThemeMode,
   TTSProviderId,
   UtteranceRecord,
 } from './types';
@@ -74,6 +89,7 @@ import { DEFAULT_SETTINGS } from './types';
 type TabKey = 'practice' | 'journal' | 'cards' | 'settings';
 
 const DISMISS_SETUP_KEY = 'speaktip.aiSetupDismissed.v1';
+const MAX_RECORD_MS = 45_000;
 
 interface SpeechRecLike {
   continuous: boolean;
@@ -84,6 +100,19 @@ interface SpeechRecLike {
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+}
+
+interface InstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+interface LiveShadowState {
+  id: string;
+  cursor: number;
+  matched: Set<number>;
+  skipped: Set<number>;
+  interim: string;
 }
 
 function getSpeechRecCtor(): (new () => SpeechRecLike) | null {
@@ -116,6 +145,7 @@ export const App: React.FC = () => {
   const [online, setOnline] = useState(() => navigator.onLine);
   const [browserVoices, setBrowserVoices] = useState<VoiceOption[]>([]);
   const [voicesLoaded, setVoicesLoaded] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
 
   const [setupDismissed, setSetupDismissed] = useState(() => {
     try { return localStorage.getItem(DISMISS_SETUP_KEY) === '1'; } catch { return false; }
@@ -128,6 +158,7 @@ export const App: React.FC = () => {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
+  const [activeStream, setActiveStream] = useState<MediaStream | null>(null);
   const [interim, setInterim] = useState('');
   const [micNote, setMicNote] = useState('');
 
@@ -135,29 +166,61 @@ export const App: React.FC = () => {
   const [openCardMenuId, setOpenCardMenuId] = useState<string | null>(null);
 
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [ttsWordState, setTtsWordState] = useState<{ id: string; wordIdx: number } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
   const [shadowTargetId, setShadowTargetId] = useState<string | null>(null);
+  const [liveShadow, setLiveShadow] = useState<LiveShadowState | null>(null);
   const [shadowResults, setShadowResults] = useState<Record<string, ShadowingResult>>({});
+
   const [journalQuery, setJournalQuery] = useState('');
   const [journalFilter, setJournalFilter] = useState<'all' | 'fix' | 'ok'>('all');
   const [flippedCardId, setFlippedCardId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
-  const [undoItem, setUndoItem] = useState<{ rec: UtteranceRecord; audioBlob: Blob | null; timerId: number } | null>(null);
+  const [undoItem, setUndoItem] = useState<{
+    rec: UtteranceRecord;
+    audioBlob: Blob | null;
+    shadowBlob: Blob | null;
+    timerId: number;
+  } | null>(null);
 
   const recRef = useRef<SpeechRecLike | null>(null);
   const shadowRecRef = useRef<SpeechRecLike | null>(null);
   const mediaRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const maxRecTimerRef = useRef<number | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const keepListeningRef = useRef(false);
+  const mainStartMsRef = useRef<number>(0);
+
+  const shadowMediaRef = useRef<MediaRecorder | null>(null);
+  const shadowChunksRef = useRef<Blob[]>([]);
+  const shadowStartMsRef = useRef<number>(0);
+  const shadowCursorRef = useRef<number>(0);
+
   const ownAudioRef = useRef<HTMLAudioElement | null>(null);
   const ownAudioUrlRef = useRef<string | null>(null);
+  const playbackRunIdRef = useRef<number>(0);
+  const compareTimerRef = useRef<number | null>(null);
+
   const voiceSectionRef = useRef<HTMLDivElement | null>(null);
   const toneWrapRef = useRef<HTMLDivElement | null>(null);
 
   const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
     window.setTimeout(() => setNotice((cur) => (cur === msg ? '' : cur)), 2800);
+  }, []);
+
+  const releaseStream = useCallback(() => {
+    if (maxRecTimerRef.current) {
+      window.clearTimeout(maxRecTimerRef.current);
+      maxRecTimerRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setActiveStream(null);
   }, []);
 
   const stopMainMic = useCallback(() => {
@@ -170,17 +233,23 @@ export const App: React.FC = () => {
       if (mediaRef.current && mediaRef.current.state !== 'inactive') mediaRef.current.stop();
     } catch { /* noop */ }
     mediaRef.current = null;
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-  }, []);
+    releaseStream();
+  }, [releaseStream]);
 
   const stopShadowMic = useCallback(() => {
     try { shadowRecRef.current?.stop(); } catch { /* noop */ }
     shadowRecRef.current = null;
+    try {
+      if (shadowMediaRef.current && shadowMediaRef.current.state !== 'inactive') {
+        shadowMediaRef.current.stop();
+      }
+    } catch { /* noop */ }
+    shadowMediaRef.current = null;
     setShadowTargetId(null);
-  }, []);
+    setLiveShadow(null);
+    shadowCursorRef.current = 0;
+    releaseStream();
+  }, [releaseStream]);
 
   const stopOwnAudio = useCallback(() => {
     if (ownAudioRef.current) {
@@ -197,19 +266,26 @@ export const App: React.FC = () => {
   }, []);
 
   const stopAllMedia = useCallback(() => {
+    playbackRunIdRef.current += 1;
+    if (compareTimerRef.current) {
+      window.clearTimeout(compareTimerRef.current);
+      compareTimerRef.current = null;
+    }
     stopMainMic();
     stopShadowMic();
     stopOwnAudio();
     stopSpeaking();
     setPlayingId(null);
+    setTtsWordState(null);
   }, [stopMainMic, stopShadowMic, stopOwnAudio]);
 
-  // Close menus on Escape or click outside
+  // Escape stops audio/mic & closes menus; outside click closes popovers
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setToneMenuOpen(false);
         setOpenCardMenuId(null);
+        stopAllMedia();
       }
     };
     const onClick = (e: MouseEvent) => {
@@ -228,7 +304,17 @@ export const App: React.FC = () => {
       window.removeEventListener('keydown', onKey);
       document.removeEventListener('mousedown', onClick);
     };
-  }, [toneMenuOpen, openCardMenuId]);
+  }, [toneMenuOpen, openCardMenuId, stopAllMedia]);
+
+  // Capture PWA install prompt
+  useEffect(() => {
+    const onBip = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as InstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', onBip);
+    return () => window.removeEventListener('beforeinstallprompt', onBip);
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -238,16 +324,29 @@ export const App: React.FC = () => {
         loadAllFlashcards(),
         getStorageStats(),
       ]);
-      const localTheme = localStorage.getItem('speaktip-theme');
+      const localTheme = normalizeThemeId(localStorage.getItem('speaktip-theme'));
       const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      const resolvedTheme: 'light' | 'dark' = localTheme === 'dark' || localTheme === 'light' ? localTheme : prefersDark ? 'dark' : 'light';
-      document.documentElement.setAttribute('data-theme', resolvedTheme);
-      document.documentElement.style.colorScheme = resolvedTheme;
+      const resolvedTheme: ThemeMode = localTheme || normalizeThemeId(s?.theme) || (prefersDark ? 'obsidian' : 'paper');
+      applyThemeToDom(resolvedTheme);
+
       const rawProvider = s?.aiProvider;
       const migratedProvider: AIProviderId = !rawProvider || rawProvider === 'offline' ? 'groq' : rawProvider;
-      const merged = { ...DEFAULT_SETTINGS, ...s, aiProvider: migratedProvider, theme: resolvedTheme };
+      const loadedAiKeys = loadProviderKeys(`ai.${migratedProvider}`).keys;
+      const resolvedMode: StudioMode = s?.studioMode
+        ? s.studioMode
+        : migratedProvider === 'ollama' || loadedAiKeys.length > 0
+          ? 'coach'
+          : 'transcribe';
+
+      const merged: StudioSettings = {
+        ...DEFAULT_SETTINGS,
+        ...s,
+        aiProvider: migratedProvider,
+        studioMode: resolvedMode,
+        theme: resolvedTheme,
+      };
       setSettings(merged);
-      setAiKeys(loadProviderKeys(`ai.${merged.aiProvider}`).keys);
+      setAiKeys(loadedAiKeys);
       setTtsKeys(loadProviderKeys(`tts.${merged.ttsProvider}`).keys);
       setUtterances(u);
       setCards(c);
@@ -293,9 +392,7 @@ export const App: React.FC = () => {
     setSettings((prev) => {
       const next = { ...prev, ...patch };
       if (patch.theme) {
-        document.documentElement.setAttribute('data-theme', patch.theme);
-        document.documentElement.style.colorScheme = patch.theme;
-        try { localStorage.setItem('speaktip-theme', patch.theme); } catch { /* noop */ }
+        applyThemeToDom(patch.theme);
       }
       saveSettings(next).catch(() => {});
       return next;
@@ -307,6 +404,14 @@ export const App: React.FC = () => {
     if (settings.aiProvider === 'ollama') return true;
     return aiKeys.length > 0;
   }, [settings.aiProvider, aiKeys.length]);
+
+  const activeThemePolarity = (THEME_MAP[settings.theme] || THEME_MAP.obsidian).polarity;
+
+  const todayCount = useMemo(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    return utterances.filter((u) => u.createdAt >= start.getTime()).length;
+  }, [utterances]);
 
   const voiceShortName = useMemo(() => {
     if (settings.ttsProvider === 'browser') {
@@ -326,36 +431,166 @@ export const App: React.FC = () => {
     }, 80);
   }, []);
 
-  const speakText = useCallback(async (text: string, id: string, overrideVoiceId?: string) => {
+  const speakText = useCallback(async (text: string, id: string, overrideVoiceId?: string, cardHighlightId?: string) => {
     if (playingId === id) {
       stopAllMedia();
       return;
     }
     stopAllMedia();
+    const runId = playbackRunIdRef.current;
     setPlayingId(id);
-    registerPlaybackStopListener(() => setPlayingId((cur) => (cur === id ? null : cur)));
+
+    const spans = cardHighlightId ? buildTargetWordSpans(text) : [];
+    registerPlaybackStopListener(() => {
+      if (playbackRunIdRef.current === runId) {
+        setPlayingId(null);
+        setTtsWordState(null);
+      }
+    });
+
     const res = await speakWithFallback(text, {
       provider: overrideVoiceId !== undefined ? 'browser' : settings.ttsProvider,
       apiKeys: ttsKeys,
       baseUrl: settings.ttsBaseUrl,
       voiceId: overrideVoiceId !== undefined ? overrideVoiceId : settings.ttsVoiceId,
       rate: settings.ttsRate,
+      onWordBoundary: cardHighlightId
+        ? (charIndex) => {
+            if (playbackRunIdRef.current !== runId) return;
+            const idx = findWordIndexAtChar(spans, charIndex);
+            if (idx >= 0) setTtsWordState({ id: cardHighlightId, wordIdx: idx });
+          }
+        : undefined,
     });
-    setPlayingId((cur) => (cur === id ? null : cur));
+
+    if (playbackRunIdRef.current === runId) {
+      setPlayingId(null);
+      setTtsWordState(null);
+    }
     if (res.usedFallback && !res.cancelled && overrideVoiceId === undefined && settings.ttsProvider !== 'browser') {
       flashNotice('Voice provider unavailable. Played with your browser voice.');
     }
   }, [playingId, settings, ttsKeys, stopAllMedia, flashNotice]);
 
-  const evaluateText = useCallback(async (raw: string, audioBlob?: Blob | null) => {
+  const playOwnBlobById = useCallback(async (u: UtteranceRecord, playKey: string): Promise<boolean> => {
+    const runId = playbackRunIdRef.current;
+    const blob = u.hasShadowAudio
+      ? await getShadowAudioBlob(u.id)
+      : await getAudioBlob(u.id);
+    if (playbackRunIdRef.current !== runId) return false;
+    if (!blob) {
+      flashNotice('No local recording saved for this card.');
+      return false;
+    }
+    const url = URL.createObjectURL(blob);
+    ownAudioUrlRef.current = url;
+    const a = new Audio(url);
+    ownAudioRef.current = a;
+    setPlayingId(playKey);
+    return new Promise<boolean>((resolve) => {
+      const cleanup = (ok: boolean) => {
+        if (playbackRunIdRef.current === runId) {
+          setPlayingId((cur) => (cur === playKey ? null : cur));
+        }
+        stopOwnAudio();
+        resolve(ok);
+      };
+      a.onended = () => cleanup(true);
+      a.onerror = () => cleanup(false);
+      a.play().catch(() => cleanup(false));
+    });
+  }, [stopOwnAudio, flashNotice]);
+
+  const playOwnAudio = useCallback(async (u: UtteranceRecord) => {
+    const playKey = `own-${u.id}`;
+    if (playingId === playKey) {
+      stopAllMedia();
+      return;
+    }
+    stopAllMedia();
+    await playOwnBlobById(u, playKey);
+  }, [playingId, stopAllMedia, playOwnBlobById]);
+
+  const compareCoachAndOwn = useCallback(async (u: UtteranceRecord) => {
+    const compareKey = `cmp-${u.id}`;
+    if (playingId === compareKey) {
+      stopAllMedia();
+      return;
+    }
+    stopAllMedia();
+    const runId = playbackRunIdRef.current;
+    const targetText = u.nativeUpgrade || u.correctedText;
+    const spans = buildTargetWordSpans(targetText);
+    setPlayingId(compareKey);
+    registerPlaybackStopListener(() => {
+      if (playbackRunIdRef.current === runId) {
+        setPlayingId(null);
+        setTtsWordState(null);
+      }
+    });
+
+    await speakWithFallback(targetText, {
+      provider: settings.ttsProvider,
+      apiKeys: ttsKeys,
+      baseUrl: settings.ttsBaseUrl,
+      voiceId: settings.ttsVoiceId,
+      rate: settings.ttsRate,
+      onWordBoundary: (charIndex) => {
+        if (playbackRunIdRef.current !== runId) return;
+        const idx = findWordIndexAtChar(spans, charIndex);
+        if (idx >= 0) setTtsWordState({ id: u.id, wordIdx: idx });
+      },
+    });
+    if (playbackRunIdRef.current !== runId) return;
+    setTtsWordState(null);
+
+    await new Promise<void>((resolve) => {
+      compareTimerRef.current = window.setTimeout(() => {
+        compareTimerRef.current = null;
+        resolve();
+      }, 350);
+    });
+    if (playbackRunIdRef.current !== runId) return;
+    await playOwnBlobById(u, compareKey);
+  }, [playingId, settings, ttsKeys, stopAllMedia, playOwnBlobById]);
+
+  const evaluateText = useCallback(async (raw: string, audioBlob?: Blob | null, audioDurationSec?: number) => {
+    const cleaned = raw.trim();
+    if (!cleaned) return;
+
+    // Transcribe-only mode works 100% free with zero API key required
+    if (settings.studioMode === 'transcribe') {
+      const rec: UtteranceRecord = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        createdAt: Date.now(),
+        rawText: cleaned,
+        correctedText: cleaned,
+        nativeUpgrade: cleaned,
+        category: 'Transcript',
+        tip: 'Saved as transcript. Switch to Transcribe + Fix for grammar feedback.',
+        diffs: [],
+        isAccurate: true,
+        register: settings.register,
+        tierUsed: 'offline',
+        hasAudio: Boolean(audioBlob),
+        audioDurationSec,
+        fillerCount: 0,
+      };
+      await saveUtterance(rec, audioBlob);
+      setUtterances((prev) => [rec, ...prev]);
+      setStorageInfo(await getStorageStats());
+      return;
+    }
+
     if (!hasAiConfigured) {
       setSetupDismissed(false);
       setAiDrawerOpen(true);
-      flashNotice('Add a free Groq or Gemini key to check sentences.');
+      flashNotice('Add a free Groq or Gemini key for Transcribe + Fix, or switch to Transcribe.');
       return;
     }
-    const parts = splitIntoAtomicSentences(raw, 22);
-    const list = parts.length ? parts : [raw.trim()];
+
+    const parts = splitIntoAtomicSentences(cleaned, 22);
+    const list = parts.length ? parts : [cleaned];
     setBusy(true);
     try {
       for (const sentence of list) {
@@ -384,6 +619,7 @@ export const App: React.FC = () => {
           register: settings.register,
           tierUsed: result.tierUsed,
           hasAudio: Boolean(audioBlob),
+          audioDurationSec,
           fillerCount: result.fillerCount,
         };
         await saveUtterance(rec, audioBlob);
@@ -405,22 +641,29 @@ export const App: React.FC = () => {
     setMicNote('');
     keepListeningRef.current = true;
     setListening(true);
+    mainStartMsRef.current = Date.now();
 
+    // Shared single MediaStream for MediaRecorder + LiveMicMeter (non-fatal fallback)
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
+      setActiveStream(stream);
+      const mimeType = pickSupportedAudioMimeType();
       const mr = new MediaRecorder(stream, {
-        mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : undefined,
+        ...(mimeType ? { mimeType } : {}),
+        audioBitsPerSecond: 32_000,
       });
       chunksRef.current = [];
       mr.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
       mr.start(1000);
       mediaRef.current = mr;
+      maxRecTimerRef.current = window.setTimeout(() => {
+        stopMainMic();
+        flashNotice('Reached 45s clip limit.');
+      }, MAX_RECORD_MS);
     } catch {
-      setMicNote('Microphone access denied. Type a sentence instead.');
-      setListening(false);
-      keepListeningRef.current = false;
-      return;
+      // Degrade gracefully so SpeechRecognition can still attempt capture on restricted mobile browsers
+      setMicNote('Audio clip recording unavailable here; live transcription continues.');
     }
 
     const rec = new Ctor();
@@ -432,9 +675,12 @@ export const App: React.FC = () => {
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         const chunk = ev.results[i][0].transcript;
         if (ev.results[i].isFinal) {
-          const audioCopy = chunksRef.current.length ? new Blob(chunksRef.current, { type: 'audio/webm' }) : null;
+          const mime = mediaRef.current?.mimeType || 'audio/webm';
+          const audioCopy = chunksRef.current.length ? new Blob(chunksRef.current, { type: mime }) : null;
+          const durSec = Math.max(0.5, (Date.now() - mainStartMsRef.current) / 1000);
+          mainStartMsRef.current = Date.now();
           chunksRef.current = [];
-          evaluateText(chunk, audioCopy);
+          evaluateText(chunk, audioCopy, durSec);
         } else {
           temp += chunk;
         }
@@ -445,6 +691,9 @@ export const App: React.FC = () => {
       if (ev.error === 'network') {
         setMicNote('Offline: live captions need internet. Type below instead.');
         stopMainMic();
+      } else if (ev.error === 'not-allowed') {
+        setMicNote('Microphone access denied. Type a sentence instead.');
+        stopMainMic();
       }
     };
     rec.onend = () => {
@@ -454,9 +703,9 @@ export const App: React.FC = () => {
     };
     recRef.current = rec;
     try { rec.start(); } catch { stopMainMic(); }
-  }, [evaluateText, stopMainMic, stopAllMedia]);
+  }, [evaluateText, stopMainMic, stopAllMedia, flashNotice]);
 
-  const runShadow = useCallback((u: UtteranceRecord) => {
+  const runShadow = useCallback(async (u: UtteranceRecord) => {
     if (shadowTargetId === u.id) {
       stopShadowMic();
       return;
@@ -464,53 +713,132 @@ export const App: React.FC = () => {
     const Ctor = getSpeechRecCtor();
     if (!Ctor) { flashNotice('Shadow mic works best in Edge or Chrome.'); return; }
     stopAllMedia();
+
+    const targetText = u.nativeUpgrade || u.correctedText;
+    const spans = buildTargetWordSpans(targetText);
     setShadowTargetId(u.id);
+    shadowCursorRef.current = 0;
+    shadowStartMsRef.current = Date.now();
+    setLiveShadow({
+      id: u.id,
+      cursor: 0,
+      matched: new Set(),
+      skipped: new Set(),
+      interim: '',
+    });
+
+    // Share ONE MediaStream between MediaRecorder and LiveMicMeter (non-fatal if mobile blocks dual mic)
+    let recordedMime = 'audio/webm';
+    shadowChunksRef.current = [];
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      setActiveStream(stream);
+      const mimeType = pickSupportedAudioMimeType();
+      const mr = new MediaRecorder(stream, {
+        ...(mimeType ? { mimeType } : {}),
+        audioBitsPerSecond: 32_000,
+      });
+      recordedMime = mr.mimeType || mimeType || 'audio/webm';
+      mr.ondataavailable = (e) => { if (e.data.size > 0) shadowChunksRef.current.push(e.data); };
+      mr.start(250);
+      shadowMediaRef.current = mr;
+      maxRecTimerRef.current = window.setTimeout(() => {
+        stopShadowMic();
+        flashNotice('Reached 45s shadow clip limit.');
+      }, MAX_RECORD_MS);
+    } catch {
+      // Non-fatal: SpeechRecognition still runs cleanly
+    }
+
     const rec = new Ctor();
     rec.continuous = false;
-    rec.interimResults = false;
+    rec.interimResults = true;
     rec.lang = 'en-US';
-    rec.onresult = (ev) => {
-      const spoken = ev.results[0]?.[0]?.transcript || '';
-      const res = evaluateShadowing(u.nativeUpgrade || u.correctedText, spoken);
-      setShadowResults((prev) => ({ ...prev, [u.id]: res }));
-      setShadowTargetId(null);
+    let finalTranscript = '';
+
+    const finalizeShadow = async (spoken: string) => {
+      const durSec = Math.max(0.4, (Date.now() - shadowStartMsRef.current) / 1000);
+      const mr = shadowMediaRef.current;
+      shadowMediaRef.current = null;
+      let savedBlob: Blob | null = null;
+      if (mr && mr.state !== 'inactive') {
+        savedBlob = await new Promise<Blob | null>((resolve) => {
+          mr.onstop = () => {
+            if (shadowChunksRef.current.length > 0) {
+              resolve(new Blob(shadowChunksRef.current, { type: recordedMime }));
+            } else {
+              resolve(null);
+            }
+          };
+          try { mr.stop(); } catch { resolve(null); }
+        });
+      }
       shadowRecRef.current = null;
+      setShadowTargetId(null);
+      setLiveShadow(null);
+      shadowCursorRef.current = 0;
+      releaseStream();
+
+      if (!spoken.trim()) return;
+
+      const res = evaluateShadowing(targetText, spoken);
+      setShadowResults((prev) => ({ ...prev, [u.id]: res }));
+
+      const wordCount = spoken.trim().split(/\s+/).filter(Boolean).length;
+      const wpm = durSec >= 0.8 ? Math.round((wordCount / durSec) * 60) : undefined;
+
+      if (savedBlob) {
+        await saveShadowAudio(u.id, savedBlob).catch(() => {});
+      }
+
+      const updatedRec: UtteranceRecord = {
+        ...u,
+        shadowScore: res.accuracyPercent,
+        shadowDurationSec: durSec,
+        shadowWpm: wpm,
+        hasShadowAudio: savedBlob ? true : u.hasShadowAudio,
+      };
+      await saveUtterance(updatedRec).catch(() => {});
+      setUtterances((prev) => prev.map((x) => (x.id === u.id ? updatedRec : x)));
+      setStorageInfo(await getStorageStats());
+    };
+
+    rec.onresult = (ev) => {
+      let combined = '';
+      for (let i = 0; i < ev.results.length; i++) {
+        const piece = ev.results[i][0].transcript;
+        combined += piece + ' ';
+        if (ev.results[i].isFinal) {
+          finalTranscript = combined.trim();
+        }
+      }
+      const textNow = (finalTranscript || combined).trim();
+      const matched = matchInterimBounded(spans, textNow, shadowCursorRef.current, 3);
+      shadowCursorRef.current = matched.cursor;
+      setLiveShadow({
+        id: u.id,
+        cursor: matched.cursor,
+        matched: matched.matched,
+        skipped: matched.skipped,
+        interim: textNow,
+      });
+      if (finalTranscript) {
+        finalizeShadow(finalTranscript);
+      }
     };
     rec.onerror = () => {
-      setShadowTargetId(null);
-      shadowRecRef.current = null;
+      stopShadowMic();
       flashNotice('Could not hear that take. Check mic access.');
     };
     rec.onend = () => {
-      setShadowTargetId(null);
-      shadowRecRef.current = null;
+      if (shadowRecRef.current === rec && !finalTranscript) {
+        stopShadowMic();
+      }
     };
     shadowRecRef.current = rec;
     try { rec.start(); } catch { stopShadowMic(); }
-  }, [shadowTargetId, stopAllMedia, stopShadowMic, flashNotice]);
-
-  const playOwnAudio = useCallback(async (id: string) => {
-    const playKey = `own-${id}`;
-    if (playingId === playKey) {
-      stopAllMedia();
-      return;
-    }
-    stopAllMedia();
-    const blob = await getAudioBlob(id);
-    if (!blob) { flashNotice('No local recording saved.'); return; }
-    const url = URL.createObjectURL(blob);
-    ownAudioUrlRef.current = url;
-    const a = new Audio(url);
-    ownAudioRef.current = a;
-    setPlayingId(playKey);
-    const cleanup = () => {
-      setPlayingId((cur) => (cur === playKey ? null : cur));
-      stopOwnAudio();
-    };
-    a.onended = cleanup;
-    a.onerror = cleanup;
-    a.play().catch(cleanup);
-  }, [playingId, stopAllMedia, stopOwnAudio, flashNotice]);
+  }, [shadowTargetId, stopAllMedia, stopShadowMic, releaseStream, flashNotice]);
 
   const copySentence = useCallback(async (id: string, text: string) => {
     setOpenCardMenuId(null);
@@ -529,23 +857,26 @@ export const App: React.FC = () => {
     if (undoItem) {
       window.clearTimeout(undoItem.timerId);
     }
-    const audioBlob = u.hasAudio ? await getAudioBlob(u.id).catch(() => null) : null;
-    // Delete immediately in IndexedDB so multi-deletes and quick reloads always stick
+    const [audioBlob, shadowBlob] = await Promise.all([
+      u.hasAudio ? getAudioBlob(u.id).catch(() => null) : Promise.resolve(null),
+      u.hasShadowAudio ? getShadowAudioBlob(u.id).catch(() => null) : Promise.resolve(null),
+    ]);
     await deleteUtterance(u.id);
     setUtterances((prev) => prev.filter((x) => x.id !== u.id));
     setStorageInfo(await getStorageStats());
     const timerId = window.setTimeout(() => {
       setUndoItem((cur) => (cur?.rec.id === u.id ? null : cur));
     }, 4500);
-    setUndoItem({ rec: u, audioBlob, timerId });
+    setUndoItem({ rec: u, audioBlob, shadowBlob, timerId });
   }, [undoItem]);
 
   const handleUndoDelete = useCallback(async () => {
     if (!undoItem) return;
     window.clearTimeout(undoItem.timerId);
-    const { rec, audioBlob } = undoItem;
+    const { rec, audioBlob, shadowBlob } = undoItem;
     setUndoItem(null);
     await saveUtterance(rec, audioBlob);
+    if (shadowBlob) await saveShadowAudio(rec.id, shadowBlob);
     setUtterances((prev) => [rec, ...prev.filter((x) => x.id !== rec.id)].sort((a, b) => b.createdAt - a.createdAt));
     setStorageInfo(await getStorageStats());
   }, [undoItem]);
@@ -619,18 +950,45 @@ export const App: React.FC = () => {
     evaluateText(text);
   };
 
+  const handleModeSwitch = (mode: StudioMode) => {
+    persistSettings({ studioMode: mode });
+    if (mode === 'coach' && !hasAiConfigured) {
+      setSetupDismissed(false);
+      setAiDrawerOpen(true);
+    }
+  };
+
   const renderBadgeClass = (u: UtteranceRecord) => {
     if (!u.isAccurate) return 'badge-fix';
-    if (u.tierUsed === 'offline' && u.category === 'Basic Check') return 'badge-neutral';
+    if (u.category === 'Transcript') return 'badge-neutral';
     return 'badge-ok';
+  };
+
+  const renderTargetWithWordHighlight = (u: UtteranceRecord, text: string, isPrimaryHeading: boolean) => {
+    const activeWordIdx = ttsWordState && ttsWordState.id === u.id ? ttsWordState.wordIdx : -1;
+    if (activeWordIdx < 0) return text;
+    const spans = buildTargetWordSpans(text);
+    return spans.map((sp, idx) => (
+      <span
+        key={idx}
+        className={idx === activeWordIdx ? (isPrimaryHeading ? 'tts-word-active' : 'tts-word-active') : undefined}
+      >
+        {sp.text}{' '}
+      </span>
+    ));
   };
 
   const renderTypographicDiff = (u: UtteranceRecord) => {
     const targetText = u.nativeUpgrade || u.correctedText;
     if (u.isAccurate) {
-      return <p className="diff-original-clean">{u.rawText}</p>;
+      return (
+        <p className="diff-original-clean">
+          {renderTargetWithWordHighlight(u, targetText, true)}
+        </p>
+      );
     }
     const { origTokens, corrTokens } = buildWordDiff(u.rawText, targetText);
+    const activeWordIdx = ttsWordState && ttsWordState.id === u.id ? ttsWordState.wordIdx : -1;
     return (
       <div className="typo-diff">
         <p className="diff-line-orig">
@@ -642,7 +1000,10 @@ export const App: React.FC = () => {
         </p>
         <p className="diff-line-corr">
           {corrTokens.map((t, idx) => (
-            <span key={idx} className={t.changed ? 'tok-add' : undefined}>
+            <span
+              key={idx}
+              className={[t.changed ? 'tok-add' : '', idx === activeWordIdx ? 'tts-word-active' : ''].filter(Boolean).join(' ') || undefined}
+            >
               {t.text}{' '}
             </span>
           ))}
@@ -666,7 +1027,7 @@ export const App: React.FC = () => {
             ['cards', 'Cards', Layers, dueCards.length],
             ['settings', 'Settings', SettingsIcon, 0],
           ] as Array<[TabKey, string, React.FC<{ size?: number; strokeWidth?: number }>, number]>).map(([k, label, Icon, count]) => {
-            const showBrassDot = k === 'settings' && !hasAiConfigured && setupDismissed;
+            const showBrassDot = k === 'settings' && !hasAiConfigured && setupDismissed && settings.studioMode === 'coach';
             return (
               <button key={k} type="button" className={`tab-btn ${tab === k ? 'is-active' : ''}`} onClick={() => setTab(k)}>
                 <Icon size={14} strokeWidth={1.85} />
@@ -685,11 +1046,11 @@ export const App: React.FC = () => {
           <button
             type="button"
             className="icon-btn icon-btn-bordered"
-            aria-label={settings.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            title={settings.theme === 'dark' ? 'Light mode' : 'Dark mode'}
-            onClick={() => persistSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
+            aria-label={activeThemePolarity === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={`Theme: ${THEME_MAP[settings.theme]?.name || settings.theme}`}
+            onClick={() => persistSettings({ theme: getToggleTargetTheme(settings.theme) })}
           >
-            {settings.theme === 'dark' ? <Sun size={16} strokeWidth={1.85} /> : <Moon size={16} strokeWidth={1.85} />}
+            {activeThemePolarity === 'dark' ? <Sun size={16} strokeWidth={1.85} /> : <Moon size={16} strokeWidth={1.85} />}
           </button>
         </div>
       </header>
@@ -708,13 +1069,13 @@ export const App: React.FC = () => {
 
       {tab === 'practice' && (
         <div className="view-enter">
-          {!hasAiConfigured && !setupDismissed && (
+          {settings.studioMode === 'coach' && !hasAiConfigured && !setupDismissed && (
             <AiSetupCard
               register={settings.register}
               expanded={aiDrawerOpen}
               onExpandedChange={setAiDrawerOpen}
               onConnected={(provider, savedKeys) => {
-                persistSettings({ aiProvider: provider });
+                persistSettings({ aiProvider: provider, studioMode: 'coach' });
                 setAiKeys(savedKeys);
                 flashNotice(`Connected ${AI_PROVIDER_META[provider]?.label || provider}.`);
               }}
@@ -730,11 +1091,15 @@ export const App: React.FC = () => {
           {/* Unified Calm Composer */}
           <section className={`calm-composer ${listening ? 'is-listening' : ''}`} aria-label="Practice input">
             <textarea
-              placeholder="Speak a sentence, or type here..."
+              placeholder={
+                settings.studioMode === 'transcribe'
+                  ? 'Speak a sentence to transcribe, or type here...'
+                  : 'Speak a sentence, or type here to fix...'
+              }
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && hasDraft) {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && hasDraft) {
                   e.preventDefault();
                   submitDraft();
                 }
@@ -744,49 +1109,74 @@ export const App: React.FC = () => {
             {listening && (
               <div className="composer-listening">
                 <span className="lamp lamp-rec" aria-hidden="true" />
-                <span>{interim || 'Listening... speak naturally.'}</span>
+                <LiveMicMeter stream={activeStream} />
+                <span style={{ flex: 1, minWidth: 0 }}>{interim || 'Listening... speak naturally.'}</span>
               </div>
             )}
 
             <div className="composer-toolbar">
-              <div className="tone-menu-wrap" ref={toneWrapRef}>
-                <button
-                  type="button"
-                  className="tone-trigger"
-                  aria-haspopup="menu"
-                  aria-expanded={toneMenuOpen}
-                  onClick={() => setToneMenuOpen((v) => !v)}
-                >
-                  <span>{TONE_LABELS[settings.register]}</span>
-                  <ChevronDown size={13} strokeWidth={2} />
-                </button>
-                {toneMenuOpen && (
-                  <div className="popover-menu" role="menu">
-                    {(['casual', 'workplace', 'native'] as RegisterMode[]).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        role="menuitem"
-                        className={`popover-item ${settings.register === mode ? 'is-active' : ''}`}
-                        onClick={() => {
-                          persistSettings({ register: mode });
-                          setToneMenuOpen(false);
-                        }}
-                      >
-                        <span>{TONE_LABELS[mode]}</span>
-                        {settings.register === mode && <Check size={13} strokeWidth={2.3} />}
-                      </button>
-                    ))}
-                    <div className="popover-sep" />
+              <div className="composer-left-controls">
+                <div className="mode-toggle" role="group" aria-label="Coaching mode">
+                  <button
+                    type="button"
+                    className={`mode-btn ${settings.studioMode === 'transcribe' ? 'is-active' : ''}`}
+                    title="Saved as transcript only (free, no AI key needed)"
+                    onClick={() => handleModeSwitch('transcribe')}
+                  >
+                    Transcribe
+                  </button>
+                  <button
+                    type="button"
+                    className={`mode-btn ${settings.studioMode === 'coach' ? 'is-active' : ''}`}
+                    title={hasAiConfigured ? 'Will check grammar with AI' : 'Needs a free Groq or Gemini key'}
+                    onClick={() => handleModeSwitch('coach')}
+                  >
+                    <span>+ Fix</span>
+                    <span className={`mode-dot ${hasAiConfigured ? 'dot-ok' : 'dot-warn'}`} aria-hidden="true" />
+                  </button>
+                </div>
+
+                {settings.studioMode === 'coach' && (
+                  <div className="tone-menu-wrap" ref={toneWrapRef}>
                     <button
                       type="button"
-                      role="menuitem"
-                      className="popover-item popover-item-muted"
-                      onClick={jumpToVoiceSettings}
+                      className="tone-trigger"
+                      aria-haspopup="menu"
+                      aria-expanded={toneMenuOpen}
+                      onClick={() => setToneMenuOpen((v) => !v)}
                     >
-                      <span>Voice: {voiceShortName}</span>
-                      <ChevronDown size={12} style={{ transform: 'rotate(-90deg)' }} />
+                      <span>{TONE_LABELS[settings.register]}</span>
+                      <ChevronDown size={13} strokeWidth={2} />
                     </button>
+                    {toneMenuOpen && (
+                      <div className="popover-menu" role="menu">
+                        {(['casual', 'workplace', 'native'] as RegisterMode[]).map((mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            role="menuitem"
+                            className={`popover-item ${settings.register === mode ? 'is-active' : ''}`}
+                            onClick={() => {
+                              persistSettings({ register: mode });
+                              setToneMenuOpen(false);
+                            }}
+                          >
+                            <span>{TONE_LABELS[mode]}</span>
+                            {settings.register === mode && <Check size={13} strokeWidth={2.3} />}
+                          </button>
+                        ))}
+                        <div className="popover-sep" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="popover-item popover-item-muted"
+                          onClick={jumpToVoiceSettings}
+                        >
+                          <span>Voice: {voiceShortName}</span>
+                          <ChevronDown size={12} style={{ transform: 'rotate(-90deg)' }} />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -829,13 +1219,19 @@ export const App: React.FC = () => {
                   ) : (
                     <ArrowUpRight size={15} strokeWidth={2.2} />
                   )}
-                  <span>{busy ? 'Checking...' : 'Check'}</span>
+                  <span>{busy ? 'Checking...' : settings.studioMode === 'transcribe' ? 'Save' : 'Check'}</span>
                 </button>
               </div>
             </div>
 
             {micNote && <div className="composer-note">{micNote}</div>}
           </section>
+
+          {todayCount >= 1 && (
+            <div className="daily-progress">
+              <span className="mono">{todayCount} / 5 today</span>
+            </div>
+          )}
 
           {utterances.length === 0 ? (
             <div className="empty-samples">
@@ -852,11 +1248,15 @@ export const App: React.FC = () => {
                 const sr = shadowResults[u.id];
                 const isPlaying = playingId === `tts-${u.id}`;
                 const isOwnPlaying = playingId === `own-${u.id}`;
+                const isComparing = playingId === `cmp-${u.id}`;
                 const isSaved = savedCardIds.has(u.id);
                 const isCopied = copiedId === u.id;
                 const isShadowing = shadowTargetId === u.id;
                 const menuOpen = openCardMenuId === u.id;
                 const targetText = u.nativeUpgrade || u.correctedText;
+                const hasAnyAudio = Boolean(u.hasShadowAudio || u.hasAudio);
+                const durLabel = formatDurationSec(u.shadowDurationSec ?? u.audioDurationSec);
+                const targetSpans = isShadowing ? buildTargetWordSpans(targetText) : [];
 
                 return (
                   <article className="calm-card" key={u.id}>
@@ -874,7 +1274,7 @@ export const App: React.FC = () => {
                           type="button"
                           className={`btn btn-sm ${isPlaying ? 'btn-active-play' : 'btn-paper'}`}
                           title={`Listen (${voiceShortName})`}
-                          onClick={() => speakText(targetText, `tts-${u.id}`)}
+                          onClick={() => speakText(targetText, `tts-${u.id}`, undefined, u.id)}
                         >
                           {isPlaying ? (
                             <>
@@ -899,15 +1299,27 @@ export const App: React.FC = () => {
                           <span>{isShadowing ? 'Stop' : 'Shadow'}</span>
                         </button>
 
-                        {u.hasAudio && (
-                          <button
-                            type="button"
-                            className={`btn btn-sm ${isOwnPlaying ? 'btn-active-play' : 'btn-paper'}`}
-                            onClick={() => playOwnAudio(u.id)}
-                          >
-                            {isOwnPlaying ? <Square size={11} fill="currentColor" strokeWidth={0} /> : <Headphones size={14} strokeWidth={1.85} />}
-                            <span>My Take</span>
-                          </button>
+                        {hasAnyAudio && (
+                          <>
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${isOwnPlaying ? 'btn-active-play' : 'btn-paper'}`}
+                              onClick={() => playOwnAudio(u)}
+                            >
+                              {isOwnPlaying ? <Square size={11} fill="currentColor" strokeWidth={0} /> : <Headphones size={14} strokeWidth={1.85} />}
+                              <span>My Take{durLabel ? ` (${durLabel})` : ''}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              className={`icon-btn ${isComparing ? 'icon-btn-active' : ''}`}
+                              aria-label="Compare coach voice and my take"
+                              title={isComparing ? 'Stop compare' : 'Compare: Coach then My Take'}
+                              onClick={() => compareCoachAndOwn(u)}
+                            >
+                              {isComparing ? <Square size={12} fill="currentColor" strokeWidth={0} /> : <ArrowLeftRight size={15} strokeWidth={1.85} />}
+                            </button>
+                          </>
                         )}
                       </div>
 
@@ -964,16 +1376,49 @@ export const App: React.FC = () => {
                       </div>
                     </div>
 
-                    {sr && (
-                      <div className="shadow-result">
-                        <strong className="mono" style={{ color: sr.isPassed ? 'var(--accent-fluent)' : 'var(--accent-brass)' }}>
-                          Match: {sr.accuracyPercent}% {sr.isPassed ? '(Passed)' : '(Try again)'}
-                        </strong>
-                        <div className="word-list">
-                          {sr.tokens.map((t, i) => (
-                            <span key={i} className={t.status === 'correct' ? 'w-ok' : t.status === 'wrong' ? 'w-bad' : 'w-miss'}>{t.word}</span>
-                          ))}
+                    {isShadowing && liveShadow && liveShadow.id === u.id && (
+                      <div className="shadow-live-box">
+                        <div className="shadow-live-head">
+                          <span className="lamp lamp-rec" aria-hidden="true" />
+                          <LiveMicMeter stream={activeStream} />
+                          <span className="mono" style={{ fontSize: 12 }}>Read aloud word by word</span>
                         </div>
+                        <div className="shadow-karaoke">
+                          {targetSpans.map((sp, idx) => {
+                            let cls = 'sk-pending';
+                            if (liveShadow.matched.has(idx)) cls = 'sk-done';
+                            else if (liveShadow.skipped.has(idx)) cls = 'sk-skip';
+                            else if (idx === liveShadow.cursor) cls = 'sk-now';
+                            return <span key={idx} className={cls}>{sp.text}</span>;
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {!isShadowing && (sr || typeof u.shadowScore === 'number') && (
+                      <div className="shadow-result">
+                        <div className="shadow-result-head">
+                          <strong
+                            className="mono"
+                            style={{
+                              color: (sr ? sr.isPassed : (u.shadowScore ?? 0) >= 80)
+                                ? 'var(--accent-fluent)'
+                                : 'var(--accent-brass)',
+                            }}
+                          >
+                            Match: {sr ? sr.accuracyPercent : u.shadowScore}% {(sr ? sr.isPassed : (u.shadowScore ?? 0) >= 80) ? '(Passed)' : '(Try again)'}
+                          </strong>
+                          {typeof u.shadowWpm === 'number' && u.shadowWpm > 0 && (
+                            <span className="mono muted" style={{ fontSize: 12 }}>{u.shadowWpm} WPM</span>
+                          )}
+                        </div>
+                        {sr && (
+                          <div className="word-list">
+                            {sr.tokens.map((t, i) => (
+                              <span key={i} className={t.status === 'correct' ? 'w-ok' : t.status === 'wrong' ? 'w-bad' : 'w-miss'}>{t.word}</span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                   </article>
@@ -1014,7 +1459,7 @@ export const App: React.FC = () => {
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 18 }}>
             <input className="search-input" type="search" placeholder="Search..." value={journalQuery} onChange={(e) => setJournalQuery(e.target.value)} />
             <div className="dial">
-              {([['all', 'All'], ['fix', 'Tips'], ['ok', 'Checked']] as const).map(([k, l]) => (
+              {([['all', 'All'], ['fix', 'Tips'], ['ok', 'Saved']] as const).map(([k, l]) => (
                 <button key={k} type="button" className={journalFilter === k ? 'is-active' : ''} onClick={() => setJournalFilter(k)}>{l}</button>
               ))}
             </div>
@@ -1121,6 +1566,27 @@ export const App: React.FC = () => {
         <section className="panel view-enter">
           <div className="panel-head">
             <h2>Settings</h2>
+            {installPrompt && (
+              <button
+                type="button"
+                className="btn btn-paper btn-sm"
+                onClick={async () => {
+                  await installPrompt.prompt();
+                  setInstallPrompt(null);
+                }}
+              >
+                <Download size={14} strokeWidth={1.85} />
+                <span>Install SpeakTip</span>
+              </button>
+            )}
+          </div>
+
+          <div className="settings-group">
+            <h3>Theme</h3>
+            <ThemePicker
+              value={settings.theme}
+              onChange={(theme) => persistSettings({ theme })}
+            />
           </div>
 
           <div className="settings-group">
@@ -1232,7 +1698,7 @@ export const App: React.FC = () => {
 
             {showAiAdvanced && (
               <div className="advanced-box">
-                <div className="field" style={{ marginBottom: 10 }}>
+                <div className="field" style={{ marginBottom: 0 }}>
                   <label htmlFor="aiModelSelect">Model</label>
                   <select
                     id="aiModelSelect"
@@ -1258,7 +1724,7 @@ export const App: React.FC = () => {
                 </div>
 
                 {(customModelMode || (settings.aiModel && !(AI_MODEL_OPTIONS[settings.aiProvider] || []).some((m) => m.id === settings.aiModel))) && (
-                  <div className="field" style={{ marginBottom: 10 }}>
+                  <div className="field" style={{ marginTop: 10, marginBottom: 0 }}>
                     <input
                       type="text"
                       placeholder="Enter custom model ID..."
@@ -1269,7 +1735,7 @@ export const App: React.FC = () => {
                 )}
 
                 {settings.aiProvider === 'ollama' && (
-                  <p className="calm-tip" style={{ margin: 0 }}>
+                  <p className="calm-tip" style={{ marginTop: 10, marginBottom: 0 }}>
                     Start Ollama with <code className="mono">OLLAMA_ORIGINS=&quot;https://speaktip.vercel.app&quot; ollama serve</code>.
                   </p>
                 )}

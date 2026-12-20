@@ -1,4 +1,5 @@
-export type ThemeMode = 'light' | 'dark';
+export type ThemeMode = 'obsidian' | 'paper' | 'forest' | 'slate' | 'sepia';
+export type StudioMode = 'transcribe' | 'coach';
 export type RegisterMode = 'casual' | 'workplace' | 'native';
 export type AIProviderId = 'offline' | 'ollama' | 'groq' | 'gemini' | 'openai-compatible';
 export type TTSProviderId = 'browser' | 'google-cloud-tts' | 'gemini-tts' | 'elevenlabs' | 'openai-tts';
@@ -35,7 +36,11 @@ export interface UtteranceRecord {
   register: RegisterMode;
   tierUsed: AIProviderId;
   hasAudio: boolean;
+  audioDurationSec?: number;
+  hasShadowAudio?: boolean;
   shadowScore?: number;
+  shadowDurationSec?: number;
+  shadowWpm?: number;
   fillerCount: number;
 }
 
@@ -53,6 +58,7 @@ export interface FlashcardRecord {
 
 export interface StudioSettings {
   theme: ThemeMode;
+  studioMode: StudioMode;
   register: RegisterMode;
   aiProvider: AIProviderId;
   ollamaUrl: string;
@@ -67,7 +73,8 @@ export interface StudioSettings {
 }
 
 export const DEFAULT_SETTINGS: StudioSettings = {
-  theme: 'dark',
+  theme: 'obsidian',
+  studioMode: 'transcribe',
   register: 'workplace',
   aiProvider: 'groq',
   ollamaUrl: 'http://localhost:11434',

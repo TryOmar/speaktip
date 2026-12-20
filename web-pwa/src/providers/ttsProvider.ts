@@ -12,6 +12,7 @@ export interface TTSConfig {
   baseUrl?: string;
   voiceId: string;
   rate: number; // 0.75 - 1.25
+  onWordBoundary?: (charIndex: number) => void;
 }
 
 export interface VoiceOption {
@@ -187,7 +188,13 @@ function pcm16Base64ToWavBlob(base64Pcm: string, sampleRate = 24000): Blob {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
-function speakBrowser(text: string, voiceId: string, rate: number, gen: number): Promise<void> {
+function speakBrowser(
+  text: string,
+  voiceId: string,
+  rate: number,
+  gen: number,
+  onWordBoundary?: (charIndex: number) => void
+): Promise<void> {
   return new Promise((resolve) => {
     if (!('speechSynthesis' in window) || gen !== playbackGen) {
       resolve();
@@ -212,8 +219,14 @@ function speakBrowser(text: string, voiceId: string, rate: number, gen: number):
       u.lang = 'en-US';
     }
     u.rate = clampRate(rate);
-    u.onend = finish;
-    u.onerror = finish;
+    if (onWordBoundary) {
+      u.onboundary = (ev) => {
+        if (gen !== playbackGen) return;
+        if (ev.name === 'word') {
+          onWordBoundary(ev.charIndex);
+        }
+      };
+    }
     // Safety guard for Chromium dropped onend after cancel()
     const fallbackMs = Math.min(25_000, Math.max(4_000, text.length * 140));
     const timer = window.setTimeout(finish, fallbackMs);
@@ -328,7 +341,7 @@ export async function speakWithFallback(
   const gen = playbackGen;
 
   if (config.provider === 'browser' || !navigator.onLine) {
-    await speakBrowser(text, config.voiceId, config.rate, gen);
+    await speakBrowser(text, config.voiceId, config.rate, gen, config.onWordBoundary);
     return { usedFallback: config.provider !== 'browser', cancelled: gen !== playbackGen };
   }
 
@@ -345,7 +358,7 @@ export async function speakWithFallback(
 
   const pool = resolveKeyPool(config);
   if (pool.length === 0) {
-    await speakBrowser(text, '', config.rate, gen);
+    await speakBrowser(text, '', config.rate, gen, config.onWordBoundary);
     return { usedFallback: true, cancelled: gen !== playbackGen, error: 'Missing voice API key' };
   }
 
@@ -374,7 +387,7 @@ export async function speakWithFallback(
   }
 
   if (gen !== playbackGen) return { usedFallback: false, cancelled: true };
-  await speakBrowser(text, '', config.rate, gen);
+  await speakBrowser(text, '', config.rate, gen, config.onWordBoundary);
   return { usedFallback: true, cancelled: gen !== playbackGen, error: lastError };
 }
 
