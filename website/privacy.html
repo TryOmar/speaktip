@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy Policy | Voice Coach</title>
+  <meta name="description" content="Voice Coach is local-first, ad-free, and stores your transcripts and audio recordings strictly on your own device." />
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg" />
+  <script>
+    (function(){
+      try {
+        var t = localStorage.getItem('vc-theme');
+        if (t !== 'light' && t !== 'dark') {
+          t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        document.documentElement.dataset.theme = t;
+      } catch(e) {}
+    })();
+  </script>
+  <style>
+    :root, [data-theme="dark"] {
+      --bg: #0B0B0C; --surface: #131315; --ink: #F5F5F3; --muted: #A1A1AA;
+      --border: #26262A; --accent: #4ADE80;
+    }
+    [data-theme="light"] {
+      --bg: #F7F6F2; --surface: #FFFFFF; --ink: #111113; --muted: #52525B;
+      --border: #E2E0D8; --accent: #15803D;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--ink); line-height: 1.65;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px; display: flex; align-items: center; justify-content: space-between;
+      max-width: 960px; margin: 0 auto;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 700; }
+    .brand img { width: 28px; height: 28px; border-radius: 7px; }
+    main { max-width: 760px; margin: 0 auto; padding: 56px 24px 96px; }
+    h1 { font-size: clamp(2rem, 4vw, 2.75rem); letter-spacing: -0.03em; margin: 0 0 12px; }
+    h2 { font-size: 1.25rem; letter-spacing: -0.015em; margin: 40px 0 12px; padding-top: 24px; border-top: 1px solid var(--border); }
+    p, li { color: var(--muted); font-size: 0.98rem; }
+    strong { color: var(--ink); }
+    a { color: var(--ink); text-underline-offset: 3px; }
+    .meta { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; color: var(--muted); margin-bottom: 28px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      padding: 20px 24px; margin: 24px 0;
+    }
+    .card p { margin: 0; color: var(--ink); }
+    footer {
+      border-top: 1px solid var(--border); padding: 24px; text-align: center;
+      font-size: 0.85rem; color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <img src="/assets/logo.svg" alt="Voice Coach" />
+      <span>Voice Coach</span>
+    </a>
+    <a href="/">Back to home</a>
+  </header>
+
+  <main>
+    <div class="meta">EFFECTIVE: DECEMBER 20, 2026 | LOCAL-FIRST SOFTWARE</div>
+    <h1>Privacy Policy</h1>
+    <div class="card">
+      <p><strong>Short version:</strong> Voice Coach has no accounts, no ads, no analytics trackers, and no central database. Your voice recordings, transcripts, and learning journal stay on your own computer.</p>
+    </div>
+
+    <h2>1. Data Stored on Your Device</h2>
+    <ul>
+      <li><strong>Voice Coach Desktop (Windows):</strong> Microphone audio, dual-track capture, echo cancellation, and speech transcription run locally on your machine. Daily markdown learning logs are saved locally in <code>desktop/logs/</code>.</li>
+      <li><strong>Voice Coach Web (Local Studio):</strong> Session recordings (Opus/WebM) and transcripts are stored locally inside your own <code>web/data/</code> folder using SQLite. Nothing is uploaded to an AmeerJoy server.</li>
+    </ul>
+
+    <h2>2. Optional AI Coaching Backends</h2>
+    <p>When generating grammar corrections and native phrasing suggestions, you choose the backend:</p>
+    <ul>
+      <li><strong>Local Ollama (Offline):</strong> Text stays 100% on your machine (<code>localhost:11434</code>). No internet connection is used.</li>
+      <li><strong>Groq Cloud API (Optional BYO Key):</strong> Only the short spoken sentence text (never raw audio recordings) is sent to Groq using your own API key to return grammar feedback. Review Groq's privacy terms at <a href="https://groq.com/privacy-policy/" target="_blank" rel="noopener">groq.com/privacy-policy</a>.</li>
+    </ul>
+
+    <h2>3. Browser Speech Recognition</h2>
+    <p>When using Voice Coach Web in Chrome or Microsoft Edge, live speech-to-text uses the browser's built-in Web Speech API, which is governed by Google Chrome's or Microsoft Edge's respective browser privacy policies.</p>
+
+    <h2>4. This Website</h2>
+    <p>This static product website uses no tracking cookies and no third-party advertising pixels. Your Light or Dark theme preference is saved locally in your browser via <code>localStorage</code>. Supporters shown on the AmeerJoy supporters wall are added manually only with consent.</p>
+
+    <h2>5. Open Source &amp; Contact</h2>
+    <p>You can inspect every line of source code on GitHub at <a href="https://github.com/TryOmar/voice-coach" target="_blank" rel="noopener">github.com/TryOmar/voice-coach</a>. For privacy questions, email <a href="mailto:tryomarabbas@gmail.com">tryomarabbas@gmail.com</a>.</p>
+  </main>
+
+  <footer>
+    Voice Coach | Part of the AmeerJoy ecosystem | <a href="/">Home</a>
+  </footer>
+</body>
+</html>

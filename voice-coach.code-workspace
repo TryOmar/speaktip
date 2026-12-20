@@ -1,0 +1,16 @@
+{
+  "folders": [
+    { "name": "Voice Coach (Root)", "path": "." },
+    { "name": "Desktop (Python/PyQt)", "path": "desktop" },
+    { "name": "Web Studio (Next.js)", "path": "web" },
+    { "name": "Website (Static)", "path": "website" },
+    { "name": "Discord Architect", "path": "discord" },
+    { "name": "Marketing", "path": "marketing" }
+  ],
+  "settings": {
+    "files.exclude": {
+      "**/__pycache__": true,
+      "**/.pytest_cache": true
+    }
+  }
+}

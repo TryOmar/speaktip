@@ -1,0 +1,18 @@
+{
+  "name": "voice-coach-discord",
+  "version": "2.0.0",
+  "description": "Modular Discord Server Architect for Voice Coach (Joy Gold Standard)",
+  "type": "module",
+  "scripts": {
+    "inspect": "node src/scripts/inspect-server.js",
+    "wipe": "node src/scripts/wipe-server.js",
+    "sync:roles": "node src/scripts/sync-roles.js",
+    "sync:channels": "node src/scripts/sync-channels.js",
+    "sync:onboarding": "node src/scripts/sync-onboarding.js",
+    "sync:welcome": "node src/scripts/sync-welcome-screen.js",
+    "post:info": "node src/scripts/post-info.js",
+    "post:rules": "node src/scripts/post-rules.js",
+    "post:roles": "node src/scripts/post-roles.js",
+    "post:servers": "node src/scripts/post-servers.js"
+  }
+}
