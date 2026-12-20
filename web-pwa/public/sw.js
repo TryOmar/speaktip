@@ -1,4 +1,4 @@
-const CACHE_NAME = 'speaktip-app-v2';
+const CACHE_NAME = 'speaktip-app-v3';
 const CORE = ['/app/', '/app/index.html', '/app/manifest.webmanifest', '/assets/logo.svg'];
 
 self.addEventListener('install', (event) => {
@@ -20,11 +20,18 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never intercept Ollama localhost or external AI API calls
-  if (url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname.includes('groq.com')) {
+  // Never intercept local Ollama or external BYO AI/TTS provider calls
+  if (
+    url.hostname === 'localhost' ||
+    url.hostname === '127.0.0.1' ||
+    url.hostname.includes('groq.com') ||
+    url.hostname.includes('googleapis.com') ||
+    url.hostname.includes('elevenlabs.io') ||
+    url.hostname.includes('openai.com') ||
+    url.origin !== self.location.origin
+  ) {
     return;
   }
-  if (url.origin !== self.location.origin) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(

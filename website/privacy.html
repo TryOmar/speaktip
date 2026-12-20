@@ -1,25 +1,24 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Privacy Policy | SpeakTip</title>
-  <meta name="description" content="SpeakTip is free, ad-free, open source, and stores all voice recordings, transcripts, and flashcards privately on your own device." />
+  <meta name="description" content="SpeakTip runs privately in your browser with no ads, no accounts, and no tracking. Your notes and API keys stay on your device." />
   <link rel="icon" type="image/svg+xml" href="/assets/logo.svg" />
+  <script>
+    (function () {
+      var stored = null;
+      try { stored = localStorage.getItem('speaktip-theme'); } catch (e) {}
+      var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = stored === 'light' || stored === 'dark' ? stored : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+      document.documentElement.style.colorScheme = theme;
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,SOFT,wght@9..144,60,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <script>
-    (function(){
-      try {
-        var t = localStorage.getItem('st-theme');
-        if (t !== 'light' && t !== 'dark') {
-          t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-        }
-        document.documentElement.dataset.theme = t;
-      } catch(e) {}
-    })();
-  </script>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -30,35 +29,31 @@
         <span>SpeakTip</span>
       </a>
       <div class="top-actions">
-        <a class="btn btn-paper btn-sm" href="/">Back to home</a>
-        <a class="btn btn-signal btn-sm" href="/app/">Open SpeakTip</a>
+        <a class="btn btn-elevated btn-sm" href="/">Back to home</a>
+        <a class="btn btn-primary btn-sm" href="/app/">Open SpeakTip</a>
       </div>
     </header>
   </div>
 
-  <main class="container" style="max-width:760px;padding:64px 24px 96px;">
-    <p class="mono" style="color:var(--ink-tertiary);font-size:12px;margin:0 0 12px;">EFFECTIVE DECEMBER 20, 2026 &middot; LOCAL-FIRST SOFTWARE</p>
+  <main class="container" style="max-width:740px;padding:64px 24px 96px;">
+    <p class="mono" style="color:var(--ink-tertiary);font-size:12px;margin:0 0 10px;">EFFECTIVE DECEMBER 20, 2026 &middot; LOCAL-FIRST</p>
     <h1 class="serif" style="font-size:clamp(2.1rem,4vw,3rem);font-weight:500;margin:0 0 22px;letter-spacing:-0.025em;">Privacy Policy</h1>
 
-    <div style="background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:var(--r-card);padding:22px 26px;box-shadow:var(--shadow-card);margin-bottom:32px;">
-      <p style="margin:0;color:var(--ink-primary);font-size:16px;"><strong>Short version:</strong> SpeakTip has no accounts, no ads, no tracking cookies, and no central database. Everything you record and practice stays privately on your own device.</p>
+    <div style="background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:var(--r-card);padding:22px 26px;margin-bottom:30px;">
+      <p style="margin:0;color:var(--ink-primary);font-size:16px;"><strong>Short version:</strong> SpeakTip has no accounts, no ads, no tracking cookies, and no central database. Everything you practice and any API keys you add stay strictly in your own browser.</p>
     </div>
 
-    <h2 class="serif" style="font-size:1.5rem;font-weight:500;margin:34px 0 10px;">1. On-Device Storage</h2>
-    <p style="color:var(--ink-secondary);">In the browser studio (<code>/app</code>), your spoken transcripts, corrections, flashcards, settings, and short Opus audio recordings are saved strictly inside your own browser storage. In the Windows Desktop Companion, transcripts and daily Markdown logs are saved locally in your app folder. Nothing is uploaded to an AmeerJoy server.</p>
+    <h2 class="serif" style="font-size:1.45rem;font-weight:500;margin:32px 0 10px;">1. Local Browser Storage</h2>
+    <p style="color:var(--ink-secondary);">Your practice sentences, notes, flashcards, voice recordings, and preferences stay inside your browser on your own device. Nothing is uploaded to an AmeerJoy server.</p>
 
-    <h2 class="serif" style="font-size:1.5rem;font-weight:500;margin:34px 0 10px;">2. Coaching Modes</h2>
-    <ul style="color:var(--ink-secondary);padding-left:20px;">
-      <li><strong>Built-In Offline Coach (Default):</strong> Runs 100% locally in your browser with zero network requests and zero API keys.</li>
-      <li><strong>Local Ollama (Optional):</strong> Sends sentence text only to your own local machine (<code>http://localhost:11434</code>).</li>
-      <li><strong>Your Own Groq Key (Optional):</strong> Stored strictly in your browser storage (or session-only memory) and sent directly from your browser to Groq's API without passing through any SpeakTip server.</li>
-    </ul>
+    <h2 class="serif" style="font-size:1.45rem;font-weight:500;margin:32px 0 10px;">2. Optional AI &amp; Voice Keys</h2>
+    <p style="color:var(--ink-secondary);">SpeakTip works completely offline using the built-in coach and your browser's voices. If you choose to add your own API key (Ollama, Groq, Google Gemini, Google Cloud TTS, ElevenLabs, or OpenAI-compatible), your key is stored only in your browser (or current tab only) and sent directly to that provider when you use it. Keys are never included in journal exports.</p>
 
-    <h2 class="serif" style="font-size:1.5rem;font-weight:500;margin:34px 0 10px;">3. Speech Recognition</h2>
-    <p style="color:var(--ink-secondary);">When online in Chrome or Microsoft Edge, live captions use the browser's built-in speech recognition service. You can always type or paste any sentence to practice completely offline.</p>
+    <h2 class="serif" style="font-size:1.45rem;font-weight:500;margin:32px 0 10px;">3. Browser Speech Recognition</h2>
+    <p style="color:var(--ink-secondary);">When you use the microphone in Microsoft Edge or Chrome while online, live speech recognition uses that browser's built-in service. You can always type or paste sentences offline.</p>
 
-    <h2 class="serif" style="font-size:1.5rem;font-weight:500;margin:34px 0 10px;">4. Open Source &amp; Contact</h2>
-    <p style="color:var(--ink-secondary);">Inspect the complete source code at <a href="https://github.com/TryOmar/speaktip" target="_blank" rel="noopener">github.com/TryOmar/speaktip</a>. Questions? Email <a href="mailto:tryomarabbas@gmail.com">tryomarabbas@gmail.com</a>.</p>
+    <h2 class="serif" style="font-size:1.45rem;font-weight:500;margin:32px 0 10px;">4. Open Source &amp; Contact</h2>
+    <p style="color:var(--ink-secondary);">View the full source code at <a href="https://github.com/TryOmar/speaktip" target="_blank" rel="noopener noreferrer">github.com/TryOmar/speaktip</a>. Questions? Email <a href="mailto:tryomarabbas@gmail.com">tryomarabbas@gmail.com</a>.</p>
   </main>
 
   <footer class="colophon">
@@ -67,7 +62,7 @@
       <div class="colophon-links">
         <a href="/">Home</a>
         <a href="/app/">Open SpeakTip</a>
-        <a href="https://discord.gg/g299X7QjFk" target="_blank" rel="noopener">Discord</a>
+        <a href="https://discord.gg/g299X7QjFk" target="_blank" rel="noopener noreferrer">Discord</a>
       </div>
     </div>
   </footer>

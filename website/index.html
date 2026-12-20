@@ -1,29 +1,28 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SpeakTip | Speak English with calm, everyday confidence</title>
-  <meta name="description" content="Free, offline-ready, open-source spoken English coach that runs right in your browser. Get gentle phrasing tips, shadow real sentences, and keep recordings privately on your device." />
-  <meta property="og:title" content="SpeakTip | Calm, Private English Speaking Coach" />
-  <meta property="og:description" content="Open SpeakTip free in your browser. Works offline with zero sign-up." />
+  <title>SpeakTip | Speak English with calm, natural phrasing</title>
+  <meta name="description" content="Practice real English conversations out loud in your browser. Free, open source, offline-ready, with no sign-up and no ads." />
+  <meta property="og:title" content="SpeakTip | Calm, Natural English Practice" />
+  <meta property="og:description" content="Free, open source, works offline right in your browser." />
   <meta property="og:type" content="website" />
-  <meta property="og:image" content="/assets/motion/hero-voice-morph-light-poster.webp" />
+  <meta property="og:image" content="/assets/motion/hero-voice-morph-dark-poster.webp" />
   <link rel="icon" type="image/svg+xml" href="/assets/logo.svg" />
+  <script>
+    (function () {
+      var stored = null;
+      try { stored = localStorage.getItem('speaktip-theme'); } catch (e) {}
+      var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = stored === 'light' || stored === 'dark' ? stored : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+      document.documentElement.style.colorScheme = theme;
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,SOFT,wght@9..144,60,500;9..144,60,600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <script>
-    (function(){
-      try {
-        var t = localStorage.getItem('st-theme');
-        if (t !== 'light' && t !== 'dark') {
-          t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-        }
-        document.documentElement.dataset.theme = t;
-      } catch(e) {}
-    })();
-  </script>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -34,52 +33,50 @@
           <img src="/assets/logo.svg" width="32" height="32" alt="SpeakTip" />
           <span>SpeakTip</span>
         </a>
-        <span class="brand-status"><i class="lamp" aria-hidden="true"></i>Offline Ready</span>
+        <span class="brand-pill"><i class="lamp" aria-hidden="true"></i>Offline Ready</span>
       </div>
 
       <nav class="top-nav" aria-label="Primary">
-        <a href="#workbench">How It Works</a>
-        <a href="#studios">Windows App</a>
-        <a href="#community">Community</a>
+        <a href="#practice-flow">Try It</a>
+        <a href="#edge-spotlight">Edge Voices</a>
+        <a href="#support">Community</a>
       </nav>
 
       <div class="top-actions">
-        <button class="rocker" id="themeToggle" type="button" aria-label="Switch between daylight and booth themes" aria-pressed="false">
+        <button class="rocker" id="themeToggle" type="button" aria-label="Toggle Light and Dark theme" aria-pressed="false">
           <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
           <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
-        <a class="nav-gh" href="https://github.com/TryOmar/speaktip" target="_blank" rel="noopener">GitHub</a>
-        <a class="btn btn-signal btn-sm" href="/app/">Open SpeakTip</a>
+        <a class="btn btn-primary btn-sm" href="/app/">Open SpeakTip</a>
       </div>
     </header>
   </div>
 
   <main>
-    <!-- Movement 1: Open Mic Hero -->
-    <section class="hero">
+    <!-- 1. Hero -->
+    <section class="hero" id="hero">
       <div class="container">
-        <div class="eyebrow-pill">
+        <div class="eyebrow hero-reveal">
           <i class="lamp" aria-hidden="true"></i>
-          <span>Free and private in your browser</span>
+          <span>Free, open source, runs in your browser</span>
         </div>
 
-        <h1>Speak English with calm, everyday confidence.</h1>
-        <p class="hero-lead">
-          Practice out loud right here in your browser. Hear gentle phrasing tips, shadow real sentences, and keep every recording privately on your device.
+        <h1 class="hero-reveal">Speak English with calm, natural phrasing.</h1>
+        <p class="hero-lead hero-reveal">
+          Practice real conversations out loud, hear smoother ways to say what you meant, and save the phrases worth keeping. No account, no download, works offline.
         </p>
 
-        <div class="hero-ctas">
-          <a class="btn btn-signal" href="/app/">Open SpeakTip (Free, Offline)</a>
-          <a class="btn btn-paper" href="#workbench">Try a live sample below</a>
+        <div class="hero-ctas hero-reveal">
+          <a class="btn btn-primary" href="/app/">Open SpeakTip Free</a>
+          <a class="btn btn-elevated" href="#edge-spotlight">See how Edge voices work</a>
         </div>
-        <div class="hero-trust">No account needed &nbsp;&middot;&nbsp; Works with Wi-Fi off &nbsp;&middot;&nbsp; Open source forever</div>
+        <div class="hero-trust hero-reveal">Works right in your browser. Your notes and API keys stay on your device.</div>
 
-        <div class="hero-stage-wrap">
-          <div class="motion-stage" data-motion-clip="hero-voice-morph">
-            <img class="motion-poster" src="/assets/motion/hero-voice-morph-light-poster.webp" width="1200" height="675" fetchpriority="high" alt="SpeakTip turning a spoken sentence into a clear, natural English phrasing suggestion" />
-            <video class="motion-video" data-slot="a" muted loop playsinline preload="none"></video>
-            <video class="motion-video" data-slot="b" muted loop playsinline preload="none"></video>
-            <button class="motion-play-btn" type="button">Play preview</button>
+        <div class="hero-stage-card hero-reveal">
+          <div class="stage-frame stage-16x9" data-clip="hero-voice-morph">
+            <img class="stage-poster stage-poster--light" src="/assets/motion/hero-voice-morph-light-poster.webp" width="1200" height="675" fetchpriority="high" alt="SpeakTip turning a spoken sentence into natural phrasing" />
+            <img class="stage-poster stage-poster--dark" src="/assets/motion/hero-voice-morph-dark-poster.webp" width="1200" height="675" fetchpriority="high" alt="SpeakTip dark booth turning a spoken sentence into natural phrasing" />
+            <video class="stage-video" muted loop playsinline preload="none" aria-hidden="true"></video>
           </div>
           <div class="stage-transport">
             <div class="transport-left">
@@ -87,205 +84,177 @@
               <span class="vu-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
               <span>Live phrasing preview</span>
             </div>
-            <span class="mono">00:08 loop &middot; Local studio</span>
+            <span class="mono">Runs 100% in your browser</span>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Movement 2: Interactive Listening Workbench -->
-    <section class="movement-tray" id="workbench">
+    <!-- 2. Interactive Practice Flow -->
+    <section class="band-surface" id="practice-flow">
       <div class="container">
-        <div class="section-intro">
-          <h2>Gentle coaching that hears what you meant to say.</h2>
-          <p>Tap a scenario below, inspect any highlighted slip, and turn the tone dial to match who you are talking to.</p>
+        <div class="section-head scroll-reveal">
+          <div class="eyebrow-sm">Try it right here</div>
+          <h2>Gentle tips without feeling judged.</h2>
+          <p>Pick a common sentence and switch tone to see how SpeakTip makes it sound more natural.</p>
         </div>
 
-        <div class="workbench">
+        <div class="workbench scroll-reveal">
           <div class="wb-top">
-            <div class="tape-pills" role="group" aria-label="Sample scenarios">
-              <button class="tape-btn is-active" type="button" data-scenario="0" aria-pressed="true">Daily Standup</button>
-              <button class="tape-btn" type="button" data-scenario="1" aria-pressed="false">Job Interview</button>
-              <button class="tape-btn" type="button" data-scenario="2" aria-pressed="false">Casual Chat</button>
+            <div class="pill-group" role="group" aria-label="Sample sentences">
+              <button class="pill-opt pill-opt-neutral is-active" type="button" data-scenario="0" aria-pressed="true">Daily Standup</button>
+              <button class="pill-opt pill-opt-neutral" type="button" data-scenario="1" aria-pressed="false">Team Plan</button>
+              <button class="pill-opt pill-opt-neutral" type="button" data-scenario="2" aria-pressed="false">Quick Update</button>
             </div>
-            <div class="dial-wrap" role="group" aria-label="Tone dial">
-              <button class="dial-stop" type="button" data-register="casual" aria-pressed="false">Casual</button>
-              <button class="dial-stop is-active" type="button" data-register="workplace" aria-pressed="true">Workplace</button>
-              <button class="dial-stop" type="button" data-register="native" aria-pressed="false">Natural Native</button>
+            <div class="pill-group" role="group" aria-label="Tone dial">
+              <button class="pill-opt" type="button" data-tone="casual" aria-pressed="false">Casual</button>
+              <button class="pill-opt is-active" type="button" data-tone="workplace" aria-pressed="true">Workplace</button>
+              <button class="pill-opt" type="button" data-tone="native" aria-pressed="false">Natural Native</button>
             </div>
           </div>
 
-          <div class="wb-transcript">
-            <div class="wb-label">Click a highlighted slip to read the tip</div>
+          <div class="wb-content">
+            <div class="wb-label">What you said</div>
             <p class="spoken-line" id="wbLine"></p>
 
-            <div class="tip-drawer" id="tipDrawer">
-              <div><strong>Why this helps:</strong> <span id="tipText"></span></div>
-            </div>
+            <div class="tip-box"><strong>Quick tip:</strong> <span id="wbWhy"></span></div>
 
-            <div class="fluent-card">
+            <div class="fluent-box">
               <div>
-                <div class="wb-label" style="margin-bottom:4px;color:var(--coach-fluent-ink);">Natural phrasing</div>
-                <div class="fluent-text" id="fluentText"></div>
+                <div class="wb-label" style="margin-bottom:4px;color:var(--accent-fluent);">Smoother way to say it</div>
+                <div class="fluent-text" id="wbOut"></div>
               </div>
-              <button class="btn btn-paper btn-sm" id="speakSampleBtn" type="button">Hear it spoken</button>
-            </div>
-
-            <div class="wb-ribbon">
-              <svg class="ribbon-svg" viewBox="0 0 630 52" preserveAspectRatio="none" aria-hidden="true">
-                <path d="M0,28 L630,28" stroke="var(--border-strong)" stroke-dasharray="4 6" fill="none" />
-                <path id="wavePath" d="M0,28 Q45,12 90,26 T180,22 T270,30 T360,18 T450,26 T540,20 T630,28" stroke="var(--accent-signal)" stroke-width="2.5" fill="none" stroke-linecap="round" />
-              </svg>
-              <div class="ribbon-telemetry mono">
-                <span>Pitch &amp; cadence contour</span>
-                <span id="ribbonStats">128 WPM  &middot;  Calm pace  &middot;  1 filler word</span>
-              </div>
+              <button class="btn btn-elevated btn-sm" id="listenBtn" type="button">Hear it</button>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Movement 3: Rhythm & Shadowing Atelier -->
-    <section class="movement">
+    <!-- 3. Shadowing -->
+    <section class="band" id="shadowing">
       <div class="container">
-        <div class="spread">
-          <div class="spread-visual">
-            <div class="motion-stage" data-motion-clip="shadowing-ring">
-              <img class="motion-poster" src="/assets/motion/shadowing-ring-light-poster.webp" width="960" height="720" loading="lazy" alt="Karaoke shadowing rhythm guide counting up to 94 percent match" />
-              <video class="motion-video" data-slot="a" muted loop playsinline preload="none"></video>
-              <video class="motion-video" data-slot="b" muted loop playsinline preload="none"></video>
-              <button class="motion-play-btn" type="button">Play preview</button>
+        <div class="spread scroll-reveal">
+          <div class="media-card">
+            <div class="stage-frame stage-4x3" data-clip="shadowing-ring">
+              <img class="stage-poster stage-poster--light" src="/assets/motion/shadowing-ring-light-poster.webp" width="960" height="720" loading="lazy" alt="Shadowing rhythm practice showing 94 percent match" />
+              <img class="stage-poster stage-poster--dark" src="/assets/motion/shadowing-ring-dark-poster.webp" width="960" height="720" loading="lazy" alt="Shadowing rhythm practice in dark mode showing 94 percent match" />
+              <video class="stage-video" muted loop playsinline preload="none" aria-hidden="true"></video>
             </div>
           </div>
 
           <div class="spread-copy">
-            <h2>Train your ear and voice together.</h2>
-            <p>Listen to a natural English phrase, repeat it at your own pace, and see word by word where your rhythm landed. Difficult phrases turn into calm daily review cards so new habits actually stick.</p>
-
-            <div class="shadow-widget">
-              <div class="ring-box" aria-label="94 percent match">
-                <svg viewBox="0 0 88 88">
-                  <circle cx="44" cy="44" r="37" fill="none" stroke="var(--bg-tray)" stroke-width="7" />
-                  <circle cx="44" cy="44" r="37" fill="none" stroke="var(--coach-fluent-ink)" stroke-width="7" stroke-linecap="round" stroke-dasharray="232.5" stroke-dashoffset="14" />
-                </svg>
-                <div class="ring-score">
-                  <strong class="mono">94%</strong>
-                  <span>Match</span>
-                </div>
-              </div>
-              <div>
-                <div class="word-pills">
-                  <button type="button" class="word-pill word-ok" data-shadow-tip="Clear stress and smooth transition.">Could</button>
-                  <button type="button" class="word-pill word-ok" data-shadow-tip="Crisp vowel sound.">we</button>
-                  <button type="button" class="word-pill word-ok" data-shadow-tip="Natural pace through both syllables.">circle</button>
-                  <button type="button" class="word-pill word-warn" data-shadow-tip="Stretch the vowel slightly longer so the ending lands clearly.">back</button>
-                  <button type="button" class="word-pill word-ok" data-shadow-tip="Clean link into the final word.">after</button>
-                  <button type="button" class="word-pill word-ok" data-shadow-tip="Confident closing tone.">lunch?</button>
-                </div>
-                <p class="shadow-hint" id="shadowHint">Tap any word above to see a quick rhythm note.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="journal-strip">
-          <div class="motion-stage" data-motion-clip="journal-to-card">
-            <img class="motion-poster" src="/assets/motion/journal-to-card-light-poster.webp" width="960" height="640" loading="lazy" alt="Daily speaking journal lifting a phrase into a review card" />
-            <video class="motion-video" data-slot="a" muted loop playsinline preload="none"></video>
-            <video class="motion-video" data-slot="b" muted loop playsinline preload="none"></video>
-            <button class="motion-play-btn" type="button">Play preview</button>
-          </div>
-          <div>
-            <h3>Every slip becomes a short review card that returns right before you forget it.</h3>
-            <p>Browse your searchable speaking journal anytime, replay your own voice on individual sentences, or export everything as clean notes to keep forever.</p>
+            <div class="eyebrow-sm">Shadowing practice</div>
+            <h2>Hear the rhythm, then make it yours.</h2>
+            <p>Listen to a natural rewrite at your own pace, repeat it out loud, and spot the tiny wording shifts that make everyday English sound effortless.</p>
+            <a class="btn btn-primary" href="/app/">Try Shadowing Free</a>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Movement 4: Two Studios -->
-    <section class="movement-tray" id="studios">
+    <!-- 4. Best Experience: Microsoft Edge -->
+    <section class="band-surface" id="edge-spotlight">
       <div class="container">
-        <div class="section-intro">
-          <h2>Two studios. One private philosophy.</h2>
-          <p>Start right now in your browser with zero downloads, or add the Windows companion for live Discord calls and meetings.</p>
-        </div>
+        <div class="spread spread-reverse scroll-reveal">
+          <div class="spread-copy">
+            <div class="eyebrow-sm">Best browser setup</div>
+            <h2>Sound better right away with Microsoft Edge.</h2>
+            <p>SpeakTip runs 100% in your browser with nothing to install. Opening it in Microsoft Edge unlocks free, lifelike Natural Neural voices and fast speech recognition out of the box.</p>
 
-        <div class="studios">
-          <article class="studio-card studio-paper">
-            <div>
-              <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--coach-fluent-ink);">
-                <i class="lamp" aria-hidden="true"></i> Ready right now
-              </div>
-              <h3>Practice right in your browser</h3>
-              <p>Zero downloads and zero accounts. Open the studio on your laptop or phone, turn off Wi-Fi if you want, and export your practice journal as clean notes anytime.</p>
-              <ul class="clean-points">
-                <li>Instant coaching with zero setup or API key</li>
-                <li>Optional local AI or your own Groq key in Settings</li>
-                <li>Private on-device recordings and flashcard drills</li>
-                <li>Works offline after your first visit</li>
-              </ul>
-            </div>
-            <div>
-              <a class="btn btn-signal" href="/app/">Open SpeakTip</a>
-            </div>
-          </article>
+            <ol class="edge-steps">
+              <li>
+                <span class="step-num">1</span>
+                <div><strong>Open SpeakTip in Microsoft Edge.</strong> Visit <code>speaktip.vercel.app/app</code> on your laptop or desktop.</div>
+              </li>
+              <li>
+                <span class="step-num">2</span>
+                <div><strong>Allow your microphone.</strong> Click Allow when Edge asks so you can speak your drafts out loud.</div>
+              </li>
+              <li>
+                <span class="step-num">3</span>
+                <div><strong>Pick a Natural voice.</strong> Open Settings, go to Coach Voice, choose any voice labeled &quot;Microsoft ... Online (Natural)&quot;, and click Test Voice.</div>
+              </li>
+            </ol>
 
-          <article class="studio-card studio-hardware">
-            <div>
-              <div style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:#E86142;" class="mono">
-                WINDOWS COMPANION &middot; ALT+H STEALTH
-              </div>
-              <h3>Windows Desktop Companion for live calls</h3>
-              <p>Built for Discord hangouts and remote meetings. Captures your microphone and call audio on separate tracks, cancels echo, and hides behind a quiet shortcut whenever you share your screen.</p>
-              <div class="hud-stage-wrap">
-                <div class="motion-stage" data-motion-clip="desktop-stealth-hud">
-                  <img class="motion-poster" src="/assets/motion/desktop-stealth-hud-dark-poster.webp" width="1120" height="630" loading="lazy" alt="Windows Desktop Stealth HUD floating quietly with separate mic and call meters" />
-                  <video class="motion-video" data-slot="a" muted loop playsinline preload="none"></video>
-                  <video class="motion-video" data-slot="b" muted loop playsinline preload="none"></video>
-                  <button class="motion-play-btn" type="button">Play preview</button>
-                </div>
-              </div>
+            <p style="font-size:14px;color:var(--ink-tertiary);margin:0;">
+              Chrome works great too. On Firefox or Safari, you can still type or paste sentences and practice completely offline.
+            </p>
+          </div>
+
+          <div class="media-card">
+            <div class="stage-frame stage-16x9" data-clip="edge-natural-voice">
+              <img class="stage-poster stage-poster--light" src="/assets/motion/edge-natural-voice-light-poster.webp" width="1280" height="720" loading="lazy" alt="Microsoft Edge Natural Neural voice reading a sentence with live karaoke highlight" />
+              <img class="stage-poster stage-poster--dark" src="/assets/motion/edge-natural-voice-dark-poster.webp" width="1280" height="720" loading="lazy" alt="Microsoft Edge Natural Neural voice reading a sentence in dark mode" />
+              <video class="stage-video" muted loop playsinline preload="none" aria-hidden="true"></video>
             </div>
-            <div>
-              <a class="btn btn-light-on-dark" href="https://github.com/TryOmar/speaktip" target="_blank" rel="noopener">Get Windows App on GitHub</a>
-            </div>
-          </article>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- Movement 5: Community Alcove -->
-    <section class="movement" id="community">
+    <!-- 5. Journal to Flashcards + BYO Keys -->
+    <section class="band" id="journal-cards">
       <div class="container">
-        <div class="trust-pills">
-          <span class="trust-pill">100% Free</span>
-          <span class="trust-pill">100% Offline in Browser</span>
-          <span class="trust-pill">Zero Sign-Up</span>
-          <span class="trust-pill">Open Source</span>
+        <div class="spread scroll-reveal">
+          <div class="media-card">
+            <div class="stage-frame stage-3x2" data-clip="journal-to-card">
+              <img class="stage-poster stage-poster--light" src="/assets/motion/journal-to-card-light-poster.webp" width="960" height="640" loading="lazy" alt="Speaking journal turning a phrase into a flashcard" />
+              <img class="stage-poster stage-poster--dark" src="/assets/motion/journal-to-card-dark-poster.webp" width="960" height="640" loading="lazy" alt="Speaking journal turning a phrase into a flashcard in dark mode" />
+              <video class="stage-video" muted loop playsinline preload="none" aria-hidden="true"></video>
+            </div>
+          </div>
+
+          <div class="spread-copy">
+            <div class="eyebrow-sm">Notes &amp; review cards</div>
+            <h2>Turn awkward moments into daily wins.</h2>
+            <p>Save any tricky phrase from a meeting, call, or chat. SpeakTip turns it into a clean review card you can revisit anytime, even without internet.</p>
+            <a class="btn btn-elevated" href="/app/">Open Journal &amp; Cards</a>
+          </div>
         </div>
 
-        <div class="alcove">
-          <article class="alcove-card">
+        <div class="trust-strip scroll-reveal" id="privacy-keys">
+          <div class="trust-card">
+            <h3>Built-in offline coach</h3>
+            <p>Start practicing right away with zero setup and zero API key. Works even with Wi-Fi turned off.</p>
+          </div>
+          <div class="trust-card">
+            <h3>Bring your own AI key</h3>
+            <p>Want deeper rewrites? Plug in Ollama, Groq, Google Gemini, or any OpenAI-compatible key inside Settings.</p>
+          </div>
+          <div class="trust-card">
+            <h3>Bring your own voice</h3>
+            <p>Use free Edge Natural voices or add your own Google, ElevenLabs, or OpenAI voice key. Keys stay in your browser.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Donation + Discord -->
+    <section class="band-surface" id="support">
+      <div class="container">
+        <div class="support-grid scroll-reveal">
+          <article class="support-card">
             <div>
-              <h3>Shape SpeakTip with us</h3>
-              <p>Have an idea, a phrasing edge case, or want to build with us? Start in Discord first so we can shape it together before opening a pull request.</p>
+              <div class="eyebrow-sm">Keep SpeakTip free</div>
+              <h3>Built for learners everywhere, with zero ads.</h3>
+              <p>SpeakTip has no ads, no paywalls, and no paid tiers locking students out. <span class="donate-callout">Even $1 helps keep SpeakTip free, ad-free, and improving for everyone.</span></p>
+              <div class="support-note">Supporters are added manually to our supporters wall and receive the Supporter role on Discord.</div>
             </div>
-            <div class="alcove-actions">
-              <a class="btn btn-signal btn-sm" href="https://discord.gg/g299X7QjFk" target="_blank" rel="noopener">Join Discord</a>
-              <a class="btn btn-paper btn-sm" href="https://github.com/TryOmar/speaktip" target="_blank" rel="noopener">Browse Code</a>
+            <div>
+              <a class="btn btn-primary" href="https://buymeacoffee.com/tryomar" target="_blank" rel="noopener noreferrer">Support on Buy Me a Coffee</a>
             </div>
           </article>
 
-          <article class="alcove-card">
+          <article class="support-card">
             <div>
-              <h3>Community supported</h3>
-              <p>SpeakTip has no ads, no paywalls, and no subscriptions. Keeping it going is made possible by community supporters.</p>
-              <div class="supporter-note">Supporters are added manually to the supporters wall and receive the Supporter role on Discord.</div>
+              <div class="eyebrow-sm">Join the community</div>
+              <h3>Practice and build SpeakTip together.</h3>
+              <p>Drop in to trade everyday phrasing tips, suggest features, or get quick help setting up Edge voices and API keys. Contributors are welcome to chat with us here before opening large pull requests.</p>
             </div>
-            <div class="alcove-actions">
-              <a class="btn btn-paper btn-sm" href="https://buymeacoffee.com/tryomar" target="_blank" rel="noopener">Buy Omar a coffee</a>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;">
+              <a class="btn btn-elevated" href="https://discord.gg/g299X7QjFk" target="_blank" rel="noopener noreferrer">Join the Discord</a>
+              <a class="btn btn-elevated" href="https://github.com/TryOmar/speaktip" target="_blank" rel="noopener noreferrer">View GitHub</a>
             </div>
           </article>
         </div>
@@ -295,13 +264,13 @@
 
   <footer class="colophon">
     <div class="container colophon-inner">
-      <div>SpeakTip &middot; Part of the AmeerJoy ecosystem &middot; Built by Omar Abbas</div>
+      <div>SpeakTip &middot; Free &amp; Open Source &middot; Built by Omar Abbas</div>
       <div class="colophon-links">
         <a href="/app/">Open SpeakTip</a>
         <a href="/privacy">Privacy Policy</a>
-        <a href="https://github.com/TryOmar/speaktip" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://discord.gg/g299X7QjFk" target="_blank" rel="noopener">Discord</a>
-        <a href="https://buymeacoffee.com/tryomar" target="_blank" rel="noopener">Support</a>
+        <a href="https://github.com/TryOmar/speaktip" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://discord.gg/g299X7QjFk" target="_blank" rel="noopener noreferrer">Discord</a>
+        <a href="https://buymeacoffee.com/tryomar" target="_blank" rel="noopener noreferrer">Support</a>
       </div>
     </div>
   </footer>

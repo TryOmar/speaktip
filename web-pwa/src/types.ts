@@ -1,6 +1,7 @@
 export type ThemeMode = 'light' | 'dark';
 export type RegisterMode = 'casual' | 'workplace' | 'native';
-export type CoachingTier = 'offline' | 'ollama' | 'groq';
+export type AIProviderId = 'offline' | 'ollama' | 'groq' | 'gemini' | 'openai-compatible';
+export type TTSProviderId = 'browser' | 'google-cloud-tts' | 'gemini-tts' | 'elevenlabs' | 'openai-tts';
 
 export interface DiffSpan {
   bad: string;
@@ -16,7 +17,7 @@ export interface CoachingResult {
   category: string;
   tip: string;
   diffs: DiffSpan[];
-  tierUsed: CoachingTier;
+  tierUsed: AIProviderId;
   latencyMs: number;
   fillerCount: number;
 }
@@ -32,11 +33,10 @@ export interface UtteranceRecord {
   diffs: DiffSpan[];
   isAccurate: boolean;
   register: RegisterMode;
-  tierUsed: CoachingTier;
+  tierUsed: AIProviderId;
   hasAudio: boolean;
   shadowScore?: number;
   fillerCount: number;
-  wpm?: number;
 }
 
 export interface FlashcardRecord {
@@ -54,21 +54,29 @@ export interface FlashcardRecord {
 export interface StudioSettings {
   theme: ThemeMode;
   register: RegisterMode;
-  coachingTier: CoachingTier;
+  aiProvider: AIProviderId;
   ollamaUrl: string;
-  ollamaModel: string;
-  groqModel: string;
-  voiceName: string;
-  saveGroqKeyToSessionOnly: boolean;
+  aiBaseUrl: string;
+  aiModel: string;
+  aiSessionOnly: boolean;
+  ttsProvider: TTSProviderId;
+  ttsBaseUrl: string;
+  ttsVoiceId: string;
+  ttsRate: number;
+  ttsSessionOnly: boolean;
 }
 
 export const DEFAULT_SETTINGS: StudioSettings = {
-  theme: 'light',
+  theme: 'dark',
   register: 'workplace',
-  coachingTier: 'offline',
+  aiProvider: 'offline',
   ollamaUrl: 'http://localhost:11434',
-  ollamaModel: 'llama3.2:3b',
-  groqModel: 'llama-3.3-70b-versatile',
-  voiceName: '',
-  saveGroqKeyToSessionOnly: false,
+  aiBaseUrl: 'https://api.openai.com/v1',
+  aiModel: '',
+  aiSessionOnly: false,
+  ttsProvider: 'browser',
+  ttsBaseUrl: 'https://api.openai.com/v1',
+  ttsVoiceId: '',
+  ttsRate: 1,
+  ttsSessionOnly: false,
 };

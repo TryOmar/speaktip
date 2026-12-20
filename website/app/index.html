@@ -1,28 +1,27 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>SpeakTip Studio | Free Offline English Practice</title>
-  <meta name="theme-color" content="#CC4728" />
+  <meta name="theme-color" content="#0B0A09" />
   <link rel="manifest" href="/app/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/assets/logo.svg" />
+  <script>
+    (function () {
+      var stored = null;
+      try { stored = localStorage.getItem('speaktip-theme'); } catch (e) {}
+      var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = stored === 'light' || stored === 'dark' ? stored : (prefersDark ? 'dark' : 'light');
+      document.documentElement.setAttribute('data-theme', theme);
+      document.documentElement.style.colorScheme = theme;
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,SOFT,wght@9..144,60,500;9..144,60,600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <script>
-    (function(){
-      try {
-        var t = localStorage.getItem('st-theme');
-        if (t !== 'light' && t !== 'dark') {
-          t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-        }
-        document.documentElement.dataset.theme = t;
-      } catch(e) {}
-    })();
-  </script>
-  <script type="module" crossorigin src="/app/assets/index-Pg9VqG75.js"></script>
-  <link rel="stylesheet" crossorigin href="/app/assets/index-BCOZEVNb.css">
+  <script type="module" crossorigin src="/app/assets/index-CVWjlCvU.js"></script>
+  <link rel="stylesheet" crossorigin href="/app/assets/index-DhvVb7Z8.css">
 </head>
 <body>
   <div id="root"></div>
