@@ -1,0 +1,39 @@
+﻿# OS & editor
+.DS_Store
+Thumbs.db
+*.log
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+opencode.jsonc
+
+# Python desktop runtime
+desktop/.venv/
+desktop/__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+desktop/logs/*.md
+desktop/logs/*.json
+!desktop/logs/.gitkeep
+
+# Node / Next.js / Discord
+**/node_modules/
+web/.next/
+web/out/
+web/coverage/
+web/.vercel/
+*.tsbuildinfo
+web/next-env.d.ts
+web/data/
+*.db
+*.db-wal
+*.db-shm
+web/.taste-skill/
+web/.agents/teamwork/
+discord/webhooks.local.json
