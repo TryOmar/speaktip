@@ -1,10 +1,12 @@
 import { cleanJsonStr, isPunctuationOnlyDiff } from '@engine/coach/diffValidator';
 import { analyzeOffline } from '../coachEngine';
 import type { AIProviderId, CoachingResult, RegisterMode } from '../types';
+import { aiKeyBalancer, classifyHttpStatus, parseRetryAfterMs } from './keyStore';
 
 export interface AICoachConfig {
   provider: AIProviderId;
   apiKey?: string;
+  apiKeys?: string[];
   baseUrl?: string;
   model?: string;
   register: RegisterMode;
@@ -21,6 +23,16 @@ const SYSTEM_PROMPT =
   '{"isAccurate":boolean,"correctedText":string,"nativeUpgrade":string,"category":string,"tip":string}. ' +
   'Keep tips under 22 plain-English words. Do not use em dashes.';
 
+class ProviderHttpError extends Error {
+  status: number;
+  retryAfterMs?: number;
+  constructor(status: number, retryAfterMs?: number) {
+    super(`HTTP ${status}`);
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
 function trimSlash(url: string): string {
   return url.trim().replace(/\/+$/, '');
 }
@@ -33,6 +45,13 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 1200
   } finally {
     window.clearTimeout(timer);
   }
+}
+
+function resolveKeyPool(config: AICoachConfig): string[] {
+  const pool = (config.apiKeys || []).map((k) => k.trim()).filter(Boolean);
+  if (pool.length > 0) return Array.from(new Set(pool));
+  const single = (config.apiKey || '').trim();
+  return single ? [single] : [];
 }
 
 function parseAiPayload(rawJson: string, original: string, provider: AIProviderId, latencyMs: number): CoachingResult {
@@ -53,6 +72,85 @@ function parseAiPayload(rawJson: string, original: string, provider: AIProviderI
   };
 }
 
+async function callWithKey(
+  provider: AIProviderId,
+  apiKey: string,
+  userPrompt: string,
+  original: string,
+  config: AICoachConfig,
+  t0: number
+): Promise<CoachingResult> {
+  if (provider === 'groq') {
+    const res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: config.model || 'llama-3.3-70b-versatile',
+        temperature: 0.3,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: userPrompt },
+        ],
+      }),
+    });
+    if (!res.ok) throw new ProviderHttpError(res.status, parseRetryAfterMs(res));
+    const data = await res.json();
+    return parseAiPayload(data?.choices?.[0]?.message?.content || '{}', original, 'groq', Math.round(performance.now() - t0));
+  }
+
+  if (provider === 'gemini') {
+    const model = config.model || 'gemini-2.5-flash';
+    const res = await fetchWithTimeout(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.3 },
+        }),
+      }
+    );
+    if (!res.ok) throw new ProviderHttpError(res.status, parseRetryAfterMs(res));
+    const data = await res.json();
+    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+    return parseAiPayload(raw, original, 'gemini', Math.round(performance.now() - t0));
+  }
+
+  const base = trimSlash(config.baseUrl || '');
+  const res = await fetchWithTimeout(`${base}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: config.model || 'gpt-4o-mini',
+      temperature: 0.3,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: userPrompt },
+      ],
+    }),
+  });
+  if (!res.ok) throw new ProviderHttpError(res.status, parseRetryAfterMs(res));
+  const data = await res.json();
+  return parseAiPayload(
+    data?.choices?.[0]?.message?.content || '{}',
+    original,
+    'openai-compatible',
+    Math.round(performance.now() - t0)
+  );
+}
+
 export async function runCoachWithFallback(text: string, config: AICoachConfig): Promise<CoachingResult> {
   const trimmed = text.trim();
   const fallback = (note?: string): CoachingResult => {
@@ -69,8 +167,8 @@ export async function runCoachWithFallback(text: string, config: AICoachConfig):
   const userPrompt = `Tone: ${config.register}. Sentence: "${trimmed}"`;
   const t0 = performance.now();
 
-  try {
-    if (config.provider === 'ollama') {
+  if (config.provider === 'ollama') {
+    try {
       const base = trimSlash(config.baseUrl || 'http://localhost:11434');
       const res = await fetchWithTimeout(`${base}/api/chat`, {
         method: 'POST',
@@ -85,86 +183,39 @@ export async function runCoachWithFallback(text: string, config: AICoachConfig):
           ],
         }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new ProviderHttpError(res.status);
       const data = await res.json();
       return parseAiPayload(data?.message?.content || '{}', trimmed, 'ollama', Math.round(performance.now() - t0));
+    } catch {
+      return fallback('Could not reach Ollama; used built-in coach.');
     }
-
-    if (config.provider === 'groq') {
-      if (!config.apiKey?.trim()) return fallback('No Groq key added; used built-in coach.');
-      const res = await fetchWithTimeout('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${config.apiKey.trim()}`,
-        },
-        body: JSON.stringify({
-          model: config.model || 'llama-3.3-70b-versatile',
-          temperature: 0.3,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      return parseAiPayload(data?.choices?.[0]?.message?.content || '{}', trimmed, 'groq', Math.round(performance.now() - t0));
-    }
-
-    if (config.provider === 'gemini') {
-      if (!config.apiKey?.trim()) return fallback('No Gemini key added; used built-in coach.');
-      const model = config.model || 'gemini-2.5-flash';
-      const res = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': config.apiKey.trim(),
-          },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-            generationConfig: { responseMimeType: 'application/json', temperature: 0.3 },
-          }),
-        }
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-      return parseAiPayload(raw, trimmed, 'gemini', Math.round(performance.now() - t0));
-    }
-
-    if (config.provider === 'openai-compatible') {
-      if (!config.baseUrl?.trim() || !config.apiKey?.trim()) {
-        return fallback('Add base URL and key; used built-in coach.');
-      }
-      const res = await fetchWithTimeout(`${trimSlash(config.baseUrl)}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${config.apiKey.trim()}`,
-        },
-        body: JSON.stringify({
-          model: config.model || 'gpt-4o-mini',
-          temperature: 0.3,
-          messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      return parseAiPayload(data?.choices?.[0]?.message?.content || '{}', trimmed, 'openai-compatible', Math.round(performance.now() - t0));
-    }
-  } catch {
-    return fallback('Switched to built-in offline coach because your provider could not be reached.');
   }
 
-  return fallback();
+  if (config.provider === 'openai-compatible' && !config.baseUrl?.trim()) {
+    return fallback('Add base URL first; used built-in coach.');
+  }
+
+  const pool = resolveKeyPool(config);
+  if (pool.length === 0) {
+    return fallback('No API key added; used built-in coach.');
+  }
+
+  const ordered = aiKeyBalancer.getCandidateOrder(config.provider, pool);
+  for (const key of ordered) {
+    try {
+      const result = await callWithKey(config.provider, key, userPrompt, trimmed, config, t0);
+      aiKeyBalancer.markSuccess(config.provider, key);
+      return result;
+    } catch (err) {
+      if (err instanceof ProviderHttpError) {
+        aiKeyBalancer.markFailure(config.provider, key, classifyHttpStatus(err.status), err.retryAfterMs);
+      } else {
+        aiKeyBalancer.markFailure(config.provider, key, 'transient');
+      }
+    }
+  }
+
+  return fallback('All keys unavailable; used built-in coach.');
 }
 
 export async function testAIConnection(config: AICoachConfig): Promise<ConnectionTestResult> {
@@ -172,21 +223,26 @@ export async function testAIConnection(config: AICoachConfig): Promise<Connectio
   if (config.provider === 'offline') {
     return { ok: true, latencyMs: 1, message: 'Built-in offline coach is ready.' };
   }
+  const pool = resolveKeyPool(config);
   const res = await runCoachWithFallback('I have went to the store yesterday.', config);
   const latencyMs = Math.round(performance.now() - t0);
   if (res.tierUsed === config.provider) {
-    return { ok: true, latencyMs, message: `Connected (${latencyMs} ms).` };
+    const poolNote = pool.length > 1 ? ` Pool: ${pool.length} balanced keys.` : '';
+    return { ok: true, latencyMs, message: `Connected (${latencyMs} ms).${poolNote}` };
   }
   if (config.provider === 'ollama') {
     return {
       ok: false,
       latencyMs,
-      message: 'Could not reach Ollama. Make sure it is running with OLLAMA_ORIGINS="https://speaktip.vercel.app".',
+      message: 'Could not reach Ollama. Check OLLAMA_ORIGINS="https://speaktip.vercel.app".',
     };
+  }
+  if (pool.length === 0) {
+    return { ok: false, latencyMs, message: 'Add at least one API key first.' };
   }
   return {
     ok: false,
     latencyMs,
-    message: 'Could not connect. Check your API key, model name, or browser access settings.',
+    message: `Could not connect with ${pool.length > 1 ? `any of your ${pool.length} keys` : 'your key'}. Check key or model name.`,
   };
 }

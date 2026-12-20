@@ -1,9 +1,11 @@
 import type { TTSProviderId } from '../types';
 import type { ConnectionTestResult } from './aiProvider';
+import { classifyHttpStatus, parseRetryAfterMs, ttsKeyBalancer } from './keyStore';
 
 export interface TTSConfig {
   provider: TTSProviderId;
   apiKey?: string;
+  apiKeys?: string[];
   baseUrl?: string;
   voiceId: string;
   rate: number; // 0.75 - 1.25
@@ -17,6 +19,16 @@ export interface VoiceOption {
   isLocal?: boolean;
 }
 
+class TtsHttpError extends Error {
+  status: number;
+  retryAfterMs?: number;
+  constructor(status: number, retryAfterMs?: number) {
+    super(`HTTP ${status}`);
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
 const MAX_CACHE = 30;
 const audioCache = new Map<string, string>();
 let currentAudio: HTMLAudioElement | null = null;
@@ -27,6 +39,13 @@ function trimSlash(url: string): string {
 
 function clampRate(rate: number): number {
   return Math.min(1.25, Math.max(0.75, Number.isFinite(rate) ? rate : 1));
+}
+
+function resolveKeyPool(config: TTSConfig): string[] {
+  const pool = (config.apiKeys || []).map((k) => k.trim()).filter(Boolean);
+  if (pool.length > 0) return Array.from(new Set(pool));
+  const single = (config.apiKey || '').trim();
+  return single ? [single] : [];
 }
 
 function putCache(key: string, url: string): void {
@@ -132,10 +151,8 @@ function speakBrowser(text: string, voiceId: string, rate: number): Promise<void
   });
 }
 
-async function fetchTtsBlob(text: string, config: TTSConfig): Promise<Blob> {
+async function fetchTtsBlobWithKey(text: string, config: TTSConfig, key: string): Promise<Blob> {
   const rate = clampRate(config.rate);
-  const key = (config.apiKey || '').trim();
-  if (!key) throw new Error('Missing voice API key');
 
   if (config.provider === 'google-cloud-tts') {
     const res = await fetch('https://texttospeech.googleapis.com/v1/text:synthesize', {
@@ -147,7 +164,7 @@ async function fetchTtsBlob(text: string, config: TTSConfig): Promise<Blob> {
         audioConfig: { audioEncoding: 'MP3', speakingRate: rate },
       }),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new TtsHttpError(res.status, parseRetryAfterMs(res));
     const data = await res.json();
     const bin = atob(data.audioContent);
     const bytes = new Uint8Array(bin.length);
@@ -170,7 +187,7 @@ async function fetchTtsBlob(text: string, config: TTSConfig): Promise<Blob> {
         }),
       }
     );
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new TtsHttpError(res.status, parseRetryAfterMs(res));
     const data = await res.json();
     const b64 = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
     if (!b64) throw new Error('Empty audio response');
@@ -188,7 +205,7 @@ async function fetchTtsBlob(text: string, config: TTSConfig): Promise<Blob> {
         voice_settings: { stability: 0.5, similarity_boost: 0.75, speed: rate },
       }),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new TtsHttpError(res.status, parseRetryAfterMs(res));
     return res.blob();
   }
 
@@ -204,7 +221,7 @@ async function fetchTtsBlob(text: string, config: TTSConfig): Promise<Blob> {
       response_format: 'mp3',
     }),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw new TtsHttpError(res.status, parseRetryAfterMs(res));
   return res.blob();
 }
 
@@ -219,24 +236,50 @@ export async function speakWithFallback(
   }
 
   const cacheKey = `${config.provider}|${config.voiceId}|${clampRate(config.rate)}|${text}`;
-  try {
-    let url = audioCache.get(cacheKey);
-    if (!url) {
-      const blob = await fetchTtsBlob(text, config);
-      url = URL.createObjectURL(blob);
-      putCache(cacheKey, url);
+  const cachedUrl = audioCache.get(cacheKey);
+  if (cachedUrl) {
+    try {
+      const audio = new Audio(cachedUrl);
+      currentAudio = audio;
+      await audio.play();
+      return { usedFallback: false };
+    } catch {
+      // fall through to browser voice if playback blocked
     }
-    const audio = new Audio(url);
-    currentAudio = audio;
-    await audio.play();
-    return { usedFallback: false };
-  } catch (err) {
-    await speakBrowser(text, '', config.rate);
-    return {
-      usedFallback: true,
-      error: err instanceof Error ? err.message : 'Voice provider unavailable',
-    };
   }
+
+  const pool = resolveKeyPool(config);
+  if (pool.length === 0) {
+    await speakBrowser(text, '', config.rate);
+    return { usedFallback: true, error: 'Missing voice API key' };
+  }
+
+  const ordered = ttsKeyBalancer.getCandidateOrder(config.provider, pool);
+  let lastError = 'Voice provider unavailable';
+
+  for (const key of ordered) {
+    try {
+      const blob = await fetchTtsBlobWithKey(text, config, key);
+      ttsKeyBalancer.markSuccess(config.provider, key);
+      const url = URL.createObjectURL(blob);
+      putCache(cacheKey, url);
+      const audio = new Audio(url);
+      currentAudio = audio;
+      await audio.play();
+      return { usedFallback: false };
+    } catch (err) {
+      if (err instanceof TtsHttpError) {
+        ttsKeyBalancer.markFailure(config.provider, key, classifyHttpStatus(err.status), err.retryAfterMs);
+        lastError = err.message;
+      } else {
+        ttsKeyBalancer.markFailure(config.provider, key, 'transient');
+        lastError = err instanceof Error ? err.message : 'Voice provider unavailable';
+      }
+    }
+  }
+
+  await speakBrowser(text, '', config.rate);
+  return { usedFallback: true, error: lastError };
 }
 
 export async function testTTSVoice(config: TTSConfig): Promise<ConnectionTestResult> {
@@ -246,14 +289,19 @@ export async function testTTSVoice(config: TTSConfig): Promise<ConnectionTestRes
     await speakBrowser(sample, config.voiceId, config.rate);
     return { ok: true, latencyMs: Math.round(performance.now() - t0), message: 'Played using browser voice.' };
   }
+  const pool = resolveKeyPool(config);
+  if (pool.length === 0) {
+    return { ok: false, latencyMs: 0, message: 'Add at least one voice API key first.' };
+  }
   const res = await speakWithFallback(sample, config);
   const latencyMs = Math.round(performance.now() - t0);
   if (!res.usedFallback) {
-    return { ok: true, latencyMs, message: `Voice ready (${latencyMs} ms).` };
+    const poolNote = pool.length > 1 ? ` Pool: ${pool.length} balanced keys.` : '';
+    return { ok: true, latencyMs, message: `Voice ready (${latencyMs} ms).${poolNote}` };
   }
   return {
     ok: false,
     latencyMs,
-    message: 'Could not reach voice provider. Played fallback browser voice instead.',
+    message: `Could not reach voice provider with ${pool.length > 1 ? `your ${pool.length} keys` : 'your key'}. Played fallback voice.`,
   };
 }

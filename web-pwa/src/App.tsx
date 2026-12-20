@@ -4,7 +4,9 @@ import { calculateSM2 } from '@engine/coach/srsAlgorithm';
 import { splitIntoAtomicSentences } from '@engine/coach/sentenceSplitter';
 import { runCoachWithFallback, testAIConnection, type ConnectionTestResult } from './providers/aiProvider';
 import { rankBrowserVoices, speakWithFallback, testTTSVoice, type VoiceOption } from './providers/ttsProvider';
-import { clearProviderKey, loadProviderKey, saveProviderKey } from './providers/keyStore';
+import { AI_PROVIDER_META, TTS_PROVIDER_META } from './providers/catalog';
+import { clearProviderKeys, loadProviderKeys, saveProviderKeys, type KeyScope } from './providers/keyStore';
+import { KeyPoolField } from './components/KeyPoolField';
 import {
   clearAllStudioData,
   deleteFlashcard,
@@ -72,8 +74,8 @@ const QUICK_SAMPLES = [
 export const App: React.FC = () => {
   const [tab, setTab] = useState<TabKey>('practice');
   const [settings, setSettings] = useState<StudioSettings>(DEFAULT_SETTINGS);
-  const [aiKey, setAiKey] = useState('');
-  const [ttsKey, setTtsKey] = useState('');
+  const [aiKeys, setAiKeys] = useState<string[]>([]);
+  const [ttsKeys, setTtsKeys] = useState<string[]>([]);
   const [aiTest, setAiTest] = useState<ConnectionTestResult | null>(null);
   const [ttsTest, setTtsTest] = useState<ConnectionTestResult | null>(null);
   const [utterances, setUtterances] = useState<UtteranceRecord[]>([]);
@@ -120,8 +122,8 @@ export const App: React.FC = () => {
       document.documentElement.style.colorScheme = resolvedTheme;
       const merged = { ...DEFAULT_SETTINGS, ...s, theme: resolvedTheme };
       setSettings(merged);
-      setAiKey(loadProviderKey(`ai.${merged.aiProvider}`)?.value || '');
-      setTtsKey(loadProviderKey(`tts.${merged.ttsProvider}`)?.value || '');
+      setAiKeys(loadProviderKeys(`ai.${merged.aiProvider}`).keys);
+      setTtsKeys(loadProviderKeys(`tts.${merged.ttsProvider}`).keys);
       setUtterances(u);
       setCards(c);
       setStorageInfo(st);
@@ -162,7 +164,7 @@ export const App: React.FC = () => {
   const speakText = useCallback(async (text: string) => {
     const res = await speakWithFallback(text, {
       provider: settings.ttsProvider,
-      apiKey: ttsKey,
+      apiKeys: ttsKeys,
       baseUrl: settings.ttsBaseUrl,
       voiceId: settings.ttsVoiceId,
       rate: settings.ttsRate,
@@ -170,7 +172,7 @@ export const App: React.FC = () => {
     if (res.usedFallback && settings.ttsProvider !== 'browser') {
       flashNotice('Voice provider unavailable. Played with your free browser voice.');
     }
-  }, [settings, ttsKey]);
+  }, [settings, ttsKeys]);
 
   const evaluateText = useCallback(async (raw: string, audioBlob?: Blob | null) => {
     const parts = splitIntoAtomicSentences(raw, 22);
@@ -181,7 +183,7 @@ export const App: React.FC = () => {
         if (!sentence.trim()) continue;
         const result = await runCoachWithFallback(sentence, {
           provider: settings.aiProvider,
-          apiKey: aiKey,
+          apiKeys: aiKeys,
           baseUrl: settings.aiProvider === 'ollama' ? settings.ollamaUrl : settings.aiBaseUrl,
           model: settings.aiModel || undefined,
           register: settings.register,
@@ -208,7 +210,7 @@ export const App: React.FC = () => {
     } finally {
       setBusy(false);
     }
-  }, [settings, aiKey]);
+  }, [settings, aiKeys]);
 
   const stopMainMic = useCallback(() => {
     keepListeningRef.current = false;
@@ -657,7 +659,7 @@ export const App: React.FC = () => {
                 onChange={(e) => {
                   const id = e.target.value as AIProviderId;
                   persistSettings({ aiProvider: id });
-                  setAiKey(loadProviderKey(`ai.${id}`)?.value || '');
+                  setAiKeys(loadProviderKeys(`ai.${id}`).keys);
                   setAiTest(null);
                 }}
               >
@@ -672,7 +674,17 @@ export const App: React.FC = () => {
             {settings.aiProvider === 'ollama' && (
               <>
                 <div className="field">
-                  <label htmlFor="ollamaUrl">Ollama URL</label>
+                  <div className="field-label-row">
+                    <label htmlFor="ollamaUrl">Ollama URL</label>
+                    <a className="get-key-btn" href={AI_PROVIDER_META.ollama!.keyUrl} target="_blank" rel="noopener noreferrer">
+                      <span>{AI_PROVIDER_META.ollama!.keyButtonText}</span>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                        <polyline points="15 3 21 3 21 9" />
+                        <line x1="10" y1="14" x2="21" y2="3" />
+                      </svg>
+                    </a>
+                  </div>
                   <input id="ollamaUrl" type="url" value={settings.ollamaUrl} onChange={(e) => persistSettings({ ollamaUrl: e.target.value })} />
                 </div>
                 <div className="field">
@@ -703,32 +715,22 @@ export const App: React.FC = () => {
                     onChange={(e) => persistSettings({ aiModel: e.target.value })}
                   />
                 </div>
-                <div className="field">
-                  <label htmlFor="aiKeyInput">API Key (saved in browser)</label>
-                  <input
-                    id="aiKeyInput"
-                    type="password"
-                    placeholder="Paste your key..."
-                    value={aiKey}
-                    onChange={(e) => {
-                      setAiKey(e.target.value);
-                      saveProviderKey(`ai.${settings.aiProvider}`, e.target.value, settings.aiSessionOnly ? 'session' : 'local');
-                    }}
-                  />
-                </div>
-                <div className="field">
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 500 }}>
-                    <input
-                      type="checkbox"
-                      checked={settings.aiSessionOnly}
-                      onChange={(e) => {
-                        persistSettings({ aiSessionOnly: e.target.checked });
-                        saveProviderKey(`ai.${settings.aiProvider}`, aiKey, e.target.checked ? 'session' : 'local');
-                      }}
-                    />
-                    Keep key in this tab only
-                  </label>
-                </div>
+                <KeyPoolField
+                  inputId="aiKeyInput"
+                  label="API Keys (saved in browser)"
+                  meta={AI_PROVIDER_META[settings.aiProvider]}
+                  keys={aiKeys}
+                  sessionOnly={settings.aiSessionOnly}
+                  onChangeKeys={(nextKeys, scope: KeyScope) => {
+                    const saved = saveProviderKeys(`ai.${settings.aiProvider}`, nextKeys, scope);
+                    setAiKeys(saved);
+                    setAiTest(null);
+                  }}
+                  onToggleSessionOnly={(checked) => {
+                    persistSettings({ aiSessionOnly: checked });
+                    saveProviderKeys(`ai.${settings.aiProvider}`, aiKeys, checked ? 'session' : 'local');
+                  }}
+                />
               </>
             )}
 
@@ -740,7 +742,7 @@ export const App: React.FC = () => {
                   setAiTest(null);
                   const r = await testAIConnection({
                     provider: settings.aiProvider,
-                    apiKey: aiKey,
+                    apiKeys: aiKeys,
                     baseUrl: settings.aiProvider === 'ollama' ? settings.ollamaUrl : settings.aiBaseUrl,
                     model: settings.aiModel || undefined,
                     register: settings.register,
@@ -750,17 +752,17 @@ export const App: React.FC = () => {
               >
                 Test Connection
               </button>
-              {settings.aiProvider !== 'offline' && settings.aiProvider !== 'ollama' && (
+              {settings.aiProvider !== 'offline' && settings.aiProvider !== 'ollama' && aiKeys.length > 0 && (
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
                   onClick={() => {
-                    clearProviderKey(`ai.${settings.aiProvider}`);
-                    setAiKey('');
+                    clearProviderKeys(`ai.${settings.aiProvider}`);
+                    setAiKeys([]);
                     setAiTest(null);
                   }}
                 >
-                  Clear key
+                  {aiKeys.length > 1 ? 'Clear all keys' : 'Clear key'}
                 </button>
               )}
               {aiTest && <span className={aiTest.ok ? 'status-ok' : 'status-err'}>{aiTest.message}</span>}
@@ -778,7 +780,7 @@ export const App: React.FC = () => {
                 onChange={(e) => {
                   const id = e.target.value as TTSProviderId;
                   persistSettings({ ttsProvider: id, ttsVoiceId: '' });
-                  setTtsKey(loadProviderKey(`tts.${id}`)?.value || '');
+                  setTtsKeys(loadProviderKeys(`tts.${id}`).keys);
                   setTtsTest(null);
                 }}
               >
@@ -820,32 +822,22 @@ export const App: React.FC = () => {
                     onChange={(e) => persistSettings({ ttsVoiceId: e.target.value })}
                   />
                 </div>
-                <div className="field">
-                  <label htmlFor="ttsKeyInput">Voice API Key (saved in browser)</label>
-                  <input
-                    id="ttsKeyInput"
-                    type="password"
-                    placeholder="Paste your voice API key..."
-                    value={ttsKey}
-                    onChange={(e) => {
-                      setTtsKey(e.target.value);
-                      saveProviderKey(`tts.${settings.ttsProvider}`, e.target.value, settings.ttsSessionOnly ? 'session' : 'local');
-                    }}
-                  />
-                </div>
-                <div className="field">
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 500 }}>
-                    <input
-                      type="checkbox"
-                      checked={settings.ttsSessionOnly}
-                      onChange={(e) => {
-                        persistSettings({ ttsSessionOnly: e.target.checked });
-                        saveProviderKey(`tts.${settings.ttsProvider}`, ttsKey, e.target.checked ? 'session' : 'local');
-                      }}
-                    />
-                    Keep key in this tab only
-                  </label>
-                </div>
+                <KeyPoolField
+                  inputId="ttsKeyInput"
+                  label="Voice API Keys (saved in browser)"
+                  meta={TTS_PROVIDER_META[settings.ttsProvider]}
+                  keys={ttsKeys}
+                  sessionOnly={settings.ttsSessionOnly}
+                  onChangeKeys={(nextKeys, scope: KeyScope) => {
+                    const saved = saveProviderKeys(`tts.${settings.ttsProvider}`, nextKeys, scope);
+                    setTtsKeys(saved);
+                    setTtsTest(null);
+                  }}
+                  onToggleSessionOnly={(checked) => {
+                    persistSettings({ ttsSessionOnly: checked });
+                    saveProviderKeys(`tts.${settings.ttsProvider}`, ttsKeys, checked ? 'session' : 'local');
+                  }}
+                />
               </>
             )}
 
@@ -870,7 +862,7 @@ export const App: React.FC = () => {
                   setTtsTest(null);
                   const r = await testTTSVoice({
                     provider: settings.ttsProvider,
-                    apiKey: ttsKey,
+                    apiKeys: ttsKeys,
                     baseUrl: settings.ttsBaseUrl,
                     voiceId: settings.ttsVoiceId,
                     rate: settings.ttsRate,
@@ -880,17 +872,17 @@ export const App: React.FC = () => {
               >
                 Test Voice
               </button>
-              {settings.ttsProvider !== 'browser' && (
+              {settings.ttsProvider !== 'browser' && ttsKeys.length > 0 && (
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
                   onClick={() => {
-                    clearProviderKey(`tts.${settings.ttsProvider}`);
-                    setTtsKey('');
+                    clearProviderKeys(`tts.${settings.ttsProvider}`);
+                    setTtsKeys([]);
                     setTtsTest(null);
                   }}
                 >
-                  Clear key
+                  {ttsKeys.length > 1 ? 'Clear all keys' : 'Clear key'}
                 </button>
               )}
               {ttsTest && <span className={ttsTest.ok ? 'status-ok' : 'status-err'}>{ttsTest.message}</span>}

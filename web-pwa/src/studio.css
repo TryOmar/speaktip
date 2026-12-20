@@ -335,6 +335,89 @@ input[type="file"]::file-selector-button {
 .settings-group h3 { margin: 0 0 12px; font-size: 16px; }
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .field label { font-size: 13px; font-weight: 600; color: var(--ink-primary); }
+.field-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.get-key-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent-signal) 42%, transparent);
+  background: var(--accent-signal-soft);
+  color: var(--accent-signal);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+.get-key-btn:hover {
+  border-color: var(--accent-signal);
+  transform: translateY(-1px);
+}
+.key-add-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.key-add-row input {
+  flex: 1;
+  min-width: 0;
+}
+.key-pool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.key-pool-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-fluent);
+  padding: 2px 2px 0;
+}
+.key-pool-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px 7px 12px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+.key-pool-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.key-idx {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-tertiary);
+}
+.key-mask {
+  font-size: 12.5px;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  cursor: pointer;
+}
 .field input[type="text"], .field input[type="password"], .field input[type="url"], .field select { padding: 10px 14px; }
 .search-input { flex: 1; min-width: 180px; padding: 9px 14px; border-radius: 999px; }
 
