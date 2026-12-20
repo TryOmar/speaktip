@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "paths": {
+      "@engine/*": ["../web/src/lib/*"]
+    }
+  },
+  "include": ["src", "../web/src/lib/coach/shadowingScorer.ts", "../web/src/lib/coach/srsAlgorithm.ts", "../web/src/lib/coach/sentenceSplitter.ts", "../web/src/lib/coach/diffValidator.ts", "../web/src/lib/coach/types.ts"]
+}

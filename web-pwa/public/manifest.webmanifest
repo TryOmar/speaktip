@@ -1,0 +1,18 @@
+{
+  "name": "SpeakTip Studio",
+  "short_name": "SpeakTip",
+  "description": "Free, private, offline-ready spoken English practice studio.",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "background_color": "#151311",
+  "theme_color": "#CC4728",
+  "icons": [
+    {
+      "src": "/assets/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

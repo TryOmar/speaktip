@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SpeakTip Studio | Free Offline English Practice</title>
+  <meta name="theme-color" content="#CC4728" />
+  <link rel="manifest" href="/app/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/assets/logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,SOFT,wght@9..144,60,500;9..144,60,600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    (function(){
+      try {
+        var t = localStorage.getItem('st-theme');
+        if (t !== 'light' && t !== 'dark') {
+          t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.dataset.theme = t;
+      } catch(e) {}
+    })();
+  </script>
+  <script type="module" crossorigin src="/app/assets/index-4ZXMwZyM.js"></script>
+  <link rel="stylesheet" crossorigin href="/app/assets/index-Bq6GNz4w.css">
+</head>
+<body>
+  <div id="root"></div>
+</body>
+</html>

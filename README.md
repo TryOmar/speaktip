@@ -1,6 +1,8 @@
 # SpeakTip
 
-Real-time spoken English coaching in two local-first apps: a **Windows Desktop Studio** (`desktop/`) for 24/7 private listening across calls and apps, and a **Web Studio** (`web/`) for live practice, teleprompter reading, audio replay, shadowing drills, and flashcards.
+![SpeakTip Acoustic Atelier Preview](docs/speaktip-hero.gif)
+
+Real-time spoken English coaching in two local-first apps: an **in-browser offline studio** at **[speaktip.vercel.app/app](https://speaktip.vercel.app/app/)** (zero install, zero sign-up, works offline) and a **Windows Desktop Studio** (`desktop/`) for 24/7 private listening across Discord calls and meetings.
 
 Built to be **free, ad-free, and privacy-first**: recordings, transcripts, and learning journals stay on your own machine.
 
@@ -8,11 +10,12 @@ Built to be **free, ad-free, and privacy-first**: recordings, transcripts, and l
 
 | Directory | Purpose |
 | --- | --- |
+| `web-pwa/` | Vite + React 19 offline-ready PWA studio (`speaktip.vercel.app/app/`), reusing `web/src/lib/` with IndexedDB storage, built-in offline coach, Ollama, and optional BYO Groq |
+| `website/` | Acoustic Atelier landing page, privacy policy, Remotion motion assets, and compiled `/app/` studio deployed on Vercel |
 | `desktop/` | Windows Python / PyQt6 app with CUDA `faster-whisper`, Silero VAD, dual-track mic + Discord capture, echo cancellation, and Groq / Ollama coaching |
-| `web/` | Next.js 16 + React 19 + Drizzle/SQLite local practice studio with browser speech recognition, teleprompter, sentence replay, shadowing scorer, SM-2 flashcards, and analytics |
-| `website/` | Zero-build static landing page and privacy policy deployed on Vercel |
+| `web/` | Full local Next.js 16 + Drizzle/SQLite studio and shared pure-TypeScript coaching engine (`web/src/lib/`) |
 | `discord/` | Modular Discord server architect scripts (Joy Ecosystem Gold Standard) |
-| `marketing/` | Launch scripts, storyboards, thumbnails, and media configs |
+| `docs/` | GitHub README preview GIF and docs assets |
 
 ## Quick Start
 
