@@ -9,6 +9,7 @@ interface KeyPoolFieldProps {
   meta?: ProviderLinkMeta;
   keys: string[];
   sessionOnly: boolean;
+  hideScopeToggle?: boolean;
   onChangeKeys: (nextKeys: string[], scope: KeyScope) => void;
   onToggleSessionOnly: (sessionOnly: boolean) => void;
 }
@@ -19,6 +20,7 @@ export const KeyPoolField: React.FC<KeyPoolFieldProps> = ({
   meta,
   keys,
   sessionOnly,
+  hideScopeToggle = false,
   onChangeKeys,
   onToggleSessionOnly,
 }) => {
@@ -107,16 +109,18 @@ export const KeyPoolField: React.FC<KeyPoolFieldProps> = ({
         )}
       </div>
 
-      <div className="field">
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={sessionOnly}
-            onChange={(e) => onToggleSessionOnly(e.target.checked)}
-          />
-          <span>Keep keys in this tab only</span>
-        </label>
-      </div>
+      {!hideScopeToggle && (
+        <div className="field">
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={sessionOnly}
+              onChange={(e) => onToggleSessionOnly(e.target.checked)}
+            />
+            <span>Keep keys in this tab only</span>
+          </label>
+        </div>
+      )}
     </>
   );
 };

@@ -805,6 +805,27 @@ input[type="file"]::file-selector-button {
 
 .test-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
 
+.advanced-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 12px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-tertiary);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.advanced-toggle:hover { color: var(--ink-primary); }
+.advanced-box {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
 .flashcard-wrap { perspective: 1100px; }
 .flashcard-stage {
   background: var(--bg-elevated);

@@ -6,6 +6,7 @@ import {
   BookmarkCheck,
   Check,
   ChevronDown,
+  ChevronUp,
   Copy,
   Download,
   ExternalLink,
@@ -39,7 +40,7 @@ import {
   testTTSVoice,
   type VoiceOption,
 } from './providers/ttsProvider';
-import { AI_PROVIDER_META, TTS_PROVIDER_META, TTS_VOICE_PRESETS } from './providers/catalog';
+import { AI_MODEL_OPTIONS, AI_PROVIDER_META, TTS_PROVIDER_META, TTS_VOICE_PRESETS } from './providers/catalog';
 import { clearProviderKeys, loadProviderKeys, saveProviderKeys, type KeyScope } from './providers/keyStore';
 import { KeyPoolField } from './components/KeyPoolField';
 import { VoicePicker } from './components/VoicePicker';
@@ -120,6 +121,9 @@ export const App: React.FC = () => {
     try { return localStorage.getItem(DISMISS_SETUP_KEY) === '1'; } catch { return false; }
   });
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [showAiAdvanced, setShowAiAdvanced] = useState(false);
+  const [showTtsAdvanced, setShowTtsAdvanced] = useState(false);
+  const [customModelMode, setCustomModelMode] = useState(false);
 
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1119,8 +1123,10 @@ export const App: React.FC = () => {
                 value={settings.aiProvider}
                 onChange={(e) => {
                   const id = e.target.value as AIProviderId;
-                  persistSettings({ aiProvider: id });
+                  const defaultModel = AI_MODEL_OPTIONS[id]?.[0]?.id || '';
+                  persistSettings({ aiProvider: id, aiModel: defaultModel });
                   setAiKeys(loadProviderKeys(`ai.${id}`).keys);
+                  setCustomModelMode(false);
                   setAiTest(null);
                 }}
               >
@@ -1131,29 +1137,18 @@ export const App: React.FC = () => {
               </select>
             </div>
 
-            {settings.aiProvider === 'ollama' && (
-              <>
-                <div className="field">
-                  <div className="field-label-row">
-                    <label htmlFor="ollamaUrl">Ollama URL</label>
-                    <a className="get-key-btn" href={AI_PROVIDER_META.ollama!.keyUrl} target="_blank" rel="noopener noreferrer">
-                      <span>{AI_PROVIDER_META.ollama!.keyButtonText}</span>
-                      <ExternalLink size={12} strokeWidth={2} />
-                    </a>
-                  </div>
-                  <input id="ollamaUrl" type="url" value={settings.ollamaUrl} onChange={(e) => persistSettings({ ollamaUrl: e.target.value })} />
+            {settings.aiProvider === 'ollama' ? (
+              <div className="field">
+                <div className="field-label-row">
+                  <label htmlFor="ollamaUrl">Ollama URL</label>
+                  <a className="get-key-btn" href={AI_PROVIDER_META.ollama!.keyUrl} target="_blank" rel="noopener noreferrer">
+                    <span>{AI_PROVIDER_META.ollama!.keyButtonText}</span>
+                    <ExternalLink size={12} strokeWidth={2} />
+                  </a>
                 </div>
-                <div className="field">
-                  <label htmlFor="aiModel">Model name</label>
-                  <input id="aiModel" type="text" placeholder="llama3.2:3b" value={settings.aiModel} onChange={(e) => persistSettings({ aiModel: e.target.value })} />
-                </div>
-                <p className="calm-tip" style={{ marginBottom: 14 }}>
-                  Run with <code className="mono">OLLAMA_ORIGINS=&quot;https://speaktip.vercel.app&quot; ollama serve</code>.
-                </p>
-              </>
-            )}
-
-            {(settings.aiProvider === 'groq' || settings.aiProvider === 'gemini' || settings.aiProvider === 'openai-compatible') && (
+                <input id="ollamaUrl" type="url" value={settings.ollamaUrl} onChange={(e) => persistSettings({ ollamaUrl: e.target.value })} />
+              </div>
+            ) : (
               <>
                 {settings.aiProvider === 'openai-compatible' && (
                   <div className="field">
@@ -1161,22 +1156,13 @@ export const App: React.FC = () => {
                     <input id="aiBase" type="url" value={settings.aiBaseUrl} onChange={(e) => persistSettings({ aiBaseUrl: e.target.value })} />
                   </div>
                 )}
-                <div className="field">
-                  <label htmlFor="aiModelCustom">Model (optional)</label>
-                  <input
-                    id="aiModelCustom"
-                    type="text"
-                    placeholder={settings.aiProvider === 'gemini' ? 'gemini-2.5-flash' : settings.aiProvider === 'groq' ? 'llama-3.3-70b-versatile' : 'gpt-4o-mini'}
-                    value={settings.aiModel}
-                    onChange={(e) => persistSettings({ aiModel: e.target.value })}
-                  />
-                </div>
                 <KeyPoolField
                   inputId="aiKeyInput"
-                  label="API Keys (saved in browser)"
+                  label="API Key"
                   meta={AI_PROVIDER_META[settings.aiProvider]}
                   keys={aiKeys}
                   sessionOnly={settings.aiSessionOnly}
+                  hideScopeToggle
                   onChangeKeys={(nextKeys, scope: KeyScope) => {
                     const saved = saveProviderKeys(`ai.${settings.aiProvider}`, nextKeys, scope);
                     setAiKeys(saved);
@@ -1215,7 +1201,7 @@ export const App: React.FC = () => {
                 {aiTesting ? <Loader2 size={14} className="spin" /> : <Plug size={14} strokeWidth={1.85} />}
                 <span>{aiTesting ? 'Testing...' : 'Test Connection'}</span>
               </button>
-              {settings.aiProvider !== 'offline' && settings.aiProvider !== 'ollama' && aiKeys.length > 0 && (
+              {settings.aiProvider !== 'ollama' && aiKeys.length > 0 && (
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
@@ -1231,6 +1217,73 @@ export const App: React.FC = () => {
               )}
               {aiTest && <span className={aiTest.ok ? 'status-ok' : 'status-err'}>{aiTest.message}</span>}
             </div>
+
+            <button
+              type="button"
+              className="advanced-toggle"
+              onClick={() => setShowAiAdvanced((v) => !v)}
+            >
+              <span>Advanced</span>
+              {showAiAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+
+            {showAiAdvanced && (
+              <div className="advanced-box">
+                <div className="field" style={{ marginBottom: 10 }}>
+                  <label htmlFor="aiModelSelect">Model</label>
+                  <select
+                    id="aiModelSelect"
+                    value={
+                      customModelMode || (settings.aiModel && !(AI_MODEL_OPTIONS[settings.aiProvider] || []).some((m) => m.id === settings.aiModel))
+                        ? '__custom__'
+                        : settings.aiModel || AI_MODEL_OPTIONS[settings.aiProvider]?.[0]?.id || ''
+                    }
+                    onChange={(e) => {
+                      if (e.target.value === '__custom__') {
+                        setCustomModelMode(true);
+                      } else {
+                        setCustomModelMode(false);
+                        persistSettings({ aiModel: e.target.value });
+                      }
+                    }}
+                  >
+                    {(AI_MODEL_OPTIONS[settings.aiProvider] || []).map((m) => (
+                      <option key={m.id} value={m.id}>{m.label}</option>
+                    ))}
+                    <option value="__custom__">Custom model ID...</option>
+                  </select>
+                </div>
+
+                {(customModelMode || (settings.aiModel && !(AI_MODEL_OPTIONS[settings.aiProvider] || []).some((m) => m.id === settings.aiModel))) && (
+                  <div className="field" style={{ marginBottom: 10 }}>
+                    <input
+                      type="text"
+                      placeholder="Enter custom model ID..."
+                      value={settings.aiModel}
+                      onChange={(e) => persistSettings({ aiModel: e.target.value })}
+                    />
+                  </div>
+                )}
+
+                {settings.aiProvider === 'ollama' ? (
+                  <p className="calm-tip" style={{ margin: 0 }}>
+                    Start Ollama with <code className="mono">OLLAMA_ORIGINS=&quot;https://speaktip.vercel.app&quot; ollama serve</code>.
+                  </p>
+                ) : (
+                  <label className="check-row" style={{ fontSize: 13 }}>
+                    <input
+                      type="checkbox"
+                      checked={settings.aiSessionOnly}
+                      onChange={(e) => {
+                        persistSettings({ aiSessionOnly: e.target.checked });
+                        saveProviderKeys(`ai.${settings.aiProvider}`, aiKeys, e.target.checked ? 'session' : 'local');
+                      }}
+                    />
+                    <span>Keep keys in this tab only</span>
+                  </label>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="settings-group" ref={voiceSectionRef}>
@@ -1256,13 +1309,6 @@ export const App: React.FC = () => {
               </select>
             </div>
 
-            {settings.ttsProvider === 'openai-tts' && (
-              <div className="field">
-                <label htmlFor="ttsBase">Base URL</label>
-                <input id="ttsBase" type="url" value={settings.ttsBaseUrl} onChange={(e) => persistSettings({ ttsBaseUrl: e.target.value })} />
-              </div>
-            )}
-
             <VoicePicker
               provider={settings.ttsProvider}
               voices={browserVoices}
@@ -1279,10 +1325,11 @@ export const App: React.FC = () => {
             {settings.ttsProvider !== 'browser' && (
               <KeyPoolField
                 inputId="ttsKeyInput"
-                label="Voice API Keys (saved in browser)"
+                label="Voice API Key"
                 meta={TTS_PROVIDER_META[settings.ttsProvider]}
                 keys={ttsKeys}
                 sessionOnly={settings.ttsSessionOnly}
+                hideScopeToggle
                 onChangeKeys={(nextKeys, scope: KeyScope) => {
                   const saved = saveProviderKeys(`tts.${settings.ttsProvider}`, nextKeys, scope);
                   setTtsKeys(saved);
@@ -1375,6 +1422,40 @@ export const App: React.FC = () => {
               )}
               {ttsTest && <span className={ttsTest.ok ? 'status-ok' : 'status-err'}>{ttsTest.message}</span>}
             </div>
+
+            {settings.ttsProvider !== 'browser' && (
+              <>
+                <button
+                  type="button"
+                  className="advanced-toggle"
+                  onClick={() => setShowTtsAdvanced((v) => !v)}
+                >
+                  <span>Advanced</span>
+                  {showTtsAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
+                {showTtsAdvanced && (
+                  <div className="advanced-box">
+                    {settings.ttsProvider === 'openai-tts' && (
+                      <div className="field" style={{ marginBottom: 10 }}>
+                        <label htmlFor="ttsBase">Base URL</label>
+                        <input id="ttsBase" type="url" value={settings.ttsBaseUrl} onChange={(e) => persistSettings({ ttsBaseUrl: e.target.value })} />
+                      </div>
+                    )}
+                    <label className="check-row" style={{ fontSize: 13 }}>
+                      <input
+                        type="checkbox"
+                        checked={settings.ttsSessionOnly}
+                        onChange={(e) => {
+                          persistSettings({ ttsSessionOnly: e.target.checked });
+                          saveProviderKeys(`tts.${settings.ttsProvider}`, ttsKeys, e.target.checked ? 'session' : 'local');
+                        }}
+                      />
+                      <span>Keep voice keys in this tab only</span>
+                    </label>
+                  </div>
+                )}
+              </>
+            )}
           </div>
 
           <div className="field">

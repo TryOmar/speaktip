@@ -15,6 +15,33 @@ export interface VoicePreset {
   accent?: string;
 }
 
+export interface AIModelOption {
+  id: string;
+  label: string;
+}
+
+export const AI_MODEL_OPTIONS: Partial<Record<AIProviderId, AIModelOption[]>> = {
+  groq: [
+    { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B (Recommended)' },
+    { id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B (Fast)' },
+    { id: 'qwen/qwen3-32b', label: 'Qwen 3 32B' },
+    { id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B' },
+  ],
+  gemini: [
+    { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Recommended)' },
+    { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (Fast)' },
+  ],
+  ollama: [
+    { id: 'llama3.2:3b', label: 'Llama 3.2 3B (Recommended)' },
+    { id: 'llama3.1:8b', label: 'Llama 3.1 8B' },
+    { id: 'qwen2.5:7b', label: 'Qwen 2.5 7B' },
+  ],
+  'openai-compatible': [
+    { id: 'gpt-4o-mini', label: 'GPT-4o Mini (Recommended)' },
+    { id: 'gpt-4.1-mini', label: 'GPT-4.1 Mini' },
+  ],
+};
+
 export const AI_PROVIDER_META: Partial<Record<AIProviderId, ProviderLinkMeta>> = {
   ollama: {
     label: 'Ollama',
