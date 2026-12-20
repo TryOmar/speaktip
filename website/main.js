@@ -44,7 +44,7 @@
       if (s.inView) s.video.play().catch(() => {});
       return;
     }
-    const targetSrc = `/assets/motion/${s.clip}-${theme}.${EXT}`;
+    const targetSrc = `/assets/motion/${s.clip}-${theme}.${EXT}?v=2`;
     s.video.classList.remove('is-ready');
     const prevTime = s.activeTheme && Number.isFinite(s.video.currentTime) ? Math.floor(s.video.currentTime) : 0;
     s.video.src = targetSrc;
