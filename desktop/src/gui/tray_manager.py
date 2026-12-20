@@ -89,7 +89,7 @@ class TrayManager(QSystemTrayIcon):
         self.menu.addSeparator()
 
         # 7. Exit
-        self.act_exit = QAction("EXIT VOICE COACH", self)
+        self.act_exit = QAction("EXIT SPEAKTIP", self)
         self.act_exit.triggered.connect(self.main_window.force_exit)
         self.menu.addAction(self.act_exit)
 

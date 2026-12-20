@@ -560,7 +560,7 @@ def test_frameless_titlebar(qtbot, qapp):
     qtbot.addWidget(win)
 
     bar = win.title_bar
-    assert "VOICE COACH" in bar.title_lbl.text()
+    assert "SPEAKTIP" in bar.title_lbl.text()
     assert bar.status_pill.text() == "ACTIVE"
 
     # Mute

@@ -141,7 +141,7 @@ class StealthHUDWindow(QWidget):
         root_layout.addWidget(self.audio_meter, alignment=Qt.AlignmentFlag.AlignVCenter)
 
         # ── Zone 2: Center Elided Message / Live Correction ──
-        self.lbl_message = QLabel("Listening  •  Voice Coach Active")
+        self.lbl_message = QLabel("Listening  •  SpeakTip Active")
         self.lbl_message.setTextFormat(Qt.TextFormat.RichText)
         self.lbl_message.setStyleSheet(
             f"color: {TEXT_PRIMARY}; font-family: {FONT_UI}; font-size: 12px; font-weight: 500;"
@@ -217,7 +217,7 @@ class StealthHUDWindow(QWidget):
             self.lbl_message.setText(txt)
 
     def _reset_to_idle(self) -> None:
-        self.lbl_message.setText("Listening  •  Voice Coach Active")
+        self.lbl_message.setText("Listening  •  SpeakTip Active")
 
     def _toggle_mute(self) -> None:
         new_state = not self._is_paused
@@ -237,7 +237,7 @@ class StealthHUDWindow(QWidget):
                 f"background-color: {STATUS_ACTIVE}; border-radius: 5px; "
                 f"border: 1px solid {STATUS_ACTIVE};"
             )
-            self.lbl_message.setText("Listening  •  Voice Coach Active")
+            self.lbl_message.setText("Listening  •  SpeakTip Active")
             self.btn_mute.setIcon(get_icon("fa5s.microphone", TEXT_SECONDARY, scale_factor=0.85))
 
     def _on_audio_level(self, rms: float, prob: float) -> None:

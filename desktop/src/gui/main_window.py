@@ -139,7 +139,7 @@ class MainWindow(QMainWindow):
 
         brand_text_layout = QVBoxLayout()
         brand_text_layout.setSpacing(1)
-        brand_title = QLabel("Voice Coach Pro")
+        brand_title = QLabel("SpeakTip Studio")
         brand_title.setObjectName("BrandTitle")
         brand_sub = QLabel("Speechify & Flow Edition")
         brand_sub.setObjectName("BrandSubtitle")
@@ -262,7 +262,7 @@ class MainWindow(QMainWindow):
         self.cmd_k.register_command("Hot-Swap Whisper: large-v3-turbo", "Model", "", "fa5s.bolt", lambda: bridge.model_reload_requested.emit("large-v3-turbo"))
         self.cmd_k.register_command("Reload Settings Defaults", "System", "", "fa5s.sync-alt", self.view_settings.load_settings)
         self.cmd_k.register_command("Export Transcript to .TXT", "Export", "", "fa5s.file-download", self.view_plain._export_txt)
-        self.cmd_k.register_command("Quit Voice Coach Pro", "System", "Alt+F4", "fa5s.power-off", self.force_exit)
+        self.cmd_k.register_command("Quit SpeakTip Studio", "System", "Alt+F4", "fa5s.power-off", self.force_exit)
 
     def open_command_palette(self) -> None:
         """Display universal command palette centered on screen."""
@@ -423,7 +423,7 @@ class MainWindow(QMainWindow):
             if self.tray.isVisible():
                 self.tray.showMessage(
                     "AI English Coach",
-                    "Voice Coach is still running 24/7 in your system tray.\nDouble-click the tray icon to restore.",
+                    "SpeakTip is still running 24/7 in your system tray.\nDouble-click the tray icon to restore.",
                     QIcon(str(get_asset_path("app_icon.ico"))),
                     2500,
                 )

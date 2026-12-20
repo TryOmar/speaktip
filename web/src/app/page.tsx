@@ -926,7 +926,7 @@ export default function PracticePage() {
           <div className="flex items-start gap-2.5">
             <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <div>
-              <p className="font-semibold text-ink">Welcome to Voice Coach!</p>
+              <p className="font-semibold text-ink">Welcome to SpeakTip!</p>
               <p className="mt-0.5 text-muted">
                 Configure a Groq API key or connect local Ollama in Settings to enable real-time coaching.
               </p>

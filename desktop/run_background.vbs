@@ -12,7 +12,7 @@ strPythonw = strScriptDir & "\.venv\Scripts\pythonw.exe"
 strMain = strScriptDir & "\main.py"
 
 If Not fso.FileExists(strPythonw) Then
-    MsgBox "Python virtual environment not found at: " & vbCrLf & strPythonw, vbCritical, "Voice Coach Error"
+    MsgBox "Python virtual environment not found at: " & vbCrLf & strPythonw, vbCritical, "SpeakTip Error"
     WScript.Quit 1
 End If
 

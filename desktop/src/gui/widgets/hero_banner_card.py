@@ -107,7 +107,7 @@ class HeroBannerCard(QFrame):
         text_col.addLayout(hl_row)
 
         lbl_subtitle = QLabel(
-            "AI Voice Coach runs silently across all Windows apps. Dictate or speak naturally."
+            "SpeakTip runs silently across all Windows apps. Dictate or speak naturally."
         )
         lbl_subtitle.setObjectName("SecondaryText")
         lbl_subtitle.setWordWrap(True)

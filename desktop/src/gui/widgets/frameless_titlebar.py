@@ -61,7 +61,7 @@ class FramelessTitleBar(QFrame):
         layout.addWidget(self.icon_lbl)
 
         # 2. Window Title
-        self.title_lbl = QLabel("VOICE COACH PRO")
+        self.title_lbl = QLabel("SPEAKTIP STUDIO")
         self.title_lbl.setObjectName("TopTitleBarTitle")
         layout.addWidget(self.title_lbl)
 

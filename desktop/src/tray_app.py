@@ -45,7 +45,7 @@ def _create_icon(color: str | tuple[int, int, int]) -> Image.Image:
 
 
 class TrayApp:
-    """System tray application for the 24/7 Voice Coach.
+    """System tray application for the 24/7 SpeakTip desktop app.
 
     Args:
         stop_event: :class:`threading.Event` — set to signal the entire

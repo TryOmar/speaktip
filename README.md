@@ -41,13 +41,15 @@ $env:PYTHONIOENCODING = "utf-8"
 
 ## Contributing & Support
 
-- **Open Source:** Contributions and ideas are welcome. Please reach out on Discord first to align on scope before opening large pull requests.
+- **Open Source:** Contributions and ideas are welcome. Please reach out on [Discord](https://discord.gg/g299X7QjFk) first to align on scope before opening large pull requests.
 - **Support:** If SpeakTip helps you speak more confidently, you can support ongoing development on [Buy Me a Coffee](https://buymeacoffee.com/tryomar). Supporters are added manually to the supporters wall and receive the `Supporter` Discord role.
 - **Privacy:** Zero accounts, zero tracking, zero ads. See [`website/privacy.html`](website/privacy.html).
 
 ## Links
 
-- **Website:** Deployed via Vercel (`Root Directory: website`)
+- **Website:** https://speaktip.vercel.app/
+- **Privacy Policy:** https://speaktip.vercel.app/privacy
+- **Discord:** https://discord.gg/g299X7QjFk
 - **GitHub:** https://github.com/TryOmar/speaktip
 - **Support:** https://buymeacoffee.com/tryomar
 - **Contact:** tryomarabbas@gmail.com

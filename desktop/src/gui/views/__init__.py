@@ -1,7 +1,7 @@
 """
 GUI Views Package
 =================
-Exports the primary views of the Voice Coach application.
+Exports the primary views of the SpeakTip application.
 """
 
 from src.gui.views.ai_analytics_view import AIAnalyticsView, AIRequestsInspectorView

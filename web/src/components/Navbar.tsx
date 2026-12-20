@@ -87,7 +87,7 @@ export function Navbar() {
               <span className="h-3.5 w-[2px] rounded-full bg-primary-ink" />
             </span>
             <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-ink">
-              Voice Coach
+              SpeakTip
             </span>
           </Link>
 

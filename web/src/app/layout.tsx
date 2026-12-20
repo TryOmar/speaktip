@@ -11,7 +11,7 @@ const jakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: 'Voice Coach — Speech & Fluency Studio',
+  title: 'SpeakTip | Speech & Fluency Studio',
   description:
     'Spoken English coaching with live speech recognition, instant grammar feedback, and audio shadowing.',
 };

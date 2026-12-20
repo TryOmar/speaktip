@@ -1,8 +1,8 @@
-# Voice Coach Web (Real-Time English Speech Coach)
+# SpeakTip Web (Real-Time English Speech Coach)
 
-A modern, full-stack web clone of Voice Coach built with **Next.js 16**, **React 19**, **Tailwind CSS**, and **Drizzle ORM**.
+A modern, full-stack web companion to SpeakTip Desktop built with **Next.js 16**, **React 19**, **Tailwind CSS**, and **Drizzle ORM**.
 
-Instead of heavy local Whisper models and Python audio drivers, Voice Coach Web uses the **in-browser Web Speech API** (`webkitSpeechRecognition`) in **Microsoft Edge** and **Google Chrome** for zero-latency speech-to-text with zero CPU/VRAM overhead.
+Instead of heavy local Whisper models and Python audio drivers, SpeakTip Web uses the **in-browser Web Speech API** (`webkitSpeechRecognition`) in **Microsoft Edge** and **Google Chrome** for zero-latency speech-to-text with zero CPU/VRAM overhead.
 
 ---
 

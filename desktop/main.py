@@ -285,7 +285,7 @@ def main() -> int:
         if main_win.tray.isVisible():
             main_win.tray.showMessage(
                 "AI English Coach Active",
-                "Voice Coach is running 24/7 in your system tray.\nPress Ctrl+Alt+M to mute/unmute.",
+                "SpeakTip is running 24/7 in your system tray.\nPress Ctrl+Alt+M to mute/unmute.",
                 main_win.windowIcon(),
                 3000,
             )

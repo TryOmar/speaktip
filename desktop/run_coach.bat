@@ -16,7 +16,7 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 
-echo Starting Voice Coach Studio GUI...
+echo Starting SpeakTip Desktop Studio...
 echo Initializing real-time interface and AI models...
 echo Press Ctrl+Alt+M anytime to mute/unmute.
 echo Press Alt+H to toggle Stealth HUD.
@@ -27,6 +27,6 @@ echo.
 
 if %errorlevel% neq 0 (
     echo.
-    echo [WARNING] Voice Coach stopped with code %errorlevel%.
+    echo [WARNING] SpeakTip stopped with code %errorlevel%.
     pause
 )

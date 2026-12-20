@@ -95,7 +95,7 @@ def test_ingest_stt_transcript_segment(qtbot, qapp):
     qtbot.addWidget(view)
 
     seg = TranscriptSegment(
-        text="Hello and welcome to Voice Coach Pro.",
+        text="Hello and welcome to SpeakTip Studio.",
         detected_language="en",
         language_probability=0.98,
         inference_latency_ms=215.4,
@@ -112,7 +112,7 @@ def test_ingest_stt_transcript_segment(qtbot, qapp):
     assert req.execution_type == "LOCAL"
     assert req.model_name == "whisper-small"
     assert req.latency_ms == pytest.approx(215.4, rel=1e-2)
-    assert req.snippet == "Hello and welcome to Voice Coach Pro."
+    assert req.snippet == "Hello and welcome to SpeakTip Studio."
     assert view.table_requests.rowCount() == 1
 
 

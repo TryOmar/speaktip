@@ -1,4 +1,4 @@
-# 🎙️ 24/7 AI Voice Transcriber & Real-Time English Coach
+# 🎙️ SpeakTip Desktop (24/7 Real-Time English Coach)
 
 A high-performance, background service for Windows that listens to your microphone 24/7, transcribes mixed Arabic/English speech in real-time on your **NVIDIA GeForce RTX 5060 (CUDA)**, analyzes your English grammar and phrasing paragraph-by-paragraph, and pops up native Windows toast notifications with corrections and native upgrades.
 

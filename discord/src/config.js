@@ -1,5 +1,5 @@
 export const config = {
-  guildId: process.env.GUILD_ID || '',
+  guildId: process.env.GUILD_ID || '1584042719494545520',
   clientId: process.env.CLIENT_ID || '1538247541311930539',
 
   colors: {
@@ -30,6 +30,7 @@ export const config = {
       website: 'https://speaktip.vercel.app/',
       privacy: 'https://speaktip.vercel.app/privacy',
       github: 'https://github.com/TryOmar/speaktip',
+      discord: 'https://discord.gg/g299X7QjFk',
       donate: 'https://buymeacoffee.com/tryomar',
     },
   },
