@@ -1,0 +1,1316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Teamwork Task Execution & Time Estimation Report</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --ground: #f8fafc;
+      --surface: #ffffff;
+      --raised: #f1f5f9;
+      --border: #e2e8f0;
+      --rule: #f1f5f9;
+      --control: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569; /* Darkened from #64748b for AAA/AA contrast > 4.5:1 */
+      --accent: #0f766e;
+      --accent-soft: #f0fdfa;
+      --accent-track: #ccfbf1;
+      --accent-ink: #115e59;
+      --positive: #166534;
+      --positive-bg: #dcfce7;
+      --warning: #854d0e;
+      --warning-bg: #fef3c7;
+      --info: #1e40af;
+      --info-bg: #dbeafe;
+      --radius-card: 8px;
+      --radius-control: 6px;
+      --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--ground);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      padding: 32px 24px 64px;
+    }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+    }
+
+    /* Header Shell */
+    .header-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 28px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-left h1 {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .header-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 600;
+      background-color: var(--positive-bg);
+      color: var(--positive);
+    }
+
+    .status-badge::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: var(--positive);
+    }
+
+    .badge-neutral {
+      background-color: var(--raised);
+      color: #334155;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    /* KPI Typography Row */
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      padding: 20px;
+    }
+
+    .kpi-label {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+      margin-bottom: 8px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .kpi-value {
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.1;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 6px;
+    }
+
+    .kpi-sub {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .kpi-accent {
+      color: var(--accent);
+    }
+
+    /* Main Grid & Sections */
+    .section-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      padding: 24px;
+      margin-bottom: 28px;
+    }
+
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+
+    .section-title {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .section-desc {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Gantt & Timeline */
+    .timeline-container {
+      position: relative;
+      margin-top: 16px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-control);
+      background: var(--surface);
+      overflow-x: auto;
+    }
+
+    .timeline-header {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      border-bottom: 1px solid var(--border);
+      background: var(--raised);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      position: sticky;
+      top: 0;
+      z-index: 2;
+    }
+
+    .col-title {
+      padding: 10px 16px;
+      border-right: 1px solid var(--border);
+    }
+
+    .timeline-scale {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      padding: 10px 0;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .timeline-body {
+      position: relative;
+    }
+
+    .timeline-row {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      align-items: center;
+      border-bottom: 1px solid var(--rule);
+      height: 44px;
+      transition: background-color 0.15s ease;
+    }
+
+    .timeline-row:hover {
+      background-color: #f8fafc;
+    }
+
+    .row-label {
+      padding: 0 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      border-right: 1px solid var(--border);
+      height: 100%;
+    }
+
+    .agent-name {
+      font-weight: 600;
+      color: var(--text);
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .agent-sub {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+
+    .track-canvas {
+      position: relative;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      background: repeating-linear-gradient(
+        to right,
+        transparent,
+        transparent calc(16.666% - 1px),
+        var(--rule) calc(16.666% - 1px),
+        var(--rule) 16.666%
+      );
+    }
+
+    .gantt-bar {
+      position: absolute;
+      height: 22px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      padding: 0 8px;
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: #ffffff;
+      white-space: nowrap;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+      cursor: pointer;
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+
+    .gantt-bar:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.08);
+      z-index: 10;
+    }
+
+    /* Phase-specific bar colors - WCAG AAA/AA accessible against white text (> 4.5:1) */
+    .bar-interview { background-color: #4f46e5; } /* 5.9:1 */
+    .bar-survey { background-color: #0369a1; }    /* 5.6:1 */
+    .bar-worker { background-color: #0f766e; }    /* 5.8:1 */
+    .bar-review { background-color: #b45309; }    /* 4.8:1 */
+    .bar-audit { background-color: #15803d; }     /* 5.1:1 */
+    .bar-root { background-color: #334155; }      /* 8.8:1 */
+
+    /* Tables */
+    .table-container {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-variant-numeric: tabular-nums;
+    }
+
+    th {
+      padding: 12px 16px;
+      background: var(--raised);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 13px 16px;
+      font-size: 13px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    .num-col {
+      text-align: right;
+    }
+
+    .center-col {
+      text-align: center;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 500;
+    }
+
+    .pill-survey { background: #e0f2fe; color: #0369a1; }
+    .pill-interview { background: #e0e7ff; color: #4338ca; }
+    .pill-worker { background: #ccfbf1; color: #0f766e; }
+    .pill-review { background: #fef3c7; color: #92400e; }
+    .pill-audit { background: #dcfce7; color: #15803d; }
+    .pill-coord { background: #f1f5f9; color: #475569; }
+
+    /* Filter Tabs */
+    .tabs-bar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+
+    .tab-btn {
+      background: none;
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: var(--radius-control);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn:hover {
+      background: var(--raised);
+      color: var(--text);
+    }
+
+    .tab-btn.active {
+      background: var(--text);
+      color: var(--surface);
+      border-color: var(--text);
+    }
+
+    /* Commits & Delivery Grid */
+    .delivery-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+
+    /* Print Button */
+    .print-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-control);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+      cursor: pointer;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+      transition: all 0.15s ease;
+    }
+
+    .print-btn:hover {
+      background: var(--raised);
+      border-color: var(--control);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* Print Stylesheet */
+    @media print {
+      @page {
+        size: A4 landscape;
+        margin: 6mm 8mm;
+      }
+
+      * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+        box-sizing: border-box !important;
+      }
+
+      body {
+        background: #ffffff !important;
+        padding: 0 !important;
+        font-size: 10px !important;
+        color: #0f172a !important;
+      }
+
+      .container {
+        max-width: 100% !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+
+      .print-btn,
+      .tabs-bar,
+      #tooltip {
+        display: none !important;
+      }
+
+      .page-break {
+        page-break-before: always !important;
+        break-before: page !important;
+      }
+
+      .header-bar {
+        margin-bottom: 6px !important;
+        padding-bottom: 4px !important;
+      }
+
+      .header-left h1 {
+        font-size: 17px !important;
+        margin-bottom: 2px !important;
+      }
+
+      .header-meta {
+        font-size: 10px !important;
+      }
+
+      .status-badge {
+        font-size: 10.5px !important;
+        padding: 3px 8px !important;
+      }
+
+      .section-card {
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+        margin-bottom: 6px !important;
+        padding: 8px 10px !important;
+        border: 1px solid #cbd5e1 !important;
+        box-shadow: none !important;
+      }
+
+      .section-header {
+        margin-bottom: 6px !important;
+      }
+
+      .section-title {
+        font-size: 12.5px !important;
+      }
+
+      .section-desc {
+        font-size: 9.5px !important;
+      }
+
+      .kpi-row {
+        gap: 8px !important;
+        margin-bottom: 6px !important;
+      }
+
+      .kpi-card {
+        padding: 6px 10px !important;
+        border: 1px solid #cbd5e1 !important;
+        break-inside: avoid !important;
+      }
+
+      .kpi-label {
+        font-size: 9px !important;
+        margin-bottom: 2px !important;
+      }
+
+      .kpi-value {
+        font-size: 17px !important;
+        margin-bottom: 1px !important;
+      }
+
+      .kpi-sub {
+        font-size: 9px !important;
+      }
+
+      /* Timeline & Gantt Print Formatting */
+      .timeline-container {
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+        overflow: visible !important;
+        border: 1px solid #cbd5e1 !important;
+        width: 100% !important;
+      }
+
+      .timeline-header {
+        grid-template-columns: 210px 1fr !important;
+        font-size: 9.5px !important;
+        background: #f1f5f9 !important;
+      }
+
+      .col-title {
+        padding: 4px 8px !important;
+      }
+
+      .timeline-scale {
+        padding: 4px 0 !important;
+        font-size: 9px !important;
+      }
+
+      .timeline-row {
+        grid-template-columns: 210px 1fr !important;
+        height: 22px !important;
+        min-height: 22px !important;
+        padding: 0 !important;
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+      }
+
+      .row-label {
+        height: 100% !important;
+        padding: 0 8px !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+      }
+
+      .agent-name {
+        font-size: 10px !important;
+        line-height: 1.1 !important;
+        font-weight: 600 !important;
+      }
+
+      .agent-sub {
+        font-size: 8.5px !important;
+        line-height: 1.1 !important;
+        color: #475569 !important;
+        margin-top: 0 !important;
+      }
+
+      .track-canvas {
+        padding: 0 6px !important;
+      }
+
+      .gantt-bar {
+        height: 16px !important;
+        line-height: 16px !important;
+        font-size: 8.5px !important;
+        padding: 0 5px !important;
+      }
+
+      /* Tables Print Formatting */
+      .table-container {
+        overflow: visible !important;
+        width: 100% !important;
+      }
+
+      table {
+        width: 100% !important;
+        table-layout: auto !important;
+        border-collapse: collapse !important;
+      }
+
+      th {
+        padding: 4px 6px !important;
+        font-size: 9px !important;
+        background: #f1f5f9 !important;
+      }
+
+      td {
+        padding: 4px 6px !important;
+        font-size: 9.5px !important;
+      }
+
+      tr {
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+      }
+
+      /* Delivery Grid */
+      .delivery-grid {
+        display: grid !important;
+        grid-template-columns: 1fr 1fr !important;
+        gap: 8px !important;
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+      }
+
+      .metric-item {
+        padding: 3px 0 !important;
+        font-size: 9.5px !important;
+      }
+
+      .pill {
+        font-size: 8.5px !important;
+        padding: 1px 4px !important;
+      }
+    }
+
+    .metric-list {
+      list-style: none;
+    }
+
+    .metric-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--rule);
+      font-size: 13px;
+    }
+
+    .metric-item:last-child {
+      border-bottom: none;
+    }
+
+    .metric-title {
+      color: var(--muted);
+    }
+
+    .metric-val {
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    /* Tooltip */
+    #tooltip {
+      position: absolute;
+      display: none;
+      padding: 8px 12px;
+      background: #0f172a;
+      color: #ffffff;
+      border-radius: 6px;
+      font-size: 12px;
+      line-height: 1.4;
+      pointer-events: none;
+      z-index: 100;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+      max-width: 280px;
+    }
+
+    @media (max-width: 900px) {
+      .kpi-row {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .delivery-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 600px) {
+      body {
+        padding: 20px 16px 48px;
+      }
+      .kpi-row {
+        grid-template-columns: 1fr;
+      }
+      .header-bar {
+        flex-direction: column;
+        gap: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header Context -->
+    <header class="header-bar">
+      <div class="header-left">
+        <h1>Multi-Agent Task Execution & Time Estimation</h1>
+        <div class="header-meta">
+          <span>Project: <strong>Voice Coach Web</strong></span>
+          <span>•</span>
+          <span>Run ID: <span class="badge-neutral">0a7c2c03-0f95-49dc</span></span>
+          <span>•</span>
+          <span>Time: <strong>03:12:37 AM – 03:41:32 AM</strong> (Local)</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="print-btn" onclick="window.print()" title="Print or save as PDF">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+          Print / Save PDF
+        </button>
+        <span class="status-badge">VICTORY CONFIRMED</span>
+      </div>
+    </header>
+
+    <!-- Top KPI Typography -->
+    <section class="kpi-row">
+      <div class="kpi-card">
+        <div class="kpi-label">Wall-Clock Elapsed</div>
+        <div class="kpi-value">28m 55s</div>
+        <div class="kpi-sub">Total human wait time (1,735s)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Cumulative Agent Work</div>
+        <div class="kpi-value kpi-accent">95m 15s</div>
+        <div class="kpi-sub">Sum of all 13 subagent executions (5,715s)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Parallel Speedup</div>
+        <div class="kpi-value">3.29×</div>
+        <div class="kpi-sub">66m 20s saved through concurrency</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Total Subagents & Steps</div>
+        <div class="kpi-value">13 <span style="font-size: 20px; font-weight: 500; color: var(--muted);">/ 1,205</span></div>
+        <div class="kpi-sub">100% test & check pass rate</div>
+      </div>
+    </section>
+
+    <!-- Timeline / Interactive Gantt Chart -->
+    <section class="section-card">
+      <div class="section-header">
+        <div>
+          <div class="section-title">Subagent Execution Gantt Timeline</div>
+          <div class="section-desc">Horizontal timeline from 03:12:37 to 03:41:32 (28m 55s window). Hover over any bar to view step count, duration, and duties.</div>
+        </div>
+      </div>
+
+      <div class="timeline-container">
+        <div class="timeline-header">
+          <div class="col-title">Agent & Role</div>
+          <div class="timeline-scale">
+            <span>03:12</span>
+            <span>03:17</span>
+            <span>03:22</span>
+            <span>03:27</span>
+            <span>03:32</span>
+            <span>03:37 – 03:42</span>
+          </div>
+        </div>
+
+        <div class="timeline-body" id="gantt-body">
+          <!-- Populated by JavaScript with precise percentages -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Phase Comparison Table -->
+    <section class="section-card">
+      <div class="section-header">
+        <div>
+          <div class="section-title">Phase Time & Concurrency Analysis</div>
+          <div class="section-desc">Comparison of elapsed wall-clock time versus compute time consumed per phase.</div>
+        </div>
+      </div>
+
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Phase Name</th>
+              <th class="center-col">Agents</th>
+              <th>Mode</th>
+              <th class="num-col">Phase Real Time</th>
+              <th class="num-col">Cumulative Compute</th>
+              <th class="num-col">Concurrency Multiplier</th>
+              <th class="num-col">Steps Executed</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Interview & Requirements</strong></td>
+              <td class="center-col">2</td>
+              <td>Sequential</td>
+              <td class="num-col">3m 30s</td>
+              <td class="num-col">6m 22s</td>
+              <td class="num-col">1.82×</td>
+              <td class="num-col">124</td>
+            </tr>
+            <tr>
+              <td><strong>2. Repository Survey & Analysis</strong></td>
+              <td class="center-col">3</td>
+              <td><span class="pill pill-survey">Parallel</span></td>
+              <td class="num-col">5m 28s</td>
+              <td class="num-col">15m 00s</td>
+              <td class="num-col">2.74×</td>
+              <td class="num-col">273</td>
+            </tr>
+            <tr>
+              <td><strong>3. Implementation & Commits</strong></td>
+              <td class="center-col">1</td>
+              <td>Sequential</td>
+              <td class="num-col">4m 26s</td>
+              <td class="num-col">4m 26s</td>
+              <td class="num-col">1.00×</td>
+              <td class="num-col">100</td>
+            </tr>
+            <tr>
+              <td><strong>4. Verification & Challenge</strong></td>
+              <td class="center-col">5</td>
+              <td><span class="pill pill-review">Parallel</span></td>
+              <td class="num-col">5m 05s</td>
+              <td class="num-col">21m 34s</td>
+              <td class="num-col">4.24×</td>
+              <td class="num-col">457</td>
+            </tr>
+            <tr>
+              <td><strong>5. Victory Audit & Handoff</strong></td>
+              <td class="center-col">1</td>
+              <td>Sequential</td>
+              <td class="num-col">3m 08s</td>
+              <td class="num-col">3m 08s</td>
+              <td class="num-col">1.00×</td>
+              <td class="num-col">72</td>
+            </tr>
+            <tr style="background: var(--raised); font-weight: 600;">
+              <td>Continuous Orchestration</td>
+              <td class="center-col">2</td>
+              <td>Background</td>
+              <td class="num-col">28m 55s</td>
+              <td class="num-col">48m 15s</td>
+              <td class="num-col">1.67×</td>
+              <td class="num-col">283</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Subagent Directory Table with Filter Tabs -->
+    <section class="section-card">
+      <div class="section-header">
+        <div>
+          <div class="section-title">Complete Subagent Directory & Metrics</div>
+          <div class="section-desc">Detailed logs, start/end timestamps, duration, and step counts for every agent.</div>
+        </div>
+      </div>
+
+      <div class="tabs-bar">
+        <button class="tab-btn active" data-filter="all">All Agents (13)</button>
+        <button class="tab-btn" data-filter="Survey">Survey (3)</button>
+        <button class="tab-btn" data-filter="Implementation">Implementation (1)</button>
+        <button class="tab-btn" data-filter="Verification">Verification & Audit (6)</button>
+        <button class="tab-btn" data-filter="Coordination">Coordination (3)</button>
+      </div>
+
+      <div class="table-container">
+        <table id="agents-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Agent Role</th>
+              <th>Agent ID</th>
+              <th>Phase</th>
+              <th class="num-col">Start (Local)</th>
+              <th class="num-col">End (Local)</th>
+              <th class="num-col">Duration</th>
+              <th class="num-col">Steps</th>
+              <th>Primary Duty</th>
+            </tr>
+          </thead>
+          <tbody id="agents-tbody">
+            <!-- Populated by JavaScript -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Deliverables & Quality Gates (Page 3 in Print) -->
+    <div class="delivery-grid page-break">
+      <section class="section-card" style="margin-bottom: 0;">
+        <div class="section-header">
+          <div class="section-title">Work Delivered (9 Atomic Commits)</div>
+        </div>
+        <ul class="metric-list">
+          <li class="metric-item">
+            <span class="mono">chore(ignore)</span>
+            <span class="metric-val">Ignore opencode.jsonc & agent logs</span>
+          </li>
+          <li class="metric-item">
+            <span class="mono">chore(test)</span>
+            <span class="metric-val">Add node --test runner script</span>
+          </li>
+          <li class="metric-item">
+            <span class="mono">chore(skills)</span>
+            <span class="metric-val">Prune obsolete skills</span>
+          </li>
+          <li class="metric-item">
+            <span class="mono">docs(audit)</span>
+            <span class="metric-val">STT engine lifecycle audit</span>
+          </li>
+          <li class="metric-item">
+            <span class="mono">refactor(audio)</span>
+            <span class="metric-val">False-start gate & STT lifecycle</span>
+          </li>
+          <li class="metric-item">
+            <span class="mono">feat(coach)</span>
+            <span class="metric-val">Deterministic diff validation</span>
+          </li>
+          <li class="metric-item">
+            <span class="mono">feat(tts)</span>
+            <span class="metric-val">Voice persona extraction module</span>
+          </li>
+          <li class="metric-item">
+            <span class="mono">feat(studio)</span>
+            <span class="metric-val">SentenceBlockCard memo & audio meter</span>
+          </li>
+          <li class="metric-item">
+            <span class="mono">docs(agents)</span>
+            <span class="metric-val">AI commit guidelines in AGENTS.md</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="section-card" style="margin-bottom: 0;">
+        <div class="section-header">
+          <div class="section-title">Verification & Quality Gates (9 Checks)</div>
+        </div>
+        <ul class="metric-list">
+          <li class="metric-item">
+            <span class="metric-title">Unit & Integration Tests</span>
+            <span class="metric-val" style="color: var(--positive);">59 / 59 Passed (0 failures)</span>
+          </li>
+          <li class="metric-item">
+            <span class="metric-title">TypeScript Compiler</span>
+            <span class="metric-val" style="color: var(--positive);">0 Errors (Clean build)</span>
+          </li>
+          <li class="metric-item">
+            <span class="metric-title">ESLint Code Rules</span>
+            <span class="metric-val" style="color: var(--positive);">0 Errors, 0 Warnings</span>
+          </li>
+          <li class="metric-item">
+            <span class="metric-title">Turbopack Production Build</span>
+            <span class="metric-val" style="color: var(--positive);">Pass (Clean Next.js output)</span>
+          </li>
+          <li class="metric-item">
+            <span class="metric-title">Git Working Tree Status</span>
+            <span class="metric-val" style="color: var(--positive);">Clean (0 uncommitted files)</span>
+          </li>
+          <li class="metric-item">
+            <span class="metric-title">Git Bisectability & Log Flow</span>
+            <span class="metric-val" style="color: var(--positive);">Verified (Atomic lineage)</span>
+          </li>
+          <li class="metric-item">
+            <span class="metric-title">AGENTS.md Policy Integrity</span>
+            <span class="metric-val" style="color: var(--positive);">Preserved (Next.js block kept)</span>
+          </li>
+          <li class="metric-item">
+            <span class="metric-title">Credentials & Secret Leak Check</span>
+            <span class="metric-val" style="color: var(--positive);">Protected (.gitignore active)</span>
+          </li>
+          <li class="metric-item">
+            <span class="metric-title">Forensic Victory Audit</span>
+            <span class="metric-val" style="color: var(--positive); font-weight: 700;">VICTORY CONFIRMED</span>
+          </li>
+        </ul>
+      </section>
+    </div>
+
+  </div>
+
+  <div id="tooltip"></div>
+
+  <script>
+    const totalStartSec = new Date("2026-11-06T01:12:37.000Z").getTime();
+    const totalEndSec = new Date("2026-11-06T01:41:32.000Z").getTime();
+    const totalWindowMs = totalEndSec - totalStartSec;
+
+    const agents = [
+      {
+        id: "0a7c2c03",
+        role: "Teamwork Root",
+        category: "Coordination",
+        phase: "Root Coordinator",
+        startLocal: "03:12:37",
+        endLocal: "03:41:32",
+        startUtc: "2026-11-06T01:12:37.000Z",
+        endUtc: "2026-11-06T01:41:32.000Z",
+        durFormatted: "28m 55s",
+        durSec: 1735,
+        steps: 104,
+        cls: "bar-root",
+        pillCls: "pill-coord",
+        duty: "Teamwork session root, event routing, handoff formulation"
+      },
+      {
+        id: "9f18f068",
+        role: "Interviewer",
+        category: "Coordination",
+        phase: "Interview",
+        startLocal: "03:13:15",
+        endLocal: "03:16:07",
+        startUtc: "2026-11-06T01:13:15.000Z",
+        endUtc: "2026-11-06T01:16:07.000Z",
+        durFormatted: "2m 52s",
+        durSec: 172,
+        steps: 20,
+        cls: "bar-interview",
+        pillCls: "pill-interview",
+        duty: "Interactive user requirements interview and prompt drafting"
+      },
+      {
+        id: "948bd0b3",
+        role: "Orchestrator",
+        category: "Coordination",
+        phase: "Orchestrator",
+        startLocal: "03:18:16",
+        endLocal: "03:37:36",
+        startUtc: "2026-11-06T01:18:16.000Z",
+        endUtc: "2026-11-06T01:37:36.000Z",
+        durFormatted: "19m 20s",
+        durSec: 1160,
+        steps: 179,
+        cls: "bar-root",
+        pillCls: "pill-coord",
+        duty: "Task graph management, worker dispatching, verification triggers"
+      },
+      {
+        id: "c41532f2",
+        role: "Survey Explorer 1",
+        category: "Survey",
+        phase: "Survey",
+        startLocal: "03:19:43",
+        endLocal: "03:25:05",
+        startUtc: "2026-11-06T01:19:43.000Z",
+        endUtc: "2026-11-06T01:25:05.000Z",
+        durFormatted: "5m 22s",
+        durSec: 322,
+        steps: 90,
+        cls: "bar-survey",
+        pillCls: "pill-survey",
+        duty: "Scanned working tree changes, modified components, and tests"
+      },
+      {
+        id: "c747f050",
+        role: "Survey Explorer 2",
+        category: "Survey",
+        phase: "Survey",
+        startLocal: "03:19:48",
+        endLocal: "03:25:11",
+        startUtc: "2026-11-06T01:19:48.000Z",
+        endUtc: "2026-11-06T01:25:11.000Z",
+        durFormatted: "5m 23s",
+        durSec: 323,
+        steps: 99,
+        cls: "bar-survey",
+        pillCls: "pill-survey",
+        duty: "Analyzed git dirty status, deletions, and untracked files"
+      },
+      {
+        id: "94be410d",
+        role: "Survey Spec Miner",
+        category: "Survey",
+        phase: "Survey",
+        startLocal: "03:19:52",
+        endLocal: "03:24:07",
+        startUtc: "2026-11-06T01:19:52.000Z",
+        endUtc: "2026-11-06T01:24:07.000Z",
+        durFormatted: "4m 15s",
+        durSec: 255,
+        steps: 84,
+        cls: "bar-survey",
+        pillCls: "pill-survey",
+        duty: "Formulated Conventional Commits scopes and atomic grouping plan"
+      },
+      {
+        id: "0cbeb0c5",
+        role: "Worker Commits",
+        category: "Implementation",
+        phase: "Implementation",
+        startLocal: "03:26:08",
+        endLocal: "03:30:34",
+        startUtc: "2026-11-06T01:26:08.000Z",
+        endUtc: "2026-11-06T01:30:34.000Z",
+        durFormatted: "4m 26s",
+        durSec: 266,
+        steps: 100,
+        cls: "bar-worker",
+        pillCls: "pill-worker",
+        duty: "Executed 9 atomic commits, updated .gitignore and AGENTS.md"
+      },
+      {
+        id: "41b3a254",
+        role: "Reviewer 1",
+        category: "Verification",
+        phase: "Verification",
+        startLocal: "03:31:23",
+        endLocal: "03:35:22",
+        startUtc: "2026-11-06T01:31:23.000Z",
+        endUtc: "2026-11-06T01:35:22.000Z",
+        durFormatted: "3m 59s",
+        durSec: 239,
+        steps: 83,
+        cls: "bar-review",
+        pillCls: "pill-review",
+        duty: "Inspected git log syntax, imperative tense, and Conventional format"
+      },
+      {
+        id: "9e6d71ea",
+        role: "Reviewer 2",
+        category: "Verification",
+        phase: "Verification",
+        startLocal: "03:31:27",
+        endLocal: "03:36:02",
+        startUtc: "2026-11-06T01:31:27.000Z",
+        endUtc: "2026-11-06T01:36:02.000Z",
+        durFormatted: "4m 35s",
+        durSec: 275,
+        steps: 112,
+        cls: "bar-review",
+        pillCls: "pill-review",
+        duty: "Verified AGENTS.md rules integrity and Next.js directives preservation"
+      },
+      {
+        id: "b7fc5b95",
+        role: "Challenger 1",
+        category: "Verification",
+        phase: "Verification",
+        startLocal: "03:31:31",
+        endLocal: "03:35:33",
+        startUtc: "2026-11-06T01:31:31.000Z",
+        endUtc: "2026-11-06T01:35:33.000Z",
+        durFormatted: "4m 02s",
+        durSec: 242,
+        steps: 72,
+        cls: "bar-review",
+        pillCls: "pill-review",
+        duty: "Probed working tree cleanliness and edge cases"
+      },
+      {
+        id: "8ff1be39",
+        role: "Challenger 2",
+        category: "Verification",
+        phase: "Verification",
+        startLocal: "03:31:37",
+        endLocal: "03:36:28",
+        startUtc: "2026-11-06T01:31:37.000Z",
+        endUtc: "2026-11-06T01:36:28.000Z",
+        durFormatted: "4m 51s",
+        durSec: 291,
+        steps: 96,
+        cls: "bar-review",
+        pillCls: "pill-review",
+        duty: "Executed test runners, type checking, and production build checks"
+      },
+      {
+        id: "344b6826",
+        role: "Commits Auditor",
+        category: "Verification",
+        phase: "Verification",
+        startLocal: "03:31:43",
+        endLocal: "03:35:50",
+        startUtc: "2026-11-06T01:31:43.000Z",
+        endUtc: "2026-11-06T01:35:50.000Z",
+        durFormatted: "4m 07s",
+        durSec: 247,
+        steps: 94,
+        cls: "bar-review",
+        pillCls: "pill-review",
+        duty: "Audited commit diff isolation, atomic staging, and git bisectability"
+      },
+      {
+        id: "bdcbdf78",
+        role: "Victory Auditor",
+        category: "Verification",
+        phase: "Audit",
+        startLocal: "03:37:47",
+        endLocal: "03:40:55",
+        startUtc: "2026-11-06T01:37:47.000Z",
+        endUtc: "2026-11-06T01:40:55.000Z",
+        durFormatted: "3m 08s",
+        durSec: 188,
+        steps: 72,
+        cls: "bar-audit",
+        pillCls: "pill-audit",
+        duty: "Final independent verification of all criteria; issued VICTORY verdict"
+      }
+    ];
+
+    // Render Gantt
+    const ganttBody = document.getElementById("gantt-body");
+    const tooltip = document.getElementById("tooltip");
+
+    agents.forEach(agent => {
+      const row = document.createElement("div");
+      row.className = "timeline-row";
+
+      const startMs = new Date(agent.startUtc).getTime() - totalStartSec;
+      const durMs = new Date(agent.endUtc).getTime() - new Date(agent.startUtc).getTime();
+
+      const leftPct = Math.max(0, Math.min(100, (startMs / totalWindowMs) * 100));
+      const widthPct = Math.max(1.8, Math.min(100 - leftPct, (durMs / totalWindowMs) * 100));
+
+      row.innerHTML = `
+        <div class="row-label">
+          <div class="agent-name">
+            ${agent.role}
+          </div>
+          <div class="agent-sub">${agent.id} · ${agent.durFormatted}</div>
+        </div>
+        <div class="track-canvas">
+          <div class="gantt-bar ${agent.cls}" 
+               style="left: ${leftPct.toFixed(2)}%; width: ${widthPct.toFixed(2)}%;"
+               data-role="${agent.role}"
+               data-dur="${agent.durFormatted} (${agent.durSec}s)"
+               data-steps="${agent.steps}"
+               data-duty="${agent.duty}"
+               data-time="${agent.startLocal} – ${agent.endLocal}">
+            ${agent.durFormatted}
+          </div>
+        </div>
+      `;
+      ganttBody.appendChild(row);
+    });
+
+    // Tooltip event handling
+    document.querySelectorAll(".gantt-bar").forEach(bar => {
+      bar.addEventListener("mousemove", (e) => {
+        tooltip.style.display = "block";
+        tooltip.style.left = (e.pageX + 14) + "px";
+        tooltip.style.top = (e.pageY + 14) + "px";
+        tooltip.innerHTML = `
+          <strong>${bar.dataset.role}</strong><br>
+          <span>Time: ${bar.dataset.time}</span><br>
+          <span>Duration: ${bar.dataset.dur}</span><br>
+          <span>Steps: ${bar.dataset.steps} actions</span><br>
+          <span style="color: #94a3b8; font-size: 11px;">${bar.dataset.duty}</span>
+        `;
+      });
+      bar.addEventListener("mouseleave", () => {
+        tooltip.style.display = "none";
+      });
+    });
+
+    // Populate Table
+    const tbody = document.getElementById("agents-tbody");
+    function renderTable(filter) {
+      tbody.innerHTML = "";
+      agents.forEach((agent, i) => {
+        if (filter !== "all" && agent.category !== filter) return;
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${i + 1}</td>
+          <td><strong>${agent.role}</strong></td>
+          <td><span class="mono">${agent.id}</span></td>
+          <td><span class="pill ${agent.pillCls}">${agent.phase}</span></td>
+          <td class="num-col">${agent.startLocal}</td>
+          <td class="num-col">${agent.endLocal}</td>
+          <td class="num-col font-weight-bold"><strong>${agent.durFormatted}</strong></td>
+          <td class="num-col">${agent.steps}</td>
+          <td>${agent.duty}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    renderTable("all");
+
+    // Tab buttons
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderTable(btn.dataset.filter);
+      });
+    });
+  </script>
+</body>
+</html>
