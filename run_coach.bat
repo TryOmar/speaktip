@@ -16,9 +16,11 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 
-echo Starting Voice Coach in console mode...
+echo Starting Voice Coach Studio GUI...
+echo Initializing real-time interface and AI models...
 echo Press Ctrl+Alt+M anytime to mute/unmute.
-echo Close this window or right-click the system tray icon to exit.
+echo Press Alt+H to toggle Stealth HUD.
+echo Close the window or right-click the system tray icon to exit.
 echo.
 
 .\.venv\Scripts\python.exe main.py %*

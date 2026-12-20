@@ -61,6 +61,7 @@ from src.gui.views.settings_view import SettingsView
 from src.gui.widgets.cmd_k_modal import CmdKModal
 from src.gui.widgets.frameless_titlebar import FramelessTitleBar
 from src.gui.widgets.stealth_hud import StealthHUDWindow
+from src.gui.widgets.theme_toggle_button import ThemeToggleButton
 
 
 class MainWindow(QMainWindow):
@@ -202,20 +203,18 @@ class MainWindow(QMainWindow):
         rail_layout.addWidget(self.milestone_card)
         rail_layout.addSpacing(6)
 
-        # Bottom Footer: 1-Click Theme Switcher & Quick Mute
+        # Bottom Footer: 1-Click Vector Theme Switcher & Quick Mute
         footer_layout = QVBoxLayout()
-        footer_layout.setSpacing(6)
+        footer_layout.setSpacing(8)
 
-        self.btn_theme_toggle = QPushButton("Theme: Obsidian Dark")
-        self.btn_theme_toggle.setObjectName("NavButton")
-        self.btn_theme_toggle.setIcon(get_icon("fa5s.moon", TEXT_SECONDARY))
+        self.btn_theme_toggle = ThemeToggleButton(self)
         self.btn_theme_toggle.clicked.connect(self._toggle_theme)
         footer_layout.addWidget(self.btn_theme_toggle)
 
         self.status_text = QLabel("LISTENING")
         self.status_text.hide()
 
-        self.mute_rail_btn = QPushButton("Listening (Ctrl+Alt+M)")
+        self.mute_rail_btn = QPushButton("Status: Listening")
         self.mute_rail_btn.setObjectName("NavButton")
         self.mute_rail_btn.setIcon(get_icon("fa5s.microphone", STATUS_ACTIVE))
         self.mute_rail_btn.clicked.connect(self.toggle_mute)
@@ -276,19 +275,26 @@ class MainWindow(QMainWindow):
     def _toggle_theme(self) -> None:
         """Toggle active theme between Dark Obsidian and Whisper Light."""
         new_mode = theme_manager.toggle_theme(self)
+        is_dark = (theme_manager.current_mode == "dark")
+        if hasattr(self.view_dashboard, "set_theme"):
+            self.view_dashboard.set_theme(is_dark)
+        elif hasattr(self.view_dashboard.waveform, "set_theme"):
+            self.view_dashboard.waveform.set_theme(is_dark)
         self.refresh_theme()
 
     def refresh_theme(self) -> None:
         """Propagate active theme across brand logo, title bar, controls, views, and tray."""
         pal = theme_manager.get_palette()
         mode = theme_manager.current_mode
+        is_dark = (theme_manager.current_mode == "dark")
 
-        if mode == "light":
-            self.btn_theme_toggle.setText("Theme: Whisper Light")
-            self.btn_theme_toggle.setIcon(get_icon("fa5s.sun", pal.get("TEXT_SECONDARY")))
-        else:
-            self.btn_theme_toggle.setText("Theme: Obsidian Dark")
-            self.btn_theme_toggle.setIcon(get_icon("fa5s.moon", pal.get("TEXT_SECONDARY")))
+        if hasattr(self.view_dashboard, "set_theme"):
+            self.view_dashboard.set_theme(is_dark)
+        elif hasattr(self.view_dashboard.waveform, "set_theme"):
+            self.view_dashboard.waveform.set_theme(is_dark)
+
+        if hasattr(self, "btn_theme_toggle") and hasattr(self.btn_theme_toggle, "refresh_theme"):
+            self.btn_theme_toggle.refresh_theme()
 
         # Update brand logo
         self.logo_label.setPixmap(get_logo_pixmap(width=32, height=32))
@@ -331,6 +337,10 @@ class MainWindow(QMainWindow):
         # Update command palette
         if hasattr(self, "cmd_k") and hasattr(self.cmd_k, "refresh_theme"):
             self.cmd_k.refresh_theme()
+
+        # Update floating HUD
+        if hasattr(self, "hud") and hasattr(self.hud, "refresh_theme"):
+            self.hud.refresh_theme()
 
         # Update system tray
         if hasattr(self, "tray") and hasattr(self.tray, "refresh_theme"):
@@ -378,10 +388,10 @@ class MainWindow(QMainWindow):
         self._is_paused = is_paused
         self.status_text.setText("MUTED" if is_paused else "LISTENING")
         if is_paused:
-            self.mute_rail_btn.setText("Muted (Resume)")
-            self.mute_rail_btn.setIcon(get_icon("fa5s.play", STATUS_PAUSED))
+            self.mute_rail_btn.setText("Status: Paused")
+            self.mute_rail_btn.setIcon(get_icon("fa5s.pause", STATUS_PAUSED))
         else:
-            self.mute_rail_btn.setText("Listening (Ctrl+Alt+M)")
+            self.mute_rail_btn.setText("Status: Listening")
             self.mute_rail_btn.setIcon(get_icon("fa5s.microphone", STATUS_ACTIVE))
 
     def show_and_activate(self) -> None:

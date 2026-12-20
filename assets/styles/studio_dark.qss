@@ -314,6 +314,12 @@ QFrame#AudioMeterBar {
     max-height: 38px;
 }
 
+/* ── Studio Dual-Lane Soundwave Monitor ── */
+QFrame#WaveformMeterWidget {
+    background: transparent;
+    border: none;
+}
+
 /* ── Buttons ── */
 QPushButton#PrimaryButton {
     background-color: #4F46E5;
@@ -343,23 +349,89 @@ QPushButton#SecondaryButton:hover {
     background-color: #182238;
 }
 
+QPushButton#SecondaryButton:checked {
+    background-color: #8B5CF6;
+    color: #FFFFFF;
+    border: 1px solid #7C3AED;
+}
+
+/* ── Activity Feed Segmented Filter Pills ── */
+QPushButton#TimelineFilterBtn {
+    background-color: #172033;
+    color: #94A3B8;
+    border: 1px solid #1E293B;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 0px 14px;
+    min-height: 32px;
+    max-height: 32px;
+    outline: none;
+}
+
+QPushButton#TimelineFilterBtn:hover {
+    background-color: #182238;
+    color: #F8FAFC;
+}
+
+QPushButton#TimelineFilterBtn:checked {
+    background-color: #8B5CF6;
+    color: #FFFFFF;
+    border: 1px solid #7C3AED;
+}
+
+QPushButton#TimelineFilterBtn:checked:hover {
+    background-color: #7C3AED;
+    color: #FFFFFF;
+    border: 1px solid #7C3AED;
+}
+
 /* ── Timeline Cards & Drawers ── */
 QFrame#TimelineRowCard {
     background-color: #131B2E;
     border: 1px solid #1E293B;
     border-radius: 10px;
-    padding: 14px 16px;
+    padding: 0px;
 }
 
-QFrame#TimelineRowCard:hover {
-    background-color: #182238;
-}
-
-QFrame#TimelineRowCard[hasError="true"] {
-    background-color: #131B2E;
-    border: 1px solid #1E293B;
-    border-left: 3px solid #F59E0B;
+/* [YOU] Hero Spotlight Card (Elevated purple tint + 48px left indent) */
+QFrame#TimelineRowCard[trackType="you"] {
+    background-color: #191528;
+    border: 1px solid #4C3882;
     border-radius: 10px;
+    margin-left: 48px;
+    margin-right: 0px;
+}
+
+QFrame#TimelineRowCard[trackType="you"]:hover {
+    background-color: #182238;
+    border-color: #8B5CF6;
+}
+
+QFrame#TimelineRowCard[trackType="you"][hasError="true"] {
+    background-color: #191528;
+    border: 1px solid #4C3882;
+    border-left: 4px solid #F59E0B;
+}
+
+/* [DISCORD / SPEAKER] Compact Context Strip (Subtle flat + 48px right indent) */
+QFrame#TimelineRowCard[trackType="speaker"] {
+    background-color: #0D131F;
+    border: 1px solid #1E293B;
+    border-radius: 8px;
+    margin-left: 0px;
+    margin-right: 48px;
+}
+
+QFrame#TimelineRowCard[trackType="speaker"]:hover {
+    background-color: #182238;
+    border-color: #2563EB;
+}
+
+QFrame#TimelineRowCard[trackType="speaker"][hasError="true"] {
+    background-color: #0D131F;
+    border: 1px solid #1E293B;
+    border-left: 2px solid #F59E0B;
 }
 
 QFrame#CoachDrawer {
@@ -374,6 +446,50 @@ QFrame#CorrectionCard {
     border: 1px solid #1E293B;
     border-radius: 10px;
     padding: 14px;
+}
+
+/* ── Journal View SaaS Components ── */
+QFrame#JournalStatCard, QFrame#JournalInsightCard {
+    background-color: #131B2E;
+    border: 1px solid #1E293B;
+    border-radius: 10px;
+}
+
+QFrame#JournalStatCard:hover, QFrame#JournalInsightCard:hover {
+    background-color: #182238;
+    border-color: #2563EB;
+}
+
+QFrame#JournalDateGroup {
+    background-color: #131B2E;
+    border: 1px solid #1E293B;
+    border-radius: 8px;
+}
+
+QFrame#JournalDateGroup:hover {
+    border-color: #2563EB;
+}
+
+QPushButton#FilterPillButton {
+    background-color: #131B2E;
+    color: #94A3B8;
+    border: 1px solid #1E293B;
+    border-radius: 14px;
+    padding: 2px 14px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+QPushButton#FilterPillButton:hover {
+    background-color: #182238;
+    color: #F8FAFC;
+    border-color: #2563EB;
+}
+
+QPushButton#FilterPillButton:checked {
+    background-color: #4F46E5;
+    color: #FFFFFF;
+    border: 1px solid #4F46E5;
 }
 
 /* ── Text Labels ── */

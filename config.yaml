@@ -1,11 +1,20 @@
 audio:
   sample_rate: 16000
   chunk_ms: 30
-  vad_threshold: 0.5
-  silence_duration_ms: 550
+  vad_threshold: 0.65
+  silence_duration_ms: 650
   soft_cut_sec: 7.0
   pre_roll_ms: 400
   max_segment_sec: 10
+  enable_speaker_loopback: true
+  enable_aec: true
+  aec_engine: webrtc_aec3
+  aec_aggressiveness: aggressive
+  double_talk_sensitivity: 0.50
+  nlp_aggressiveness: moderate
+  coaching_mode: coach_both_separately
+  mic_device_index: null
+  loopback_device_index: null
 stt:
   model_size: small
   device: cuda
@@ -19,10 +28,11 @@ stt:
 coach:
   backend: groq
   ollama_model: llama3.2:3b
-  groq_model: qwen/qwen3.8-27b
+  groq_model: openai/gpt-oss-20b
   min_english_words: 3
   max_sentence_words: 18
-  notification_cooldown_sec: 15
+  notification_cooldown_sec: 23
+  coaching_mode: coach_both_separately
 ui:
   toggle_hotkey: ctrl+alt+m
   hud_hotkey: alt+h

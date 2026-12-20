@@ -101,6 +101,25 @@ class Notifier(Protocol):
 # Backend helpers
 # ---------------------------------------------------------------------------
 
+GROQ_FALLBACK_MODELS: tuple[str, ...] = (
+    "openai/gpt-oss-20b",
+    "openai/gpt-oss-120b",
+    "allam-2-7b",
+)
+
+
+def _clean_json_str(raw: str) -> str:
+    """Extract and isolate valid JSON content from markdown wrappers."""
+    stripped = raw.strip()
+    if stripped.startswith("```"):
+        stripped = re.sub(r"^```(?:json)?\s*", "", stripped, flags=re.IGNORECASE)
+        stripped = re.sub(r"\s*```$", "", stripped)
+    start = stripped.find("{")
+    end = stripped.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        return stripped[start : end + 1]
+    return stripped
+
 
 def _call_ollama(model: str, text: str) -> tuple[CoachFeedback, str]:
     """Call the local Ollama server and return validated feedback + raw json."""
@@ -116,7 +135,8 @@ def _call_ollama(model: str, text: str) -> tuple[CoachFeedback, str]:
         options={"temperature": 0.1},
     )
     raw: str = response["message"]["content"]
-    fb = CoachFeedback.model_validate_json(raw)
+    cleaned = _clean_json_str(raw)
+    fb = CoachFeedback.model_validate_json(cleaned)
     if fb.has_error and _is_punctuation_only_diff(fb.original, fb.corrected):
         fb.has_error = False
     return fb, raw
@@ -127,17 +147,35 @@ def _call_groq(model: str, text: str, api_key: str) -> tuple[CoachFeedback, str]
     from groq import Groq  # lazy import
 
     client = Groq(api_key=api_key)
-    response = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": text},
-        ],
-        response_format={"type": "json_object"},
-        temperature=0.1,
-    )
-    raw: str = response.choices[0].message.content or "{}"
-    fb = CoachFeedback.model_validate_json(raw)
+    try:
+        response = client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": text},
+            ],
+            response_format={"type": "json_object"},
+            temperature=0.1,
+        )
+        raw: str = response.choices[0].message.content or "{}"
+    except Exception as exc:
+        err_msg = str(exc).lower()
+        if "json_validate_failed" in err_msg or "failed to validate json" in err_msg:
+            logger.warning("Groq json_object mode failed for %s, retrying standard call...", model)
+            response = client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": text},
+                ],
+                temperature=0.1,
+            )
+            raw = response.choices[0].message.content or "{}"
+        else:
+            raise
+
+    cleaned = _clean_json_str(raw)
+    fb = CoachFeedback.model_validate_json(cleaned)
     if fb.has_error and _is_punctuation_only_diff(fb.original, fb.corrected):
         fb.has_error = False
     return fb, raw
@@ -190,6 +228,36 @@ class CoachWorker(threading.Thread):
 
         self._last_notification_time: float = 0.0
 
+    def update_config(self, cfg: CoachConfig | dict) -> None:
+        """Dynamically update coach configuration without thread restart."""
+        if isinstance(cfg, dict):
+            coach_data = cfg.get("coach", cfg)
+            if isinstance(coach_data, dict):
+                if "backend" in coach_data:
+                    self.cfg.backend = coach_data["backend"]
+                if "ollama_model" in coach_data:
+                    self.cfg.ollama_model = coach_data["ollama_model"]
+                if "groq_model" in coach_data:
+                    self.cfg.groq_model = coach_data["groq_model"]
+                if "min_english_words" in coach_data:
+                    self.cfg.min_english_words = int(coach_data["min_english_words"])
+                if "max_sentence_words" in coach_data:
+                    self.cfg.max_sentence_words = int(coach_data["max_sentence_words"])
+                if "notification_cooldown_sec" in coach_data:
+                    self.cfg.notification_cooldown_sec = int(coach_data["notification_cooldown_sec"])
+                if "coaching_mode" in coach_data:
+                    self.cfg.coaching_mode = coach_data["coaching_mode"]
+            if "audio" in cfg and isinstance(cfg["audio"], dict):
+                if "coaching_mode" in cfg["audio"]:
+                    self.cfg.coaching_mode = cfg["audio"]["coaching_mode"]
+        elif hasattr(cfg, "coaching_mode"):
+            self.cfg = cfg
+        logger.info(
+            "CoachWorker config dynamically updated (coaching_mode=%s, backend=%s)",
+            getattr(self.cfg, "coaching_mode", "coach_you_only"),
+            self.cfg.backend,
+        )
+
     # -- Language gatekeeper ------------------------------------------------
 
     @staticmethod
@@ -207,25 +275,44 @@ class CoachWorker(threading.Thread):
     def evaluate_with_telemetry(self, text: str) -> tuple[CoachFeedback, str, int, str]:
         """Send *text* to the configured LLM backend; return feedback, raw output, latency, model."""
         primary = self.cfg.backend.lower()
-        backends = [("ollama", None), ("groq", None)] if primary == "ollama" else [("groq", None), ("ollama", None)]
 
         last_exc: Exception | None = None
         t0 = time.perf_counter()
-        for backend_name, _ in backends:
+
+        def _try_groq() -> tuple[CoachFeedback, str, int, str]:
+            if not self.groq_api_key:
+                raise ValueError("Groq API key is not configured")
+
+            models_to_try = [self.cfg.groq_model]
+            for candidate in GROQ_FALLBACK_MODELS:
+                if candidate not in models_to_try:
+                    models_to_try.append(candidate)
+
+            last_groq_exc: Exception | None = None
+            for model_candidate in models_to_try:
+                try:
+                    fb, raw = _call_groq(model_candidate, text, self.groq_api_key)
+                    latency_ms = int((time.perf_counter() - t0) * 1000)
+                    return fb, raw, latency_ms, f"groq/{model_candidate}"
+                except Exception as exc:
+                    last_groq_exc = exc
+                    logger.warning("Groq model '%s' failed (%s), trying next fallback...", model_candidate, exc)
+
+            raise RuntimeError(f"All Groq models failed. Last error: {last_groq_exc}") from last_groq_exc
+
+        def _try_ollama() -> tuple[CoachFeedback, str, int, str]:
+            fb, raw = _call_ollama(self.cfg.ollama_model, text)
+            latency_ms = int((time.perf_counter() - t0) * 1000)
+            return fb, raw, latency_ms, f"ollama/{self.cfg.ollama_model}"
+
+        runners = [_try_ollama, _try_groq] if primary == "ollama" else [_try_groq, _try_ollama]
+
+        for runner in runners:
             try:
-                if backend_name == "ollama":
-                    fb, raw = _call_ollama(self.cfg.ollama_model, text)
-                    latency_ms = int((time.perf_counter() - t0) * 1000)
-                    return fb, raw, latency_ms, f"ollama/{self.cfg.ollama_model}"
-                else:
-                    if not self.groq_api_key:
-                        raise ValueError("Groq API key is not configured")
-                    fb, raw = _call_groq(self.cfg.groq_model, text, self.groq_api_key)
-                    latency_ms = int((time.perf_counter() - t0) * 1000)
-                    return fb, raw, latency_ms, f"groq/{self.cfg.groq_model}"
+                return runner()
             except Exception as exc:
                 last_exc = exc
-                logger.warning("Backend '%s' failed (%s), falling back…", backend_name, exc)
+                logger.warning("Backend runner failed (%s), falling back…", exc)
 
         raise RuntimeError(f"All LLM backends failed. Last error: {last_exc}") from last_exc
 
@@ -254,11 +341,38 @@ class CoachWorker(threading.Thread):
             except Exception:
                 logger.exception("Failed to log transcript to journal")
 
+            # ── Selective Coaching Scope Gatekeeper ──
+            # If segment is from far-end discord and coaching_mode is "coach_you_only", bypass LLM
+            coaching_mode = getattr(self.cfg, "coaching_mode", "coach_you_only")
+            is_discord = getattr(segment, "track", "you") == "discord"
+            if is_discord and coaching_mode == "coach_you_only":
+                logger.debug("Skipping LLM coaching for DISCORD segment (Coach You Only mode)")
+                if self.on_telemetry_record is not None:
+                    try:
+                        self.on_telemetry_record(
+                            AITelemetryRecord(
+                                utterance_id=segment.utterance_id,
+                                raw_transcript=segment.text,
+                                language_detected=segment.detected_language,
+                                ai_status="SKIPPED",
+                                skip_reason="Discord track context only (Coach You Only mode)",
+                                model_name="none",
+                                timestamp=time.time(),
+                                track=segment.track,
+                                speaker_label=segment.speaker_label,
+                            )
+                        )
+                    except Exception:
+                        pass
+                continue
+
             # 2. Split into atomic sentences
             max_words = getattr(self.cfg, "max_sentence_words", 18)
             atomic_sentences = split_into_atomic_sentences(segment.text, max_words=max_words)
             if not atomic_sentences:
                 atomic_sentences = [segment.text]
+
+            active_model = f"groq/{self.cfg.groq_model}" if self.cfg.backend == "groq" else f"ollama/{self.cfg.ollama_model}"
 
             for sentence in atomic_sentences:
                 # Gate — skip if not enough English
@@ -274,8 +388,10 @@ class CoachWorker(threading.Thread):
                                     language_detected=segment.detected_language,
                                     ai_status="SKIPPED",
                                     skip_reason=skip_reason,
-                                    model_name=self.cfg.groq_model if self.cfg.backend == "groq" else self.cfg.ollama_model,
+                                    model_name=active_model,
                                     timestamp=time.time(),
+                                    track=getattr(segment, "track", "you"),
+                                    speaker_label=getattr(segment, "speaker_label", "YOU"),
                                 )
                             )
                         except Exception:
@@ -291,10 +407,12 @@ class CoachWorker(threading.Thread):
                                 raw_transcript=sentence,
                                 language_detected=segment.detected_language,
                                 ai_status="PENDING",
-                                model_name=self.cfg.groq_model if self.cfg.backend == "groq" else self.cfg.ollama_model,
+                                model_name=active_model,
                                 system_prompt=SYSTEM_PROMPT,
                                 user_prompt=sentence,
                                 timestamp=time.time(),
+                                track=getattr(segment, "track", "you"),
+                                speaker_label=getattr(segment, "speaker_label", "YOU"),
                             )
                         )
                     except Exception:
@@ -304,6 +422,8 @@ class CoachWorker(threading.Thread):
                 try:
                     feedback, raw_response, latency_ms, model_used = self.evaluate_with_telemetry(sentence)
                     feedback.utterance_id = segment.utterance_id
+                    feedback.track = getattr(segment, "track", "you")
+                    feedback.speaker_label = getattr(segment, "speaker_label", "YOU")
                 except Exception as exc:
                     logger.exception("LLM evaluation failed for: %s", sentence)
                     if self.on_telemetry_record is not None:
@@ -314,11 +434,13 @@ class CoachWorker(threading.Thread):
                                     raw_transcript=sentence,
                                     language_detected=segment.detected_language,
                                     ai_status="ERROR",
-                                    model_name=self.cfg.groq_model if self.cfg.backend == "groq" else self.cfg.ollama_model,
+                                    model_name=active_model,
                                     system_prompt=SYSTEM_PROMPT,
                                     user_prompt=sentence,
                                     raw_response=str(exc),
                                     timestamp=time.time(),
+                                    track=getattr(segment, "track", "you"),
+                                    speaker_label=getattr(segment, "speaker_label", "YOU"),
                                 )
                             )
                         except Exception:
@@ -340,6 +462,8 @@ class CoachWorker(threading.Thread):
                                 raw_response=raw_response,
                                 latency_ms=latency_ms,
                                 timestamp=time.time(),
+                                track=getattr(segment, "track", "you"),
+                                speaker_label=getattr(segment, "speaker_label", "YOU"),
                             )
                         )
                     except Exception:

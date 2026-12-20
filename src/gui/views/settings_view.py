@@ -124,8 +124,82 @@ class SettingsView(QWidget):
         container_layout.setContentsMargins(0, 0, 8, 0)
         container_layout.setSpacing(16)
 
-        # ── Section 1: Audio & Microphone ──
-        sec_audio, l_audio = self._create_card("AUDIO INPUT & MICROPHONE")
+        # ── Section 1: Coaching Mode & Dual-Track Audio Scope ──
+        sec_mode, l_mode = self._create_card("COACHING MODE & DUAL-TRACK AUDIO SCOPE")
+
+        cards_widget = QWidget()
+        cards_layout = QHBoxLayout(cards_widget)
+        cards_layout.setContentsMargins(0, 4, 0, 4)
+        cards_layout.setSpacing(12)
+
+        self.card_mode_you = self._create_mode_card(
+            title="Coach My Voice Only",
+            desc="Full dual-track transcription (You + Speaker). AI grammar coaching evaluates your microphone only.",
+            badge="RECOMMENDED",
+            mode_key="coach_you_only",
+        )
+        self.card_mode_both = self._create_mode_card(
+            title="Coach Both Voices Separately",
+            desc="Independent dual-track transcription with separate grammar corrections for both speakers.",
+            badge="DUAL COACH",
+            mode_key="coach_both_separately",
+        )
+        self.card_mode_mic = self._create_mode_card(
+            title="Microphone Only (Solo Mode)",
+            desc="Mutes speaker loopback recording entirely. Monitored strictly from your microphone.",
+            badge="SOLO MIC",
+            mode_key="mic_only",
+        )
+
+        cards_layout.addWidget(self.card_mode_you)
+        cards_layout.addWidget(self.card_mode_both)
+        cards_layout.addWidget(self.card_mode_mic)
+        l_mode.addWidget(cards_widget)
+
+        # Retain combo for programmatic and test compatibility
+        self.coaching_mode_combo = QComboBox()
+        self.coaching_mode_combo.addItem("Coach MY Speech Only (Recommended)", "coach_you_only")
+        self.coaching_mode_combo.addItem("Coach Both Channels Separately", "coach_both_separately")
+        self.coaching_mode_combo.addItem("Microphone Only (Disable Speaker)", "mic_only")
+        self.coaching_mode_combo.setFixedHeight(34)
+        self.coaching_mode_combo.setMinimumWidth(320)
+        self.coaching_mode_combo.currentIndexChanged.connect(self._sync_mode_cards_from_combo)
+        l_mode.addWidget(self._create_setting_row("Coaching Scope Selector", "Quick switch dropdown (synchronized with cards above)", self.coaching_mode_combo))
+
+        container_layout.addWidget(sec_mode)
+
+        # ── Section 2: Acoustic Environment Presets ──
+        sec_preset, l_preset = self._create_card("ACOUSTIC ENVIRONMENT PRESETS")
+
+        preset_widget = QWidget()
+        preset_layout = QHBoxLayout(preset_widget)
+        preset_layout.setContentsMargins(0, 4, 0, 4)
+        preset_layout.setSpacing(12)
+
+        self.btn_preset_quiet = QPushButton("Quiet Room (Headset)")
+        self.btn_preset_quiet.setObjectName("SecondaryButton")
+        self.btn_preset_quiet.setFixedHeight(34)
+        self.btn_preset_quiet.clicked.connect(lambda: self._apply_preset("quiet"))
+
+        self.btn_preset_balanced = QPushButton("Balanced Studio (Default)")
+        self.btn_preset_balanced.setObjectName("SecondaryButton")
+        self.btn_preset_balanced.setFixedHeight(34)
+        self.btn_preset_balanced.clicked.connect(lambda: self._apply_preset("balanced"))
+
+        self.btn_preset_loud = QPushButton("Loud Speakers / Open Mic")
+        self.btn_preset_loud.setObjectName("SecondaryButton")
+        self.btn_preset_loud.setFixedHeight(34)
+        self.btn_preset_loud.clicked.connect(lambda: self._apply_preset("loud"))
+
+        preset_layout.addWidget(self.btn_preset_quiet)
+        preset_layout.addWidget(self.btn_preset_balanced)
+        preset_layout.addWidget(self.btn_preset_loud)
+        l_preset.addWidget(preset_widget)
+
+        container_layout.addWidget(sec_preset)
+
+        # ── Section 3: Audio Hardware & Echo Protection ──
+        sec_audio, l_audio = self._create_card("AUDIO INPUT & ECHO PROTECTION")
 
         dev_widget = QWidget()
         dev_row = QHBoxLayout(dev_widget)
@@ -141,12 +215,12 @@ class SettingsView(QWidget):
         self.refresh_dev_btn.setFixedHeight(34)
         self.refresh_dev_btn.clicked.connect(self._populate_audio_devices)
         dev_row.addWidget(self.refresh_dev_btn)
-        dev_widget.setFixedWidth(280)
+        dev_widget.setMinimumWidth(320)
         l_audio.addWidget(self._create_setting_row("Input Device", "Select your physical recording microphone", dev_widget))
 
         self.sample_rate_lbl = QLabel("16,000 Hz (Fixed 16 kHz)")
         self.sample_rate_lbl.setObjectName("SecondaryText")
-        self.sample_rate_lbl.setFixedWidth(280)
+        self.sample_rate_lbl.setMinimumWidth(320)
         l_audio.addWidget(self._create_setting_row("Sample Rate", "Whisper and Silero VAD standard acoustic rate", self.sample_rate_lbl))
 
         self.db_meter = QProgressBar()
@@ -155,8 +229,46 @@ class SettingsView(QWidget):
         self.db_meter.setTextVisible(True)
         self.db_meter.setFormat("LEVEL: %v%")
         self.db_meter.setFixedHeight(24)
-        self.db_meter.setFixedWidth(280)
+        self.db_meter.setMinimumWidth(320)
         l_audio.addWidget(self._create_setting_row("Live Audio Level", "Real-time acoustic microphone input confidence", self.db_meter))
+
+        # ── Speaker Loopback & AEC Options ──
+        spk_widget = QWidget()
+        spk_row = QHBoxLayout(spk_widget)
+        spk_row.setContentsMargins(0, 0, 0, 0)
+        spk_row.setSpacing(6)
+        self.loopback_combo = QComboBox()
+        self.loopback_combo.setFixedHeight(34)
+        self._populate_loopback_devices()
+        spk_row.addWidget(self.loopback_combo, stretch=1)
+        spk_widget.setMinimumWidth(320)
+        l_audio.addWidget(self._create_setting_row("Speaker Loopback", "WASAPI loopback output endpoint for Discord/calls", spk_widget))
+
+        self.chk_loopback = QCheckBox("Capture Discord & Meeting Audio (WASAPI Loopback)")
+        self.chk_loopback.setChecked(True)
+        self.chk_loopback.setMinimumWidth(340)
+        l_audio.addWidget(self._create_setting_row("Speaker Audio Track", "Enable dual-track recording of external audio", self.chk_loopback))
+
+        self.chk_aec = QCheckBox("Enable Acoustic Echo Cancellation (AEC)")
+        self.chk_aec.setChecked(True)
+        self.chk_aec.setMinimumWidth(340)
+        l_audio.addWidget(self._create_setting_row("Smart AEC Filter", "Subtracts external speaker bleed from your microphone", self.chk_aec))
+
+        self.aec_engine_combo = QComboBox()
+        self.aec_engine_combo.addItem("WebRTC AEC3 (Low Latency)", "webrtc_aec3")
+        self.aec_engine_combo.addItem("Subband NLMS (Native)", "subband_nlms")
+        self.aec_engine_combo.setFixedHeight(34)
+        self.aec_engine_combo.setMinimumWidth(320)
+        l_audio.addWidget(self._create_setting_row("AEC Engine", "Acoustic echo cancellation processing algorithm", self.aec_engine_combo))
+
+        self.aec_level_combo = QComboBox()
+        self.aec_level_combo.addItem("Mild Suppression", "mild")
+        self.aec_level_combo.addItem("Moderate Suppression", "moderate")
+        self.aec_level_combo.addItem("Aggressive Suppression", "aggressive")
+        self.aec_level_combo.setCurrentIndex(1)
+        self.aec_level_combo.setFixedHeight(34)
+        self.aec_level_combo.setMinimumWidth(320)
+        l_audio.addWidget(self._create_setting_row("AEC Aggressiveness", "Residual echo suppression strength", self.aec_level_combo))
 
         container_layout.addWidget(sec_audio)
 
@@ -238,8 +350,9 @@ class SettingsView(QWidget):
         self.coach_backend_combo.setFixedWidth(280)
         l_coach.addWidget(self._create_setting_row("Coach Backend", "Select cloud Groq API or local Ollama LLM", self.coach_backend_combo))
 
-        self.groq_model_edit = QLineEdit("qwen/qwen3.8-27b")
+        self.groq_model_edit = QLineEdit("openai/gpt-oss-20b")
         self.groq_model_edit.setObjectName("SearchInput")
+        self.groq_model_edit.setPlaceholderText("openai/gpt-oss-20b")
         self.groq_model_edit.setFixedHeight(34)
         self.groq_model_edit.setFixedWidth(280)
         l_coach.addWidget(self._create_setting_row("Groq Model", "Target language model identifier on Groq", self.groq_model_edit))
@@ -355,6 +468,136 @@ class SettingsView(QWidget):
 
         bridge.audio_level_updated.connect(self._on_audio_level_sample)
 
+    def _create_mode_card(self, title: str, desc: str, badge: str, mode_key: str) -> QFrame:
+        """Create an interactive, prominent card for selecting coaching audio routing."""
+        card = QFrame()
+        card.setObjectName("CoachingOptionCard")
+        card.setCursor(Qt.CursorShape.PointingHandCursor)
+        card.setFixedHeight(88)
+        c_lay = QVBoxLayout(card)
+        c_lay.setContentsMargins(14, 10, 14, 10)
+        c_lay.setSpacing(4)
+
+        top_row = QHBoxLayout()
+        top_row.setSpacing(8)
+
+        lbl_title = QLabel(title)
+        lbl_title.setStyleSheet("font-size: 13px; font-weight: 700;")
+        top_row.addWidget(lbl_title)
+
+        top_row.addStretch()
+
+        lbl_badge = QLabel(badge)
+        lbl_badge.setStyleSheet(
+            "background-color: rgba(139, 92, 246, 0.15); color: #8B5CF6; "
+            "border: 1px solid rgba(139, 92, 246, 0.4); border-radius: 9px; "
+            "padding: 1px 7px; font-size: 9px; font-weight: 700; letter-spacing: 0.5px;"
+        )
+        top_row.addWidget(lbl_badge)
+        c_lay.addLayout(top_row)
+
+        lbl_desc = QLabel(desc)
+        lbl_desc.setObjectName("SecondaryText")
+        lbl_desc.setStyleSheet("font-size: 11px;")
+        lbl_desc.setWordWrap(True)
+        c_lay.addWidget(lbl_desc)
+
+        card.mousePressEvent = lambda event, k=mode_key: self._select_coaching_mode(k)
+        return card
+
+    def _select_coaching_mode(self, mode_key: str) -> None:
+        """Select coaching mode from card click and propagate state."""
+        idx = self.coaching_mode_combo.findData(mode_key)
+        if idx >= 0:
+            self.coaching_mode_combo.setCurrentIndex(idx)
+        self._sync_mode_cards_from_combo()
+        self.status_feedback.setText(f"COACHING SCOPE: {mode_key.upper()} (Click SAVE & APPLY to persist)")
+        bridge.config_updated.emit(self.get_current_config_dict())
+
+    def _sync_mode_cards_from_combo(self) -> None:
+        """Highlight active coaching card according to current combobox selection."""
+        selected = self.coaching_mode_combo.currentData() or "coach_you_only"
+        active_style = (
+            "QFrame#CoachingOptionCard { background-color: rgba(139, 92, 246, 0.12); "
+            "border: 1.5px solid #8B5CF6; border-radius: 8px; }"
+        )
+        inactive_style = (
+            "QFrame#CoachingOptionCard { background-color: rgba(30, 41, 59, 0.35); "
+            "border: 1px solid #1E293B; border-radius: 8px; }"
+        )
+        if hasattr(self, "card_mode_you"):
+            self.card_mode_you.setStyleSheet(active_style if selected == "coach_you_only" else inactive_style)
+        if hasattr(self, "card_mode_both"):
+            self.card_mode_both.setStyleSheet(active_style if selected == "coach_both_separately" else inactive_style)
+        if hasattr(self, "card_mode_mic"):
+            self.card_mode_mic.setStyleSheet(active_style if selected == "mic_only" else inactive_style)
+
+    def _apply_preset(self, preset_key: str) -> None:
+        """Apply 1-click acoustic tuning preset for different microphone/speaker environments."""
+        if preset_key == "quiet":
+            self.vad_slider.setValue(40)
+            self.silence_spin.setValue(450)
+            idx = self.aec_level_combo.findData("mild")
+            if idx >= 0:
+                self.aec_level_combo.setCurrentIndex(idx)
+            name = "Quiet Room (Headset)"
+        elif preset_key == "loud":
+            self.vad_slider.setValue(65)
+            self.silence_spin.setValue(650)
+            idx = self.aec_level_combo.findData("aggressive")
+            if idx >= 0:
+                self.aec_level_combo.setCurrentIndex(idx)
+            name = "Loud Speakers / Open Mic"
+        else:
+            self.vad_slider.setValue(50)
+            self.silence_spin.setValue(550)
+            idx = self.aec_level_combo.findData("moderate")
+            if idx >= 0:
+                self.aec_level_combo.setCurrentIndex(idx)
+            name = "Balanced Studio (Default)"
+
+        self.status_feedback.setText(f"PRESET APPLIED: {name} (Click SAVE & APPLY to persist)")
+        bridge.config_updated.emit(self.get_current_config_dict())
+
+    def get_current_config_dict(self) -> dict:
+        """Assemble current settings dictionary from live widget state."""
+        return {
+            "audio": {
+                "sample_rate": 16000,
+                "chunk_ms": 30,
+                "vad_threshold": self.vad_slider.value() / 100.0,
+                "silence_duration_ms": self.silence_spin.value(),
+                "soft_cut_sec": 7.0,
+                "pre_roll_ms": self.preroll_spin.value(),
+                "max_segment_sec": 10,
+                "mic_device_index": self.device_combo.currentData(),
+                "loopback_device_index": self.loopback_combo.currentData(),
+                "enable_speaker_loopback": self.chk_loopback.isChecked(),
+                "enable_aec": self.chk_aec.isChecked(),
+                "aec_engine": self.aec_engine_combo.currentData() or "webrtc_aec3",
+                "aec_aggressiveness": self.aec_level_combo.currentData() or "moderate",
+                "coaching_mode": self.coaching_mode_combo.currentData() or "coach_you_only",
+            },
+            "stt": {
+                "model_size": self.stt_model_combo.currentText(),
+                "device": self.device_type_combo.currentText(),
+                "compute_type": self.compute_combo.currentText(),
+                "language_mode": self.lang_mode_combo.currentData() or "en_ar_only",
+            },
+            "coach": {
+                "backend": self.coach_backend_combo.currentText(),
+                "groq_model": self.groq_model_edit.text().strip(),
+                "min_english_words": self.min_words_spin.value(),
+                "max_sentence_words": self.max_sentence_spin.value(),
+                "notification_cooldown_sec": self.cooldown_spin.value(),
+                "coaching_mode": self.coaching_mode_combo.currentData() or "coach_you_only",
+            },
+            "ui": {
+                "toggle_hotkey": self.hotkey_edit.text().strip(),
+                "enable_toasts": self.toast_check.isChecked(),
+            },
+        }
+
     def _create_card(self, title: str) -> tuple[QFrame, QVBoxLayout]:
         card = QFrame()
         card.setObjectName("TimelineRowCard")
@@ -404,6 +647,20 @@ class SettingsView(QWidget):
         except Exception:
             pass
 
+    def _populate_loopback_devices(self) -> None:
+        self.loopback_combo.clear()
+        self.loopback_combo.addItem("Default System Output (WASAPI Loopback)", userData=None)
+        try:
+            import pyaudiowpatch as pyaudio
+            pa = pyaudio.PyAudio()
+            for dev in pa.get_loopback_device_info_generator():
+                name = dev.get("name", "Unknown Loopback")
+                idx = dev.get("index", 0)
+                self.loopback_combo.addItem(f"{name} (Index {idx})", userData=idx)
+            pa.terminate()
+        except Exception:
+            pass
+
     def _on_vad_slider_changed(self, val: int) -> None:
         self.vad_val_lbl.setText(f"{val / 100.0:.2f}")
 
@@ -449,6 +706,36 @@ class SettingsView(QWidget):
                 self.silence_spin.setValue(int(audio.get("silence_duration_ms", 550)))
                 self.preroll_spin.setValue(int(audio.get("pre_roll_ms", 400)))
 
+                mic_idx = audio.get("mic_device_index")
+                if mic_idx is not None:
+                    idx_m = self.device_combo.findData(mic_idx)
+                    if idx_m >= 0:
+                        self.device_combo.setCurrentIndex(idx_m)
+
+                loop_idx = audio.get("loopback_device_index")
+                if loop_idx is not None:
+                    idx_l = self.loopback_combo.findData(loop_idx)
+                    if idx_l >= 0:
+                        self.loopback_combo.setCurrentIndex(idx_l)
+
+                self.chk_loopback.setChecked(bool(audio.get("enable_speaker_loopback", True)))
+                self.chk_aec.setChecked(bool(audio.get("enable_aec", True)))
+
+                aec_eng = audio.get("aec_engine", "webrtc_aec3")
+                idx_ae = self.aec_engine_combo.findData(aec_eng)
+                if idx_ae >= 0:
+                    self.aec_engine_combo.setCurrentIndex(idx_ae)
+
+                aec_lvl = audio.get("aec_aggressiveness", "moderate")
+                idx_al = self.aec_level_combo.findData(aec_lvl)
+                if idx_al >= 0:
+                    self.aec_level_combo.setCurrentIndex(idx_al)
+
+                c_mode = audio.get("coaching_mode", "coach_you_only")
+                idx_cm = self.coaching_mode_combo.findData(c_mode)
+                if idx_cm >= 0:
+                    self.coaching_mode_combo.setCurrentIndex(idx_cm)
+
                 stt = cfg.get("stt", {})
                 model = stt.get("model_size", "small")
                 idx = self.stt_model_combo.findText(model)
@@ -477,7 +764,7 @@ class SettingsView(QWidget):
                 if idx_b >= 0:
                     self.coach_backend_combo.setCurrentIndex(idx_b)
 
-                self.groq_model_edit.setText(coach.get("groq_model", "qwen/qwen3.8-27b"))
+                self.groq_model_edit.setText(coach.get("groq_model", "openai/gpt-oss-20b"))
                 self.min_words_spin.setValue(int(coach.get("min_english_words", 3)))
                 self.max_sentence_spin.setValue(int(coach.get("max_sentence_words", 18)))
                 self.cooldown_spin.setValue(int(coach.get("notification_cooldown_sec", 15)))
@@ -496,48 +783,62 @@ class SettingsView(QWidget):
                     groq_key = line.split("=", 1)[1].strip().strip('"').strip("'")
                     break
         self.api_key_edit.setText(groq_key)
+        self._sync_mode_cards_from_combo()
         self.status_feedback.setText("CONFIGURATION LOADED")
 
     def save_settings(self) -> None:
         """Write current settings to config.yaml and .env."""
         selected_lang_mode = self.lang_mode_combo.currentData() or "en_ar_only"
-        cfg: Dict[str, Any] = {
-            "audio": {
-                "sample_rate": 16000,
-                "chunk_ms": 30,
-                "vad_threshold": self.vad_slider.value() / 100.0,
-                "silence_duration_ms": self.silence_spin.value(),
-                "soft_cut_sec": 7.0,
-                "pre_roll_ms": self.preroll_spin.value(),
-                "max_segment_sec": 10,
-            },
-            "stt": {
-                "model_size": self.stt_model_combo.currentText(),
-                "device": self.device_type_combo.currentText(),
-                "compute_type": self.compute_combo.currentText(),
-                "language_mode": selected_lang_mode,
-                "beam_size": 1,
-                "temperature": 0.0,
-                "repetition_penalty": 1.15,
-                "no_repeat_ngram_size": 3,
-                "initial_prompt": (
-                    "Clear conversation in English and Egyptian Arabic."
-                ),
-            },
-            "coach": {
-                "backend": self.coach_backend_combo.currentText(),
-                "ollama_model": "llama3.2:3b",
-                "groq_model": self.groq_model_edit.text().strip(),
-                "min_english_words": self.min_words_spin.value(),
-                "max_sentence_words": self.max_sentence_spin.value(),
-                "notification_cooldown_sec": self.cooldown_spin.value(),
-            },
-            "ui": {
-                "toggle_hotkey": self.hotkey_edit.text().strip(),
-                "enable_toasts": self.toast_check.isChecked(),
-                "newest_first": True,
-            },
-        }
+        
+        # Load existing config to preserve unmanaged fields (e.g. hud_hotkey, theme_mode)
+        cfg: Dict[str, Any] = {}
+        if self.config_path.exists():
+            try:
+                with open(self.config_path, "r", encoding="utf-8") as f:
+                    cfg = yaml.safe_load(f) or {}
+            except Exception:
+                cfg = {}
+
+        audio = cfg.setdefault("audio", {})
+        audio["sample_rate"] = 16000
+        audio["chunk_ms"] = 30
+        audio["vad_threshold"] = self.vad_slider.value() / 100.0
+        audio["silence_duration_ms"] = self.silence_spin.value()
+        audio["soft_cut_sec"] = 7.0
+        audio["pre_roll_ms"] = self.preroll_spin.value()
+        audio["max_segment_sec"] = 10
+        audio["mic_device_index"] = self.device_combo.currentData()
+        audio["loopback_device_index"] = self.loopback_combo.currentData()
+        audio["enable_speaker_loopback"] = self.chk_loopback.isChecked()
+        audio["enable_aec"] = self.chk_aec.isChecked()
+        audio["aec_engine"] = self.aec_engine_combo.currentData() or "webrtc_aec3"
+        audio["aec_aggressiveness"] = self.aec_level_combo.currentData() or "moderate"
+        audio["coaching_mode"] = self.coaching_mode_combo.currentData() or "coach_you_only"
+
+        stt = cfg.setdefault("stt", {})
+        stt["model_size"] = self.stt_model_combo.currentText()
+        stt["device"] = self.device_type_combo.currentText()
+        stt["compute_type"] = self.compute_combo.currentText()
+        stt["language_mode"] = selected_lang_mode
+        stt.setdefault("beam_size", 1)
+        stt.setdefault("temperature", 0.0)
+        stt.setdefault("repetition_penalty", 1.15)
+        stt.setdefault("no_repeat_ngram_size", 3)
+        stt.setdefault("initial_prompt", None)
+
+        coach = cfg.setdefault("coach", {})
+        coach["backend"] = self.coach_backend_combo.currentText()
+        coach.setdefault("ollama_model", "llama3.2:3b")
+        coach["groq_model"] = self.groq_model_edit.text().strip()
+        coach["min_english_words"] = self.min_words_spin.value()
+        coach["max_sentence_words"] = self.max_sentence_spin.value()
+        coach["notification_cooldown_sec"] = self.cooldown_spin.value()
+        coach["coaching_mode"] = self.coaching_mode_combo.currentData() or "coach_you_only"
+
+        ui = cfg.setdefault("ui", {})
+        ui["toggle_hotkey"] = self.hotkey_edit.text().strip()
+        ui["enable_toasts"] = self.toast_check.isChecked()
+        ui.setdefault("newest_first", True)
 
         try:
             with open(self.config_path, "w", encoding="utf-8") as f:
@@ -562,5 +863,27 @@ class SettingsView(QWidget):
             silence_ms = self.silence_spin.value()
             bridge.model_reload_requested.emit(new_model)
             bridge.vad_update_requested.emit(thresh, silence_ms)
+            bridge.config_updated.emit(cfg)
         except Exception as e:
             self.status_feedback.setText(f"ERROR SAVING SETTINGS: {e}")
+
+    def refresh_theme(self) -> None:
+        """Update button icons, controls, and card styles for active theme."""
+        from src.gui.theme import theme_manager
+        pal = theme_manager.get_palette()
+        text_sec = pal.get("TEXT_SECONDARY", "#94A3B8")
+
+        if hasattr(self, "refresh_dev_btn"):
+            self.refresh_dev_btn.setIcon(get_icon("fa5s.sync-alt", text_sec))
+        if hasattr(self, "refresh_spk_btn"):
+            self.refresh_spk_btn.setIcon(get_icon("fa5s.sync-alt", text_sec))
+        if hasattr(self, "save_btn"):
+            self.save_btn.setIcon(get_icon("fa5s.save", "#FFFFFF"))
+        if hasattr(self, "reset_btn"):
+            self.reset_btn.setIcon(get_icon("fa5s.undo", text_sec))
+        if hasattr(self, "test_conn_btn"):
+            self.test_conn_btn.setIcon(get_icon("fa5s.plug", text_sec))
+
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()

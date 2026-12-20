@@ -47,9 +47,17 @@ from src.gui.theme import (
 class ParagraphBlock:
     """Represents a coherent paragraph block of utterances."""
 
-    def __init__(self, timestamp: datetime, initial_text: str) -> None:
+    def __init__(
+        self,
+        timestamp: datetime,
+        initial_text: str,
+        track: str = "you",
+        speaker_label: str = "YOU",
+    ) -> None:
         self.timestamp = timestamp
         self.sentences: List[str] = [initial_text]
+        self.track = track
+        self.speaker_label = speaker_label
 
     def add_sentence(self, text: str) -> None:
         self.sentences.append(text)
@@ -57,7 +65,7 @@ class ParagraphBlock:
     def to_plain_text(self) -> str:
         time_str = self.timestamp.strftime("%H:%M:%S")
         body = " ".join(self.sentences)
-        return f"[{time_str}] {format_bidi_text(body)}"
+        return f"{self.speaker_label.title()} ({time_str}): {format_bidi_text(body)}"
 
 
 class PlainStreamView(QWidget):
@@ -116,7 +124,7 @@ class PlainStreamView(QWidget):
         # Star Latest Button
         self.star_btn = QPushButton("STAR LATEST")
         self.star_btn.setObjectName("SecondaryButton")
-        self.star_btn.setIcon(get_icon("fa5r.star", color=TEXT_SECONDARY))
+        self.star_btn.setIcon(get_icon("fa5.star", color=TEXT_SECONDARY))
         self.star_btn.clicked.connect(self._star_last_utterance)
         t_layout.addWidget(self.star_btn)
 
@@ -180,13 +188,18 @@ class PlainStreamView(QWidget):
         self._total_sentences += 1
 
         now = segment.timestamp
-        # If gap > 8 seconds, start a new paragraph block
+        track = getattr(segment, "track", "you")
+        speaker_label = getattr(segment, "speaker_label", "YOU")
+
+        # If gap > 8 seconds or speaker changed, start a new paragraph block
+        speaker_changed = bool(self._blocks and getattr(self._blocks[-1], "track", "you") != track)
         if (
             self._last_utterance_time is None
             or (now - self._last_utterance_time).total_seconds() > 8.0
+            or speaker_changed
             or not self._blocks
         ):
-            block = ParagraphBlock(now, text)
+            block = ParagraphBlock(now, text, track=track, speaker_label=speaker_label)
             self._blocks.append(block)
         else:
             self._blocks[-1].add_sentence(text)
@@ -251,7 +264,7 @@ class PlainStreamView(QWidget):
             self.star_btn.setText("STARRED!")
             QTimer.singleShot(1500, lambda: self.star_btn.setText("STAR LATEST"))
         else:
-            self.star_btn.setIcon(get_icon("fa5r.star", color=TEXT_SECONDARY))
+            self.star_btn.setIcon(get_icon("fa5.star", color=TEXT_SECONDARY))
             self.star_btn.setText("UNSTARRED")
             QTimer.singleShot(1500, lambda: self.star_btn.setText("STAR LATEST"))
 
@@ -298,5 +311,5 @@ class PlainStreamView(QWidget):
         sort_icon = "fa5s.sort-amount-up" if getattr(self, "_newest_first", False) else "fa5s.sort-amount-down"
         self.order_btn.setIcon(get_icon(sort_icon, color=text_sec))
         self.copy_btn.setIcon(get_icon("fa5s.copy", color=text_sec))
-        self.star_btn.setIcon(get_icon("fa5r.star", color=text_sec))
+        self.star_btn.setIcon(get_icon("fa5.star", color=text_sec))
         self.clear_btn.setIcon(get_icon("fa5s.trash-alt", color=text_sec))

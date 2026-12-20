@@ -17,10 +17,16 @@ from pathlib import Path
 import re
 import sys
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QMargins, Qt
 from PySide6.QtWidgets import QApplication, QLabel
 
-from src.contracts import AITelemetryRecord, CoachFeedback, SystemTelemetry, TranscriptSegment
+from src.contracts import (
+    AITelemetryRecord,
+    AudioLevelSample,
+    CoachFeedback,
+    SystemTelemetry,
+    TranscriptSegment,
+)
 from src.gui.bridge import bridge
 from src.gui.main_window import MainWindow
 from src.gui.views.ai_analytics_view import AIAnalyticsView
@@ -37,6 +43,7 @@ from src.gui.widgets.fluency_grid import FluencyVelocityGrid
 from src.gui.widgets.frameless_titlebar import FramelessTitleBar
 from src.gui.widgets.friction_patterns import L1TransferPatternPanel
 from src.gui.widgets.metric_card import MetricCard
+from src.gui.widgets.timeline_row_card import TimelineRowCard
 from src.gui.widgets.transcript_card import TranscriptCard, format_bilingual_utterance_html
 from src.gui.widgets.waveform_meter import WaveformMeterWidget
 from src.gui.sound_cue import _MISTAKE_CHIME_PCM, _MILESTONE_CHIME_PCM, _synthesize_soft_tap, _synthesize_milestone_double_tap
@@ -187,6 +194,54 @@ def test_waveform_meter_level_update(qtbot, qapp):
     meter.update_level(0.01, 0.05)
     assert meter._current_vad == 0.05
     assert meter._current_rms == 0.01
+
+
+def test_waveform_meter_dual_lane_structured_sample(qtbot, qapp):
+    """Test Dual-Lane Soundwave Monitor handles structured AudioLevelSample with echo blocking and double-talk."""
+    meter = WaveformMeterWidget()
+    qtbot.addWidget(meter)
+
+    # 1. Simulate external speaker playing with mic bleed successfully blocked
+    sample_blocked = AudioLevelSample(
+        rms=0.0,
+        vad_probability=0.0,
+        discord_rms=0.45,
+        discord_vad_probability=0.94,
+        erle_db=21.4,
+        aec_active=True,
+        raw_mic_rms=0.22,
+        bleed_gate_closed=True,
+        active_speaker_label="YOUTUBE",
+    )
+    meter.update_level(sample_blocked)
+
+    assert meter._speaker_label == "YOUTUBE"
+    assert meter._bleed_blocked is True
+    assert meter._get_mic_status_text() in ("ECHO CANCELED", "ECHO BLOCKED")
+    assert meter._get_mic_status_color().name().upper() == "#10B981"
+
+    meter._tick_animation()
+    assert meter._you_bars[-1] == 0.0
+    assert meter._you_raw_bars[-1] > 0.0
+    assert meter._spk_bars[-1] > 0.0
+
+    # 2. Simulate double-talk: user speaks over speaker audio
+    sample_double_talk = AudioLevelSample(
+        rms=0.38,
+        vad_probability=0.92,
+        discord_rms=0.45,
+        discord_vad_probability=0.94,
+        erle_db=15.2,
+        aec_active=True,
+        raw_mic_rms=0.42,
+        bleed_gate_closed=False,
+        active_speaker_label="YOUTUBE",
+    )
+    meter.update_level(sample_double_talk)
+
+    assert meter._bleed_blocked is False
+    assert meter._get_mic_status_text() == "DOUBLE-TALK"
+    assert meter._get_mic_status_color().name().upper() == "#8B5CF6"
 
 
 def test_correction_card(qtbot, qapp):
@@ -379,17 +434,31 @@ ui:
     assert settings.silence_spin.value() == 1500
     assert settings.min_words_spin.value() == 4
     assert settings.api_key_edit.text() == "test_key_12345"
+    assert settings.chk_loopback.isChecked() is True
+    assert settings.chk_aec.isChecked() is True
 
     # Modify and save
     settings.vad_slider.setValue(75)
     settings.silence_spin.setValue(1800)
     settings.api_key_edit.setText("new_groq_key_999")
+    settings.chk_loopback.setChecked(False)
+    settings.chk_aec.setChecked(False)
+    idx_eng = settings.aec_engine_combo.findData("subband_nlms")
+    if idx_eng >= 0:
+        settings.aec_engine_combo.setCurrentIndex(idx_eng)
+    idx_coach = settings.coaching_mode_combo.findData("coach_both_separately")
+    if idx_coach >= 0:
+        settings.coaching_mode_combo.setCurrentIndex(idx_coach)
     settings.save_settings()
 
     # Verify files on disk
     saved_cfg = cfg_file.read_text(encoding="utf-8")
     assert "0.75" in saved_cfg
     assert "1800" in saved_cfg
+    assert "enable_speaker_loopback: false" in saved_cfg
+    assert "enable_aec: false" in saved_cfg
+    assert "subband_nlms" in saved_cfg
+    assert "coach_both_separately" in saved_cfg
 
     saved_env = env_file.read_text(encoding="utf-8")
     assert "new_groq_key_999" in saved_env
@@ -648,4 +717,273 @@ def test_fluency_velocity_grid_and_friction_panel(qtbot, qapp):
     initial_prep = panel.row_prep.active_count
     panel.record_coaching_category("Preposition error with arrive to")
     assert panel.row_prep.active_count == initial_prep + 1
+
+
+def test_waveform_meter_set_theme_sync(qtbot, qapp):
+    """Verify waveform_meter.set_theme(is_dark) synchronization via DashboardView."""
+    dash = DashboardView()
+    qtbot.addWidget(dash)
+
+    # Test sync to light mode
+    dash.set_theme(False)
+    assert dash.waveform._is_dark is False
+
+    # Test sync to dark mode
+    dash.set_theme(True)
+    assert dash.waveform._is_dark is True
+
+
+def test_timeline_row_card_margin_metrics_and_spacing(qtbot, qapp):
+    """Verify TimelineRowCard margins (22, 18, 22, 18), column and row spacing, and styling."""
+    # 1. Spoken by You
+    seg_you = TranscriptSegment(
+        text="I am testing the new card metrics.",
+        detected_language="en",
+        language_probability=0.99,
+        inference_latency_ms=180.0,
+        track="you",
+        speaker_label="YOU",
+    )
+    card_you = TimelineRowCard(seg_you)
+    qtbot.addWidget(card_you)
+
+    # Check root margins: QMargins(22, 18, 22, 18)
+    margins = card_you.layout().contentsMargins()
+    assert margins == QMargins(22, 18, 22, 18)
+    assert margins.left() == 22
+    assert margins.top() == 18
+    assert margins.right() == 22
+    assert margins.bottom() == 18
+
+    # Check right column vertical spacing (12px)
+    assert card_you.right_col.spacing() == 12
+
+    # Check metadata row horizontal spacing (10px)
+    assert card_you.meta_row.spacing() == 10
+
+    # Check left accent bar color for [YOU]
+    assert card_you.accent_color == "#8B5CF6"
+
+    # Check spoken sentence typography
+    assert ("font-size: 15px;" in card_you.lbl_text.text() or "font-size: 14px;" in card_you.lbl_text.text())
+    assert ("font-weight: 600;" in card_you.lbl_text.text() or "font-weight: 500;" in card_you.lbl_text.text())
+    assert "line-height: 1.45;" in card_you.lbl_text.text()
+
+    # 2. Spoken by Discord / Call
+    seg_discord = TranscriptSegment(
+        text="Can you hear me clearly?",
+        detected_language="en",
+        language_probability=0.99,
+        inference_latency_ms=170.0,
+        track="discord",
+        speaker_label="DISCORD",
+    )
+    card_discord = TimelineRowCard(seg_discord)
+    qtbot.addWidget(card_discord)
+    assert card_discord.accent_color == "#06B6D4"
+
+    # 3. Media / System Speaker
+    seg_media = TranscriptSegment(
+        text="Welcome to the video playback.",
+        detected_language="en",
+        language_probability=0.99,
+        inference_latency_ms=190.0,
+        track="discord",
+        speaker_label="YOUTUBE",
+    )
+    card_media = TimelineRowCard(seg_media)
+    qtbot.addWidget(card_media)
+    assert card_media.accent_color == "#F59E0B"
+
+
+def test_asymmetric_timeline_cards_differentiation(qtbot, qapp):
+    """Verify YOU Hero Spotlight Card vs SPEAKER Compact Context Strip asymmetric hierarchy."""
+    seg_you = TranscriptSegment(
+        text="I am presenting the architecture overview.",
+        detected_language="en",
+        language_probability=0.99,
+        inference_latency_ms=210.0,
+        track="you",
+        speaker_label="YOU",
+    )
+    card_you = TimelineRowCard(seg_you)
+    qtbot.addWidget(card_you)
+
+    assert card_you.is_you is True
+    assert card_you.property("trackType") == "you"
+    assert "font-size: 15px;" in card_you.lbl_text.text()
+    assert "[YOU]" in card_you.pill_speaker.text()
+
+    seg_spk = TranscriptSegment(
+        text="All right.",
+        detected_language="en",
+        language_probability=0.99,
+        inference_latency_ms=160.0,
+        track="discord",
+        speaker_label="DISCORD",
+    )
+    card_spk = TimelineRowCard(seg_spk)
+    qtbot.addWidget(card_spk)
+
+    assert card_spk.is_you is False
+    assert card_spk.property("trackType") == "speaker"
+    assert "font-size: 13px;" in card_spk.lbl_text.text()
+    assert "[DISCORD]" in card_spk.pill_speaker.text()
+    # Compact low padding
+    margins = card_spk.layout().contentsMargins()
+    assert margins.top() == 8
+    assert margins.bottom() == 8
+
+
+def test_dashboard_view_auto_merge_consecutive_speaker_lines(qtbot, qapp):
+    """Verify consecutive speaker utterances within 5 seconds merge into a single row."""
+    from datetime import datetime, timedelta
+
+    dash = DashboardView()
+    qtbot.addWidget(dash)
+
+    base_time = datetime(2026, 11, 2, 22, 0, 0)
+
+    # 1. First speaker utterance
+    seg1 = TranscriptSegment(
+        text="I'll do this video.",
+        detected_language="en",
+        language_probability=0.99,
+        timestamp=base_time,
+        track="discord",
+        speaker_label="DISCORD",
+        inference_latency_ms=180.0,
+    )
+    dash.add_transcript(seg1)
+    assert len(dash._all_cards) == 1
+
+    # 2. Consecutive speaker utterance within 2 seconds
+    seg2 = TranscriptSegment(
+        text="All right.",
+        detected_language="en",
+        language_probability=0.99,
+        timestamp=base_time + timedelta(seconds=2),
+        track="discord",
+        speaker_label="DISCORD",
+        inference_latency_ms=190.0,
+    )
+    dash.add_transcript(seg2)
+    # Should be merged into the existing card, not spawn a new one
+    assert len(dash._all_cards) == 1
+    assert "I'll do this video. All right." in dash._latest_spk_card.segment.text
+
+    # 3. Third speaker utterance within 4 seconds of first
+    seg3 = TranscriptSegment(
+        text="Okay",
+        detected_language="en",
+        language_probability=0.99,
+        timestamp=base_time + timedelta(seconds=4),
+        track="discord",
+        speaker_label="DISCORD",
+        inference_latency_ms=175.0,
+    )
+    dash.add_transcript(seg3)
+    assert len(dash._all_cards) == 1
+    assert "I'll do this video. All right. Okay" in dash._latest_spk_card.segment.text
+
+    # 4. User speech interrupts
+    seg_you = TranscriptSegment(
+        text="Thanks for checking.",
+        detected_language="en",
+        language_probability=0.99,
+        timestamp=base_time + timedelta(seconds=6),
+        track="you",
+        speaker_label="YOU",
+        inference_latency_ms=210.0,
+    )
+    dash.add_transcript(seg_you)
+    assert len(dash._all_cards) == 2
+
+    # 5. Speaker speaks again after YOU
+    seg4 = TranscriptSegment(
+        text="No problem.",
+        detected_language="en",
+        language_probability=0.99,
+        timestamp=base_time + timedelta(seconds=7),
+        track="discord",
+        speaker_label="DISCORD",
+        inference_latency_ms=160.0,
+    )
+    dash.add_transcript(seg4)
+    # Since YOU spoke in between, speaker cannot merge over YOU
+    assert len(dash._all_cards) == 3
+
+
+def test_dashboard_view_filter_buttons_metrics_and_spacing(qtbot, qapp):
+    """Verify DashboardView 32px filter buttons and layout spacing."""
+    dash = DashboardView()
+    qtbot.addWidget(dash)
+
+    # Check filter button fixed heights
+    assert dash.btn_filter_all.maximumHeight() == 32
+    assert dash.btn_filter_corrections.maximumHeight() == 32
+    assert dash.btn_track_all.maximumHeight() == 32
+    assert dash.btn_track_you.maximumHeight() == 32
+    assert dash.btn_track_discord.maximumHeight() == 32
+
+    # Check button text and active state
+    assert dash.btn_filter_all.isChecked() is True
+    assert dash.btn_track_all.isChecked() is True
+
+
+def test_dashboard_view_skips_arabic_transcripts(qtbot, qapp):
+    """Verify DashboardView skips Arabic utterances from the activity timeline."""
+    dash = DashboardView()
+    qtbot.addWidget(dash)
+
+    # 1. Arabic segment with detected_language="ar"
+    seg_ar = TranscriptSegment(
+        text="مرحبا كيف الحال",
+        detected_language="ar",
+        language_probability=0.98,
+        track="you",
+        speaker_label="YOU",
+        inference_latency_ms=150.0,
+    )
+    dash.add_transcript(seg_ar)
+    assert len(dash._all_cards) == 0
+
+    # 2. Arabic speaker segment
+    seg_ar_spk = TranscriptSegment(
+        text="تمام الحمد لله",
+        detected_language="ar",
+        language_probability=0.99,
+        track="discord",
+        speaker_label="DISCORD",
+        inference_latency_ms=140.0,
+    )
+    dash.add_transcript(seg_ar_spk)
+    assert len(dash._all_cards) == 0
+
+    # 3. Pure Arabic script even if detected_language not marked as 'ar'
+    seg_ar_script = TranscriptSegment(
+        text="صباح الخير جميعا",
+        detected_language="unknown",
+        language_probability=0.5,
+        track="you",
+        speaker_label="YOU",
+        inference_latency_ms=160.0,
+    )
+    dash.add_transcript(seg_ar_script)
+    assert len(dash._all_cards) == 0
+
+    # 4. English segment should be added normally
+    seg_en = TranscriptSegment(
+        text="Good morning everyone.",
+        detected_language="en",
+        language_probability=0.99,
+        track="you",
+        speaker_label="YOU",
+        inference_latency_ms=180.0,
+    )
+    dash.add_transcript(seg_en)
+    assert len(dash._all_cards) == 1
+    assert "Good morning everyone." in dash._latest_you_card.segment.text
+
+
 

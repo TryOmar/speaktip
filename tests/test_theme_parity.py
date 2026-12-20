@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication
 
 from src.gui.main_window import MainWindow
@@ -24,7 +24,11 @@ from src.gui.theme import (
     theme_manager,
 )
 from src.gui.views.analytics_view import AnalyticsView
+from src.gui.views.journal_view import JournalView
+from src.gui.views.settings_view import SettingsView
 from src.gui.widgets.cmd_k_modal import CmdKModal
+from src.gui.widgets.compact_hud import CompactHudBar
+from src.journal import JournalWriter
 
 
 @pytest.fixture(scope="session")
@@ -181,5 +185,129 @@ def test_main_window_theme_toggle_propagation(qapp):
     dark_bg = QColor(DARK_PALETTE["BG_CARD"])
     assert window.view_analytics.plot_latency.backgroundBrush().color() == dark_bg
 
+    window.close()
+    window.deleteLater()
+
+
+def test_theme_manager_is_dark_theme():
+    """Verify ThemeManager.is_dark_theme reflects current_mode."""
+    theme_manager.current_mode = "dark"
+    assert theme_manager.is_dark_theme() is True
+    theme_manager.current_mode = "light"
+    assert theme_manager.is_dark_theme() is False
+    theme_manager.current_mode = "dark"
+
+
+def test_settings_view_theme_refresh(qapp):
+    """Verify SettingsView.refresh_theme handles dark and light mode without exceptions."""
+    view = SettingsView()
+    theme_manager.current_mode = "dark"
+    view.refresh_theme()
+    assert view.save_btn.icon() is not None
+
+    theme_manager.current_mode = "light"
+    view.refresh_theme()
+    assert view.save_btn.icon() is not None
+
+    theme_manager.current_mode = "dark"
+    view.refresh_theme()
+    view.deleteLater()
+
+
+def test_compact_hud_theme_refresh(qapp):
+    """Verify CompactHudBar.refresh_theme adapts style and labels."""
+    hud = CompactHudBar()
+    theme_manager.current_mode = "dark"
+    hud.refresh_theme()
+    assert "rgba(9, 13, 22, 0.95)" in hud.container.styleSheet()
+
+    theme_manager.current_mode = "light"
+    hud.refresh_theme()
+    assert "rgba(255, 255, 255, 0.98)" in hud.container.styleSheet()
+
+    theme_manager.current_mode = "dark"
+    hud.refresh_theme()
+    hud.deleteLater()
+
+
+def test_journal_view_theme_refresh(qapp):
+    """Verify JournalView.refresh_theme updates icons and palettes without exceptions."""
+    view = JournalView()
+    theme_manager.current_mode = "dark"
+    view.refresh_theme()
+    assert view.refresh_btn.icon() is not None
+
+    theme_manager.current_mode = "light"
+    view.refresh_theme()
+    assert view.refresh_btn.icon() is not None
+
+    theme_manager.current_mode = "dark"
+    view.refresh_theme()
+    view.deleteLater()
+
+
+def test_journal_writer_atomic_save_and_corruption_resilience(tmp_path):
+    """Verify JournalWriter atomic write and recovery from corrupt JSON."""
+    writer = JournalWriter(logs_dir=tmp_path)
+    item = {"text": "Hello world", "corrected": "Hello, world."}
+
+    # 1. Normal save and reload
+    writer.save_starred([item])
+    loaded = writer.load_starred()
+    assert len(loaded) == 1
+    assert loaded[0]["text"] == "Hello world"
+
+    # 2. Corrupt JSON handling
+    writer.starred_file.write_text("{malformed: json", encoding="utf-8")
+    assert writer.load_starred() == []
+
+    # 3. Recovery via save
+    writer.add_starred(item)
+    assert writer.is_starred("Hello world") is True
+
+
+def test_waveform_meter_bidirectional_theme_conversion(qapp):
+    """Verify WaveformMeterWidget cleanly and repeatedly converts between Dark and Light mode."""
+    window = MainWindow()
+    waveform = window.view_dashboard.waveform
+
+    # 1. Start in Dark Mode
+    theme_manager.current_mode = "dark"
+    window.refresh_theme()
+    img_dark_1 = QImage(600, 164, QImage.Format.Format_ARGB32)
+    waveform.render(img_dark_1)
+    assert waveform._is_dark is True
+    # Center pixel should be dark background (#111722: R ~ 17, G ~ 23, B ~ 34)
+    pixel_dark_1 = img_dark_1.pixelColor(300, 40)
+    assert pixel_dark_1.red() < 50 and pixel_dark_1.green() < 50 and pixel_dark_1.blue() < 60
+
+    # 2. Toggle to Light Mode
+    window._toggle_theme()
+    assert theme_manager.current_mode == "light"
+    img_light = QImage(600, 164, QImage.Format.Format_ARGB32)
+    waveform.render(img_light)
+    assert waveform._is_dark is False
+    # Center pixel should be pure white / crisp light (#FFFFFF / #F8FAFC: R > 240, G > 240, B > 240)
+    pixel_light = img_light.pixelColor(300, 40)
+    assert pixel_light.red() > 240 and pixel_light.green() > 240 and pixel_light.blue() > 240
+
+    # 3. Toggle back to Dark Mode (must NOT get stuck in light mode)
+    window._toggle_theme()
+    assert theme_manager.current_mode == "dark"
+    img_dark_2 = QImage(600, 164, QImage.Format.Format_ARGB32)
+    waveform.render(img_dark_2)
+    assert waveform._is_dark is True
+    pixel_dark_2 = img_dark_2.pixelColor(300, 40)
+    assert pixel_dark_2.red() < 50 and pixel_dark_2.green() < 50 and pixel_dark_2.blue() < 60
+
+    # 4. Toggle to Light Mode again
+    window._toggle_theme()
+    assert theme_manager.current_mode == "light"
+    waveform.render(img_light)
+    assert waveform._is_dark is False
+
+    # 5. Restore to Dark Mode for other tests
+    theme_manager.current_mode = "dark"
+    window.refresh_theme()
     window.close()
     window.deleteLater()

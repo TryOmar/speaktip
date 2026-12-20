@@ -34,6 +34,7 @@ from src.gui.theme import (
     get_logo_pixmap,
     theme_manager,
 )
+from src.gui.widgets.theme_toggle_button import ThemeToggleButton
 
 if TYPE_CHECKING:
     from src.gui.main_window import MainWindow
@@ -84,17 +85,22 @@ class FramelessTitleBar(QFrame):
 
         layout.addStretch()
 
-        # 4. HUD Mini-Bar Trigger Button
+        # 4. HUD Mini-Bar Trigger Button (Hidden to remove titlebar clutter)
         self.hud_btn = QPushButton("HUD (ALT+H)")
         self.hud_btn.setObjectName("TopTitleBarButton")
         self.hud_btn.clicked.connect(self.main_window.toggle_compact_hud)
-        layout.addWidget(self.hud_btn)
+        self.hud_btn.hide()
 
         # 4b. Command Palette Hint Button
         self.cmd_k_btn = QPushButton("COMMANDS (CTRL+K)")
         self.cmd_k_btn.setObjectName("TopTitleBarButton")
         self.cmd_k_btn.clicked.connect(self.main_window.open_command_palette)
         layout.addWidget(self.cmd_k_btn)
+
+        # 4c. Top Titlebar Compact Theme Toggle Switch
+        self.btn_theme = ThemeToggleButton(self, compact=True)
+        self.btn_theme.clicked.connect(self.main_window._toggle_theme)
+        layout.addWidget(self.btn_theme)
 
         # 5. Window Controls
         self.btn_min = QPushButton()
@@ -162,6 +168,8 @@ class FramelessTitleBar(QFrame):
         max_icon = "fa5s.clone" if self.main_window.isMaximized() else "fa5s.square"
         self.btn_max.setIcon(get_icon(max_icon, color=text_sec, scale_factor=0.6))
         self.btn_close.setIcon(get_icon("fa5s.times", color=text_sec, scale_factor=0.8))
+        if hasattr(self, "btn_theme") and hasattr(self.btn_theme, "refresh_theme"):
+            self.btn_theme.refresh_theme()
         is_paused = getattr(self.main_window, "_is_paused", False)
         self._on_status_changed(is_paused)
 

@@ -29,6 +29,15 @@ class AudioConfig(BaseModel):
     soft_cut_sec: float = 7.0
     pre_roll_ms: int = 400
     max_segment_sec: int = 10
+    enable_speaker_loopback: bool = False
+    enable_aec: bool = False
+    aec_engine: str = "webrtc_aec3"
+    aec_aggressiveness: str = "moderate"
+    double_talk_sensitivity: float = 0.50
+    nlp_aggressiveness: str = "moderate"
+    coaching_mode: str = "coach_you_only"
+    mic_device_index: Optional[int] = None
+    loopback_device_index: Optional[int] = None
 
 
 class STTConfig(BaseModel):
@@ -52,6 +61,7 @@ class CoachConfig(BaseModel):
     min_english_words: int = 3
     max_sentence_words: int = 18
     notification_cooldown_sec: int = 15
+    coaching_mode: str = "coach_you_only"
 
 
 class UIConfig(BaseModel):

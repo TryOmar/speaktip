@@ -12,10 +12,12 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 import numpy as np
 from pydantic import BaseModel
+
+TrackId = Literal["you", "discord"]
 
 
 @dataclass
@@ -26,10 +28,30 @@ class AudioSegment:
         pcm_data: 1-D float32 numpy array normalized to [-1.0, 1.0] @ 16 kHz mono.
         duration_sec: Duration of the audio segment in seconds.
         timestamp: Wall-clock time when the segment was captured.
+        source: Legacy audio source tag ("mic", "speaker", "cleaned_mic").
+        track: Strict dual-channel attribution tag ("you" or "discord").
+        speaker_label: Display label ("YOU" or "DISCORD").
+        aec_applied: Whether acoustic echo cancellation was applied to this segment.
     """
 
     pcm_data: np.ndarray
     duration_sec: float
+    timestamp: datetime = field(default_factory=datetime.now)
+    source: Literal["mic", "speaker", "cleaned_mic"] = "mic"
+    track: TrackId = "you"
+    speaker_label: str = "YOU"
+    source_app: str = "Microphone"
+    aec_applied: bool = False
+    is_partial: bool = False
+
+
+@dataclass
+class PartialTranscriptSegment:
+    """Emitted by TranscriberWorker for real-time word-by-word streaming preview."""
+
+    track: TrackId
+    speaker_label: str
+    text: str
     timestamp: datetime = field(default_factory=datetime.now)
 
 
@@ -38,13 +60,37 @@ class AudioLevelSample:
     """Emitted by AudioCaptureWorker audio callback for real-time waveform visualization.
 
     Attributes:
-        rms: Root Mean Square audio energy [0.0 - 1.0].
-        vad_probability: Silero VAD speech confidence [0.0 - 1.0].
+        rms: Root Mean Square audio energy [0.0 - 1.0] for near-end user mic.
+        vad_probability: Silero VAD speech confidence [0.0 - 1.0] for near-end user mic.
         timestamp: Wall-clock capture timestamp.
+        discord_rms: Root Mean Square audio energy [0.0 - 1.0] for far-end speaker loopback.
+        discord_vad_probability: Silero VAD speech confidence for far-end speaker loopback.
+        erle_db: Echo Return Loss Enhancement (dB) achieved by AEC filter.
+        aec_active: Whether AEC filter is actively canceling speaker bleed.
     """
 
     rms: float
     vad_probability: float
+    timestamp: datetime = field(default_factory=datetime.now)
+    discord_rms: float = 0.0
+    discord_vad_probability: float = 0.0
+    erle_db: float = 0.0
+    aec_active: bool = False
+    raw_mic_rms: float = 0.0
+    bleed_gate_closed: bool = False
+    active_speaker_label: str = "SPEAKER"
+    is_double_talk: bool = False
+
+
+@dataclass
+class DualAudioTelemetry:
+    """Real-time multi-channel acoustic energy and AEC suppression metrics."""
+
+    mic_raw_rms: float
+    mic_cleaned_rms: float
+    speaker_loopback_rms: float
+    echo_return_loss_enhancement_db: float
+    estimated_delay_ms: float
     timestamp: datetime = field(default_factory=datetime.now)
 
 
@@ -58,6 +104,11 @@ class TranscriptSegment:
         language_probability: Whisper's confidence in the detected language [0.0-1.0].
         inference_latency_ms: Time taken for the Whisper inference call in milliseconds.
         timestamp: Wall-clock time of the original audio capture.
+        utterance_id: Unique 10-char hex identifier.
+        is_starred: Bookmark state.
+        source: Legacy speaker attribution ("user" or "speaker").
+        track: Strict dual-channel attribution tag ("you" or "discord").
+        speaker_label: Display label ("YOU" or "DISCORD").
     """
 
     text: str
@@ -67,6 +118,10 @@ class TranscriptSegment:
     timestamp: datetime = field(default_factory=datetime.now)
     utterance_id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
     is_starred: bool = False
+    source: Literal["user", "speaker"] = "user"
+    track: TrackId = "you"
+    speaker_label: str = "YOU"
+    source_app: str = "Microphone"
 
 
 class CoachFeedback(BaseModel):
@@ -85,6 +140,8 @@ class CoachFeedback(BaseModel):
     reason: str
     better_native_alternative: str
     utterance_id: str = ""
+    track: TrackId = "you"
+    speaker_label: str = "YOU"
 
 
 @dataclass
@@ -103,6 +160,8 @@ class AITelemetryRecord:
     latency_ms: int = 0
     tokens_used: Optional[int] = None
     timestamp: float = field(default_factory=time.time)
+    track: TrackId = "you"
+    speaker_label: str = "YOU"
 
 
 @dataclass

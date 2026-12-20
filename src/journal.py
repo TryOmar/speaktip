@@ -63,6 +63,8 @@ class JournalWriter:
         self._current_date: date | None = None
         self._file_path: Path | None = None
         self._corrections_header_written: bool = False
+        self._cache_mtime: float = -1.0
+        self._cached_starred: List[Dict[str, Any]] | None = None
 
     # -- internal helpers ---------------------------------------------------
 
@@ -101,12 +103,14 @@ class JournalWriter:
         with self._lock:
             path = self._ensure_file(segment.timestamp.date())
             time_str = segment.timestamp.strftime("%H:%M:%S")
+            speaker_tag = getattr(segment, "speaker_label", "YOU")
+            prefix = f"[{speaker_tag}] " if speaker_tag != "YOU" else ""
             row = (
                 f"| {time_str} "
                 f"| {segment.detected_language} "
                 f"| {segment.language_probability:.2f} "
                 f"| {segment.inference_latency_ms:.0f} "
-                f"| {segment.text} |\n"
+                f"| {prefix}{segment.text} |\n"
             )
             self._append(path, row)
 
@@ -125,9 +129,11 @@ class JournalWriter:
                 self._corrections_header_written = True
 
             time_str = segment.timestamp.strftime("%H:%M:%S")
+            speaker_tag = getattr(feedback, "speaker_label", getattr(segment, "speaker_label", "YOU"))
+            prefix = f"[{speaker_tag}] " if speaker_tag != "YOU" else ""
             row = (
                 f"| {time_str} "
-                f"| {feedback.original} "
+                f"| {prefix}{feedback.original} "
                 f"| {feedback.corrected} "
                 f"| {feedback.better_native_alternative} "
                 f"| {feedback.reason} |\n"
@@ -142,12 +148,18 @@ class JournalWriter:
         return self._logs_dir / "starred_corrections.json"
 
     def load_starred(self) -> List[Dict[str, Any]]:
-        """Load and return deduplicated starred items from JSON."""
+        """Load and return deduplicated starred items from JSON with caching."""
         with self._lock:
             self._logs_dir.mkdir(parents=True, exist_ok=True)
             if not self.starred_file.exists():
+                self._cache_mtime = -1.0
+                self._cached_starred = []
                 return []
             try:
+                current_mtime = self.starred_file.stat().st_mtime
+                if current_mtime == self._cache_mtime and self._cached_starred is not None:
+                    return [dict(it) for it in self._cached_starred]
+
                 raw_data = json.loads(self.starred_file.read_text(encoding="utf-8"))
                 if not isinstance(raw_data, list):
                     return []
@@ -178,16 +190,23 @@ class JournalWriter:
                 except Exception:
                     pass
 
+            self._cache_mtime = self.starred_file.stat().st_mtime if self.starred_file.exists() else -1.0
+            self._cached_starred = [dict(it) for it in deduped]
             return deduped
 
     def save_starred(self, items: List[Dict[str, Any]]) -> None:
-        """Save a list of starred items directly to disk."""
+        """Save a list of starred items atomically directly to disk and update cache."""
         with self._lock:
             self._logs_dir.mkdir(parents=True, exist_ok=True)
-            self.starred_file.write_text(
-                json.dumps(items, indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
+            temp_file = self.starred_file.with_suffix(".tmp")
+            data_str = json.dumps(items, indent=2, ensure_ascii=False)
+            try:
+                temp_file.write_text(data_str, encoding="utf-8")
+                temp_file.replace(self.starred_file)
+            except Exception:
+                self.starred_file.write_text(data_str, encoding="utf-8")
+            self._cache_mtime = self.starred_file.stat().st_mtime if self.starred_file.exists() else -1.0
+            self._cached_starred = [dict(it) for it in items]
 
     def add_starred(self, item: Dict[str, Any]) -> bool:
         """Add an item to starred corrections without creating duplicates.

@@ -24,6 +24,9 @@ class CoachSignalBridge(QObject):
     # Real-time microphone audio level: (rms: float, vad_probability: float)
     audio_level_updated = Signal(float, float)
 
+    # Real-time dual-track audio telemetry: (sample: AudioLevelSample)
+    dual_audio_level_updated = Signal(object)
+
     # Transcribed utterance from Whisper
     transcript_received = Signal(object)  # TranscriptSegment
 
@@ -41,6 +44,12 @@ class CoachSignalBridge(QObject):
 
     # AI request record logged signal (emits AITelemetryRecord or dict payload)
     ai_record_logged = Signal(object)
+
+    # Real-time word-by-word streaming partial preview: (segment: PartialTranscriptSegment)
+    partial_transcript_ready = Signal(object)
+
+    # Dynamic runtime configuration update broadcast: (cfg_dict: dict)
+    config_updated = Signal(dict)
 
     # Request live Whisper model reload: (model_name: str)
     model_reload_requested = Signal(str)

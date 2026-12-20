@@ -36,6 +36,10 @@ DARK_PALETTE: Dict[str, str] = {
     "DIFF_DEL_TEXT": "#F87171",
     "DIFF_INS_BG": "#133829",
     "DIFF_INS_TEXT": "#34D399",
+    "BG_YOU_HERO": "#191528",
+    "BORDER_YOU_HERO": "#4C3882",
+    "BG_SPK_COMPACT": "#0D131F",
+    "BORDER_SPK_COMPACT": "#1E293B",
 }
 
 LIGHT_PALETTE: Dict[str, str] = {
@@ -61,6 +65,10 @@ LIGHT_PALETTE: Dict[str, str] = {
     "DIFF_DEL_TEXT": "#B91C1C",
     "DIFF_INS_BG": "#D1FAE5",
     "DIFF_INS_TEXT": "#047857",
+    "BG_YOU_HERO": "#F5F3FF",
+    "BORDER_YOU_HERO": "#DDD6FE",
+    "BG_SPK_COMPACT": "#F1F5F9",
+    "BORDER_SPK_COMPACT": "#E2E8F0",
 }
 
 # Typography Family Constants
@@ -421,6 +429,12 @@ QFrame#AudioMeterBar {
     max-height: 38px;
 }
 
+/* ── Studio Dual-Lane Soundwave Monitor ── */
+QFrame#WaveformMeterWidget {
+    background: transparent;
+    border: none;
+}
+
 /* ── Buttons ── */
 QPushButton#PrimaryButton {
     background-color: {{ACCENT_PRIMARY}};
@@ -450,23 +464,89 @@ QPushButton#SecondaryButton:hover {
     background-color: {{BG_CARD_HOVER}};
 }
 
+QPushButton#SecondaryButton:checked {
+    background-color: #8B5CF6;
+    color: #FFFFFF;
+    border: 1px solid #7C3AED;
+}
+
+/* ── Activity Feed Segmented Filter Pills ── */
+QPushButton#TimelineFilterBtn {
+    background-color: {{BG_PILL}};
+    color: {{TEXT_SECONDARY}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 0px 14px;
+    min-height: 32px;
+    max-height: 32px;
+    outline: none;
+}
+
+QPushButton#TimelineFilterBtn:hover {
+    background-color: {{BG_CARD_HOVER}};
+    color: {{TEXT_PRIMARY}};
+}
+
+QPushButton#TimelineFilterBtn:checked {
+    background-color: #8B5CF6;
+    color: #FFFFFF;
+    border: 1px solid #7C3AED;
+}
+
+QPushButton#TimelineFilterBtn:checked:hover {
+    background-color: #7C3AED;
+    color: #FFFFFF;
+    border: 1px solid #7C3AED;
+}
+
 /* ── Timeline Cards & Drawers ── */
 QFrame#TimelineRowCard {
     background-color: {{BG_CARD}};
     border: 1px solid {{BORDER_CARD}};
     border-radius: 10px;
-    padding: 14px 16px;
+    padding: 0px;
 }
 
-QFrame#TimelineRowCard:hover {
-    background-color: {{BG_CARD_HOVER}};
-}
-
-QFrame#TimelineRowCard[hasError="true"] {
-    background-color: {{BG_CARD}};
-    border: 1px solid {{BORDER_CARD}};
-    border-left: 3px solid #F59E0B;
+/* [YOU] Hero Spotlight Card (Elevated purple tint + 48px left indent) */
+QFrame#TimelineRowCard[trackType="you"] {
+    background-color: {{BG_YOU_HERO}};
+    border: 1px solid {{BORDER_YOU_HERO}};
     border-radius: 10px;
+    margin-left: 48px;
+    margin-right: 0px;
+}
+
+QFrame#TimelineRowCard[trackType="you"]:hover {
+    background-color: {{BG_CARD_HOVER}};
+    border-color: #8B5CF6;
+}
+
+QFrame#TimelineRowCard[trackType="you"][hasError="true"] {
+    background-color: {{BG_YOU_HERO}};
+    border: 1px solid {{BORDER_YOU_HERO}};
+    border-left: 4px solid #F59E0B;
+}
+
+/* [DISCORD / SPEAKER] Compact Context Strip (Subtle flat + 48px right indent) */
+QFrame#TimelineRowCard[trackType="speaker"] {
+    background-color: {{BG_SPK_COMPACT}};
+    border: 1px solid {{BORDER_SPK_COMPACT}};
+    border-radius: 8px;
+    margin-left: 0px;
+    margin-right: 48px;
+}
+
+QFrame#TimelineRowCard[trackType="speaker"]:hover {
+    background-color: {{BG_CARD_HOVER}};
+    border-color: {{BORDER_HERO}};
+}
+
+QFrame#TimelineRowCard[trackType="speaker"][hasError="true"] {
+    background-color: {{BG_SPK_COMPACT}};
+    border: 1px solid {{BORDER_SPK_COMPACT}};
+    border-left: 2px solid #F59E0B;
 }
 
 QFrame#CoachDrawer {
@@ -481,6 +561,50 @@ QFrame#CorrectionCard {
     border: 1px solid {{BORDER_CARD}};
     border-radius: 10px;
     padding: 14px;
+}
+
+/* ── Journal View SaaS Components ── */
+QFrame#JournalStatCard, QFrame#JournalInsightCard {
+    background-color: {{BG_CARD}};
+    border: 1px solid {{BORDER_CARD}};
+    border-radius: 10px;
+}
+
+QFrame#JournalStatCard:hover, QFrame#JournalInsightCard:hover {
+    background-color: {{BG_CARD_HOVER}};
+    border-color: {{BORDER_HERO}};
+}
+
+QFrame#JournalDateGroup {
+    background-color: {{BG_CARD}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 8px;
+}
+
+QFrame#JournalDateGroup:hover {
+    border-color: {{BORDER_HERO}};
+}
+
+QPushButton#FilterPillButton {
+    background-color: {{BG_CARD}};
+    color: {{TEXT_SECONDARY}};
+    border: 1px solid {{BORDER_SUBTLE}};
+    border-radius: 14px;
+    padding: 2px 14px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+QPushButton#FilterPillButton:hover {
+    background-color: {{BG_CARD_HOVER}};
+    color: {{TEXT_PRIMARY}};
+    border-color: {{BORDER_HERO}};
+}
+
+QPushButton#FilterPillButton:checked {
+    background-color: {{ACCENT_PRIMARY}};
+    color: #FFFFFF;
+    border: 1px solid {{ACCENT_PRIMARY}};
 }
 
 /* ── Text Labels ── */
@@ -677,6 +801,10 @@ class ThemeManager:
         """Return the active palette dictionary."""
         return DARK_PALETTE if self.current_mode == "dark" else LIGHT_PALETTE
 
+    def is_dark_theme(self) -> bool:
+        """Return True if currently in Dark mode, False otherwise."""
+        return self.current_mode == "dark"
+
     def get_token(self, key: str) -> str:
         """Retrieve token hex code from active palette, with dark fallback."""
         pal = self.get_palette()
@@ -808,8 +936,16 @@ def get_icon(name: str, color_key: str = "TEXT_SECONDARY", scale_factor: float =
         target_color = color if color is not None else color_key
         pal = theme_manager.get_palette()
         resolved_color = pal.get(target_color, target_color)
+
+        # Normalize common fontawesome alias typos (fa5r -> fa5, fa6r -> fa6)
+        normalized_name = name
+        if normalized_name.startswith("fa5r."):
+            normalized_name = "fa5." + normalized_name[5:]
+        elif normalized_name.startswith("fa6r."):
+            normalized_name = "fa6." + normalized_name[5:]
+
         try:
-            return qta.icon(name, color=resolved_color, scale_factor=scale_factor)
+            return qta.icon(normalized_name, color=resolved_color, scale_factor=scale_factor)
         except Exception:
             fallbacks = {
                 "mdi6.waveform": "fa5s.wave-square",
@@ -824,8 +960,11 @@ def get_icon(name: str, color_key: str = "TEXT_SECONDARY", scale_factor: float =
                 "mdi6.weather-sunny": "fa5s.sun",
                 "mdi6.weather-night": "fa5s.moon",
                 "mdi6.open-in-new": "fa5s.external-link-alt",
+                "fa5r.star": "fa5.star",
+                "fa6r.star": "fa6.star",
+                "fa.star-o": "fa5.star",
             }
-            fb_name = fallbacks.get(name, "fa5s.circle")
+            fb_name = fallbacks.get(name, fallbacks.get(normalized_name, "fa5s.circle"))
             return qta.icon(fb_name, color=resolved_color, scale_factor=scale_factor)
     except Exception:
         from PySide6.QtGui import QIcon

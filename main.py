@@ -21,7 +21,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Deque
+from typing import Any, Deque
 
 # Force UTF-8 encoding for stdout/stderr on Windows
 if sys.platform == "win32":
@@ -36,7 +36,13 @@ import torch
 from src.audio_capture import AudioCaptureWorker
 from src.coach_engine import CoachWorker
 from src.config_loader import load_config
-from src.contracts import AudioSegment, CoachFeedback, SystemTelemetry, TranscriptSegment
+from src.contracts import (
+    AudioLevelSample,
+    AudioSegment,
+    CoachFeedback,
+    SystemTelemetry,
+    TranscriptSegment,
+)
 from src.gui.bridge import bridge
 from src.gui.main_window import MainWindow
 from src.gui.sound_cue import play_mistake_chime
@@ -151,6 +157,8 @@ def main() -> int:
 
     # Concurrency primitives
     audio_queue: queue.Queue[AudioSegment] = queue.Queue(maxsize=50)
+    discord_audio_queue: queue.Queue[AudioSegment] = queue.Queue(maxsize=50)
+    partial_audio_queue: queue.Queue[AudioSegment] = queue.Queue(maxsize=4)
     transcript_queue: queue.Queue[TranscriptSegment] = queue.Queue(maxsize=50)
     stop_event = threading.Event()
     pause_event = threading.Event()
@@ -164,8 +172,12 @@ def main() -> int:
     telemetry = TelemetryCollector()
 
     # Signal Bridge Callbacks
-    def on_audio_sample(rms: float, vad_prob: float) -> None:
-        bridge.audio_level_updated.emit(rms, vad_prob)
+    def on_audio_sample(arg1: Any, arg2: Any = None) -> None:
+        if isinstance(arg1, AudioLevelSample):
+            bridge.audio_level_updated.emit(arg1.rms, arg1.vad_probability)
+            bridge.dual_audio_level_updated.emit(arg1)
+        elif arg2 is not None:
+            bridge.audio_level_updated.emit(float(arg1), float(arg2))
 
     def on_transcript(seg: TranscriptSegment) -> None:
         telemetry.record_transcript(seg)
@@ -192,59 +204,44 @@ def main() -> int:
 
     bridge.status_changed.connect(on_status_changed)
 
-    # Initialize workers
-    logger.info("Initializing background workers...")
-    audio_worker = AudioCaptureWorker(
-        audio_queue=audio_queue,
-        stop_event=stop_event,
-        pause_event=pause_event,
-        cfg=cfg.audio,
-        on_level_sample=on_audio_sample,
-    )
-
-    transcriber_worker = TranscriberWorker(
-        audio_queue=audio_queue,
-        transcript_queue=transcript_queue,
-        stop_event=stop_event,
-        cfg=cfg.stt,
-        on_transcript=on_transcript,
-    )
-
-    coach_worker = CoachWorker(
-        transcript_queue=transcript_queue,
-        stop_event=stop_event,
-        cfg=cfg.coach,
-        notifier=notifier,
-        journal=journal,
-        groq_api_key=cfg.groq_api_key,
-        on_feedback=on_feedback,
-        on_telemetry_record=bridge.telemetry_record_emitted.emit,
-    )
-
-    # Connect worker control signals
-    bridge.model_reload_requested.connect(transcriber_worker.reload_model)
-
-    def on_vad_update(thresh: float, silence_ms: int) -> None:
-        cfg.audio.vad_threshold = thresh
-        cfg.audio.silence_duration_ms = silence_ms
-        audio_worker.update_config(cfg.audio)
-
-    bridge.vad_update_requested.connect(on_vad_update)
-
-    # Start worker threads
-    logger.info("Starting AudioCaptureWorker...")
-    audio_worker.start()
-
-    logger.info("Starting TranscriberWorker (CUDA)...")
-    transcriber_worker.start()
-
-    logger.info("Starting CoachWorker...")
-    coach_worker.start()
-
-    logger.info("All pipeline workers active and listening!")
-
     # Headless / Test-duration fallback mode
     if args.headless or args.test_duration:
+        logger.info("Initializing background workers (headless)...")
+        audio_worker = AudioCaptureWorker(
+            audio_queue=audio_queue,
+            stop_event=stop_event,
+            pause_event=pause_event,
+            cfg=cfg.audio,
+            on_level_sample=on_audio_sample,
+            discord_audio_queue=discord_audio_queue,
+            partial_audio_queue=partial_audio_queue,
+        )
+
+        transcriber_worker = TranscriberWorker(
+            audio_queue=audio_queue,
+            transcript_queue=transcript_queue,
+            stop_event=stop_event,
+            cfg=cfg.stt,
+            on_transcript=on_transcript,
+            discord_audio_queue=discord_audio_queue,
+            partial_audio_queue=partial_audio_queue,
+        )
+
+        coach_worker = CoachWorker(
+            transcript_queue=transcript_queue,
+            stop_event=stop_event,
+            cfg=cfg.coach,
+            notifier=notifier,
+            journal=journal,
+            groq_api_key=cfg.groq_api_key,
+            on_feedback=on_feedback,
+            on_telemetry_record=bridge.telemetry_record_emitted.emit,
+        )
+
+        audio_worker.start()
+        transcriber_worker.start()
+        coach_worker.start()
+
         def handle_signal(sig, frame):
             logger.info("Shutdown signal received (%s). Stopping all workers...", sig)
             stop_event.set()
@@ -281,16 +278,7 @@ def main() -> int:
 
     main_win = MainWindow()
 
-    # Telemetry Polling Timer (every 2000 ms)
-    telem_timer = QTimer()
-    def emit_telemetry() -> None:
-        metrics = telemetry.collect()
-        bridge.telemetry_updated.emit(metrics)
-
-    telem_timer.timeout.connect(emit_telemetry)
-    telem_timer.start(2000)
-
-    # Show Window or Start Minimized to Tray
+    # Show Window immediately so user gets instant visual feedback
     if args.minimized:
         logger.info("Starting minimized to Windows system tray.")
         main_win.hide()
@@ -303,6 +291,89 @@ def main() -> int:
             )
     else:
         main_win.show()
+        main_win.raise_()
+        main_win.activateWindow()
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                hwnd = int(main_win.winId())
+                ctypes.windll.user32.SetForegroundWindow(hwnd)
+            except Exception:
+                pass
+
+    # Process pending events so the window paints immediately
+    app.processEvents()
+
+    # Telemetry Polling Timer (every 2000 ms)
+    telem_timer = QTimer()
+    def emit_telemetry() -> None:
+        metrics = telemetry.collect()
+        bridge.telemetry_updated.emit(metrics)
+
+    telem_timer.timeout.connect(emit_telemetry)
+    telem_timer.start(2000)
+
+    # Initialize workers while GUI is already visible
+    logger.info("Initializing background workers...")
+    audio_worker = AudioCaptureWorker(
+        audio_queue=audio_queue,
+        stop_event=stop_event,
+        pause_event=pause_event,
+        cfg=cfg.audio,
+        on_level_sample=on_audio_sample,
+        discord_audio_queue=discord_audio_queue,
+        partial_audio_queue=partial_audio_queue,
+    )
+
+    transcriber_worker = TranscriberWorker(
+        audio_queue=audio_queue,
+        transcript_queue=transcript_queue,
+        stop_event=stop_event,
+        cfg=cfg.stt,
+        on_transcript=on_transcript,
+        discord_audio_queue=discord_audio_queue,
+        partial_audio_queue=partial_audio_queue,
+    )
+
+    coach_worker = CoachWorker(
+        transcript_queue=transcript_queue,
+        stop_event=stop_event,
+        cfg=cfg.coach,
+        notifier=notifier,
+        journal=journal,
+        groq_api_key=cfg.groq_api_key,
+        on_feedback=on_feedback,
+        on_telemetry_record=bridge.telemetry_record_emitted.emit,
+    )
+
+    # Connect worker control signals
+    bridge.model_reload_requested.connect(transcriber_worker.reload_model)
+
+    def on_vad_update(thresh: float, silence_ms: int) -> None:
+        cfg.audio.vad_threshold = thresh
+        cfg.audio.silence_duration_ms = silence_ms
+        audio_worker.update_config(cfg.audio)
+
+    bridge.vad_update_requested.connect(on_vad_update)
+
+    def on_config_updated(cfg_dict: dict) -> None:
+        logger.info("Configuration dynamically updated from GUI.")
+        audio_worker.update_config(cfg_dict)
+        coach_worker.update_config(cfg_dict)
+
+    bridge.config_updated.connect(on_config_updated)
+
+    # Start worker threads
+    logger.info("Starting AudioCaptureWorker...")
+    audio_worker.start()
+
+    logger.info("Starting TranscriberWorker (CUDA)...")
+    transcriber_worker.start()
+
+    logger.info("Starting CoachWorker...")
+    coach_worker.start()
+
+    logger.info("All pipeline workers active and listening!")
 
     # Handle clean termination when Qt quits
     def cleanup():

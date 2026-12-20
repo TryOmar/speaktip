@@ -284,6 +284,53 @@ class CompactHudBar(QWidget):
         self.setFixedSize(380, 44)
         self.container.setGeometry(0, 0, 380, 44)
 
+    def refresh_theme(self) -> None:
+        """Update floating HUD colors for active dark or light theme."""
+        from src.gui.theme import theme_manager
+        pal = theme_manager.get_palette()
+        is_dark = theme_manager.is_dark_theme()
+
+        bg_col = "rgba(9, 13, 22, 0.95)" if is_dark else "rgba(255, 255, 255, 0.98)"
+        border_col = "rgba(255, 255, 255, 0.12)" if is_dark else "rgba(0, 0, 0, 0.12)"
+        btn_bg = pal.get("BG_PILL", "#172033")
+        btn_hover = pal.get("BG_CARD_HOVER", "#1E293B")
+        txt_primary = pal.get("TEXT_PRIMARY", "#F8FAFC")
+        txt_sec = pal.get("TEXT_SECONDARY", "#94A3B8")
+        accent = pal.get("ACCENT_PRIMARY", "#4F46E5")
+        border_subtle = pal.get("BORDER_SUBTLE", "#1E293B")
+
+        self.container.setStyleSheet(
+            f"""
+            QFrame#HudSurface {{
+                background-color: {bg_col};
+                border: 1px solid {border_col};
+                border-radius: 8px;
+            }}
+            """
+        )
+
+        ctrl_style = f"""
+            QPushButton {{
+                background-color: {btn_bg};
+                color: {txt_primary};
+                border: 1px solid {border_subtle};
+                border-radius: 4px;
+                padding: 0 8px;
+                font-family: {FONT_UI};
+                font-size: 11px;
+                font-weight: 600;
+            }}
+            QPushButton:hover {{
+                background-color: {btn_hover};
+                border-color: {accent};
+            }}
+        """
+        self.mute_btn.setStyleSheet(ctrl_style)
+        self.expand_btn.setStyleSheet(ctrl_style)
+        if not self._is_paused:
+            self.primary_label.setStyleSheet(f"color: {txt_sec}; font-family: {FONT_UI}; font-size: 12px; font-weight: 500;")
+        self.secondary_label.setStyleSheet(f"color: {pal.get('TEXT_MUTED', '#64748B')}; font-family: {FONT_UI}; font-size: 11px;")
+
     # ── Mouse Dragging & Magnetic Edge Snapping ──
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:

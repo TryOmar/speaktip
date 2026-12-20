@@ -6,28 +6,42 @@ Whisper inference via faster-whisper, applies hallucination guardrails,
 and pushes clean TranscriptSegment objects to transcript_queue.
 
 Supports runtime model hot-swap via reload_model() for tray-menu
-switching between model sizes (e.g. "small" ↔ "large-v3-turbo").
+switching between model sizes (e.g. "small" <-> "large-v3-turbo").
 """
 
 from __future__ import annotations
 
+import collections
+from datetime import datetime
+from difflib import SequenceMatcher
 import logging
 import queue
+import re
 import threading
 import time
-from typing import Callable, Optional
-from datetime import datetime
+from typing import Any, Callable, Optional
 
 from faster_whisper import WhisperModel
+import numpy as np
 
 from src.config_loader import STTConfig
-from src.contracts import AudioSegment, TranscriptSegment
+from src.contracts import AudioSegment, PartialTranscriptSegment, TranscriptSegment
+
+try:
+    from src.gui.bridge import bridge
+except Exception:
+    bridge = None
 
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Hallucination filter constants
 # ---------------------------------------------------------------------------
+
+SINGLE_WORD_HALLUCINATIONS: frozenset[str] = frozenset({
+    "hmm", "uh", "um", "ah", "you", "the", "and", "yeah", "toom"
+})
+SILENCE_HALLUCINATIONS: frozenset[str] = SINGLE_WORD_HALLUCINATIONS
 
 HALLUCINATION_STRINGS: frozenset[str] = frozenset({
     "Thank you.",
@@ -39,22 +53,99 @@ HALLUCINATION_STRINGS: frozenset[str] = frozenset({
     "like and subscribe",
     "thanks for watching",
     "thank you.",
+    "thank you",
+    "thank you very much",
+    "see you in the next video",
+    "subscribe to the channel",
 })
 
-NO_SPEECH_PROB_THRESHOLD: float = 0.6
+PROMPT_AND_SILENCE_HALLUCINATIONS: tuple[str, ...] = (
+    "clear conversation in english and egyptian arabic",
+    "clear conversation in english",
+    "thanks for watching",
+    "thank you for watching",
+    "see you in the next video",
+    "subscribe to the channel",
+    "subtitles by",
+    "amara.org",
+    "amaraorg",
+    "thank you very much",
+)
+
+NO_SPEECH_PROB_THRESHOLD: float = 0.55
 
 
-def is_hallucination(text: str) -> bool:
-    """Return True if *text* matches a known Whisper hallucination pattern."""
+def _prepare_audio(pcm_in: np.ndarray) -> np.ndarray:
+    """Pre-STT DC offset removal and peak normalization with noise guard."""
+    if len(pcm_in) == 0:
+        return np.empty(0, dtype=np.float32)
+    pcm = pcm_in - float(np.mean(pcm_in))
+    rms = float(np.sqrt(np.mean(pcm ** 2)))
+    if rms < 0.008:
+        return np.empty(0, dtype=np.float32)
+    if rms >= 0.012:
+        peak = float(np.max(np.abs(pcm)))
+        if 0.0 < peak < 0.70:
+            target_peak = 0.70  # -3.1 dBFS target
+            gain = min(3.5, target_peak / peak)  # Max +10.9 dB gain cap
+            pcm = pcm * gain
+    return pcm.astype(np.float32)
+
+
+def _is_hallucination(text: str, info: Any = None, rms: float = 0.0) -> bool:
+    """Return True if text matches known Whisper hallucinations, prompt echoes, or low-energy noise."""
     stripped = text.strip()
     if not stripped:
         return True
-    if stripped in HALLUCINATION_STRINGS:
+
+    # Punctuation-only string guard
+    if not any(c.isalnum() for c in stripped):
         return True
-    # Case-insensitive check for robustness
-    if stripped.lower() in {h.lower() for h in HALLUCINATION_STRINGS}:
+
+    # Check against known exact/case-insensitive hallucination strings (including Arabic)
+    if stripped in HALLUCINATION_STRINGS or stripped.lower() in {h.lower() for h in HALLUCINATION_STRINGS}:
         return True
+
+    text_clean = re.sub(r"[^a-z0-9\s]", "", text.lower()).strip()
+
+    # Discard any transcript if text_clean contains or matches known Whisper silence/prompt hallucinations
+    for phrase in PROMPT_AND_SILENCE_HALLUCINATIONS:
+        clean_phrase = re.sub(r"[^a-z0-9\s]", "", phrase.lower()).strip()
+        if clean_phrase and clean_phrase in text_clean:
+            return True
+        if phrase.lower() in text.lower():
+            return True
+
+    # Discard single-word filler/noise hallucinations
+    # ({"hmm", "uh", "um", "ah", "you", "the", "and", "yeah", "toom"})
+    # whenever rms < 0.020 or segment no_speech_prob > 0.45 or language_probability < 0.78
+    words = text_clean.split()
+    if len(words) == 1 and words[0] in SINGLE_WORD_HALLUCINATIONS:
+        no_speech_prob: Optional[float] = None
+        language_prob: Optional[float] = None
+        if info is not None:
+            if isinstance(info, dict):
+                no_speech_prob = info.get("no_speech_prob")
+                language_prob = info.get("language_probability")
+            else:
+                if hasattr(info, "no_speech_prob"):
+                    no_speech_prob = getattr(info, "no_speech_prob")
+                if hasattr(info, "language_probability"):
+                    language_prob = getattr(info, "language_probability")
+
+        if rms < 0.020:
+            return True
+        if no_speech_prob is not None and float(no_speech_prob) > 0.45:
+            return True
+        if language_prob is not None and float(language_prob) < 0.78:
+            return True
+
     return False
+
+
+def is_hallucination(text: str) -> bool:
+    """Return True if *text* matches a known Whisper hallucination pattern (backward compatibility)."""
+    return _is_hallucination(text)
 
 
 def is_repetition_loop(text: str) -> bool:
@@ -90,6 +181,55 @@ def strip_repetition_loop(text: str) -> str:
     return text
 
 
+class CrossTrackEchoDeduplicator:
+    """
+    Stage 3 Post-STT Defense:
+    Prevents any residual speaker bleed that slipped past VAD from being emitted
+    as a false [YOU] card if its words overlap with recent Track 2 speaker output.
+    """
+
+    def __init__(self, window_seconds: float = 10.0) -> None:
+        self.window_seconds = window_seconds
+        self._recent_speaker_utterances: collections.deque[tuple[datetime, str]] = (
+            collections.deque(maxlen=40)
+        )
+
+    @staticmethod
+    def _normalize(text: str) -> str:
+        return re.sub(r"[^a-z0-9\s]", "", text.lower()).strip()
+
+    def record_speaker_transcript(self, timestamp: Optional[datetime], text: Optional[str]) -> None:
+        if not text:
+            return
+        ts = timestamp or datetime.now()
+        norm = self._normalize(text)
+        if norm:
+            self._recent_speaker_utterances.append((ts, norm))
+
+    def is_echo_duplicate(self, you_timestamp: Optional[datetime], you_text: Optional[str]) -> bool:
+        if not you_text:
+            return True
+        you_norm = self._normalize(you_text)
+        if not you_norm:
+            return True
+
+        ts = you_timestamp or datetime.now()
+        you_words = set(you_norm.split())
+        for spk_time, spk_norm in self._recent_speaker_utterances:
+            if abs((ts - spk_time).total_seconds()) <= self.window_seconds:
+                # 1. Substring check (e.g., mic picked up part of the video sentence)
+                if len(you_norm) >= 6 and (you_norm in spk_norm or spk_norm in you_norm):
+                    return True
+                # 2. SequenceMatcher ratio check
+                if SequenceMatcher(None, you_norm, spk_norm).ratio() >= 0.52:
+                    return True
+                # 3. Word-level containment check
+                spk_words = set(spk_norm.split())
+                if you_words and (len(you_words & spk_words) / len(you_words)) >= 0.60:
+                    return True
+        return False
+
+
 # ---------------------------------------------------------------------------
 # TranscriberWorker
 # ---------------------------------------------------------------------------
@@ -111,13 +251,21 @@ class TranscriberWorker(threading.Thread):
         stop_event: threading.Event,
         cfg: STTConfig,
         on_transcript: Optional[Callable[[TranscriptSegment], None]] = None,
+        discord_audio_queue: Optional[queue.Queue[AudioSegment]] = None,
+        partial_audio_queue: Optional[queue.Queue[AudioSegment]] = None,
+        on_partial_transcript: Optional[Callable[[PartialTranscriptSegment], None]] = None,
     ) -> None:
         super().__init__(daemon=True, name="TranscriberWorker")
         self.audio_queue = audio_queue
+        self.discord_audio_queue = discord_audio_queue
+        self.partial_audio_queue = partial_audio_queue
         self.transcript_queue = transcript_queue
         self.stop_event = stop_event
         self.cfg = cfg
         self.on_transcript = on_transcript
+        self.on_partial_transcript = on_partial_transcript
+        self._prefer_you_next: bool = True
+        self.echo_deduplicator = CrossTrackEchoDeduplicator(window_seconds=10.0)
 
         # Lock guards model access during hot-swap via reload_model()
         self._model_lock = threading.Lock()
@@ -150,7 +298,7 @@ class TranscriberWorker(threading.Thread):
         such as ``"small"`` and ``"large-v3-turbo"`` without restarting
         the worker.
         """
-        logger.info("Reload requested: %s → %s", self.cfg.model_size, new_size)
+        logger.info("Reload requested: %s -> %s", self.cfg.model_size, new_size)
         new_model = self._load_model(new_size)
         with self._model_lock:
             old_model = self._model
@@ -164,6 +312,69 @@ class TranscriberWorker(threading.Thread):
     # Transcription core
     # ------------------------------------------------------------------
 
+    def _transcribe_partial(self, audio_segment: AudioSegment) -> None:
+        """Fast decoding for real-time live preview (word-by-word streaming)."""
+        if len(audio_segment.pcm_data) == 0:
+            return
+        raw_pcm = audio_segment.pcm_data - float(np.mean(audio_segment.pcm_data))
+        rms = float(np.sqrt(np.mean(raw_pcm ** 2)))
+        if rms < 0.008:
+            return
+
+        pcm = _prepare_audio(audio_segment.pcm_data)
+        if len(pcm) == 0:
+            return
+
+        with self._model_lock:
+            segments, info = self._model.transcribe(
+                pcm,
+                beam_size=1,
+                without_timestamps=True,
+                condition_on_previous_text=False,
+                no_speech_threshold=0.55,
+                log_prob_threshold=-0.80,
+                compression_ratio_threshold=2.2,
+                initial_prompt=None,
+                vad_filter=False,
+            )
+            words = []
+            max_no_speech_prob: float = 0.0
+            for seg in segments:
+                if seg.no_speech_prob > max_no_speech_prob:
+                    max_no_speech_prob = seg.no_speech_prob
+                if seg.no_speech_prob > NO_SPEECH_PROB_THRESHOLD:
+                    continue
+                txt = seg.text.strip()
+                seg_info = {
+                    "no_speech_prob": seg.no_speech_prob,
+                    "language_probability": getattr(info, "language_probability", 1.0),
+                }
+                if txt and not _is_hallucination(txt, info=seg_info, rms=rms):
+                    words.append(txt)
+
+        partial_text = " ".join(words).strip()
+        summary_info = {
+            "no_speech_prob": max_no_speech_prob,
+            "language_probability": getattr(info, "language_probability", 1.0),
+        }
+        if partial_text and not _is_hallucination(partial_text, info=summary_info, rms=rms):
+            partial_obj = PartialTranscriptSegment(
+                track=audio_segment.track,
+                speaker_label=audio_segment.speaker_label,
+                text=partial_text,
+                timestamp=audio_segment.timestamp,
+            )
+            if self.on_partial_transcript is not None:
+                try:
+                    self.on_partial_transcript(partial_obj)
+                except Exception:
+                    pass
+            elif bridge is not None:
+                try:
+                    bridge.partial_transcript_ready.emit(partial_obj)
+                except Exception:
+                    pass
+
     def _transcribe(self, audio_segment: AudioSegment) -> TranscriptSegment | None:
         """Run inference on a single AudioSegment and return a TranscriptSegment.
 
@@ -171,10 +382,24 @@ class TranscriberWorker(threading.Thread):
         """
         t0 = time.perf_counter()
 
+        # Pre-STT Peak Normalization & DC Offset Removal
+        if len(audio_segment.pcm_data) == 0 or audio_segment.duration_sec < 0.45:
+            logger.debug("Skipping empty or undersized segment (%.2f s).", audio_segment.duration_sec)
+            return None
+        raw_pcm = audio_segment.pcm_data - float(np.mean(audio_segment.pcm_data))
+        rms = float(np.sqrt(np.mean(raw_pcm ** 2)))
+        if rms < 0.008:
+            logger.debug("RMS below noise floor (%.5f), skipping segment.", rms)
+            return None
+
+        pcm = _prepare_audio(audio_segment.pcm_data)
+        if len(pcm) == 0:
+            return None
+
         lang_mode = getattr(self.cfg, "language_mode", "en_ar_only")
         forced_lang = "en" if lang_mode == "en_only" else None
 
-        beam_size = getattr(self.cfg, "beam_size", 1)
+        beam_size = max(2, int(getattr(self.cfg, "beam_size", 2)))
         best_of = 1
         temperature = float(getattr(self.cfg, "temperature", 0.0))
         repetition_penalty = float(getattr(self.cfg, "repetition_penalty", 1.15))
@@ -182,16 +407,19 @@ class TranscriberWorker(threading.Thread):
 
         with self._model_lock:
             segments, info = self._model.transcribe(
-                audio_segment.pcm_data,
+                pcm,
                 language=forced_lang,
-                initial_prompt=self.cfg.initial_prompt,
+                initial_prompt=None,
                 beam_size=beam_size,
                 best_of=best_of,
                 temperature=temperature,
                 repetition_penalty=repetition_penalty,
                 no_repeat_ngram_size=no_repeat_ngram_size,
                 vad_filter=False,  # Silero VAD already handled upstream
-                condition_on_previous_text=False,  # Prevents hallucination loops in 24/7 operation
+                condition_on_previous_text=False,
+                no_speech_threshold=0.55,
+                log_prob_threshold=-0.80,
+                compression_ratio_threshold=2.2,
             )
 
             # Strict Language Whitelist: If en_ar_only and language is foreign, force re-decode to English
@@ -202,9 +430,9 @@ class TranscriberWorker(threading.Thread):
                     info.language_probability,
                 )
                 segments, info = self._model.transcribe(
-                    audio_segment.pcm_data,
+                    pcm,
                     language="en",
-                    initial_prompt=self.cfg.initial_prompt,
+                    initial_prompt=None,
                     beam_size=beam_size,
                     best_of=best_of,
                     temperature=temperature,
@@ -212,11 +440,18 @@ class TranscriberWorker(threading.Thread):
                     no_repeat_ngram_size=no_repeat_ngram_size,
                     vad_filter=False,
                     condition_on_previous_text=False,
+                    no_speech_threshold=0.55,
+                    log_prob_threshold=-0.80,
+                    compression_ratio_threshold=2.2,
                 )
 
             # Materialise the generator while we hold the lock
             valid_texts: list[str] = []
+            max_no_speech_prob: float = 0.0
             for seg in segments:
+                if seg.no_speech_prob > max_no_speech_prob:
+                    max_no_speech_prob = seg.no_speech_prob
+
                 # Guardrail 1: high no-speech probability
                 if seg.no_speech_prob > NO_SPEECH_PROB_THRESHOLD:
                     logger.debug(
@@ -226,9 +461,13 @@ class TranscriberWorker(threading.Thread):
                     )
                     continue
 
-                # Guardrail 2: known hallucination strings
-                if is_hallucination(seg.text):
-                    logger.debug("Skipping hallucination: %r", seg.text)
+                # Guardrail 2: hallucination filter
+                seg_info = {
+                    "no_speech_prob": seg.no_speech_prob,
+                    "language_probability": getattr(info, "language_probability", 1.0),
+                }
+                if _is_hallucination(seg.text, info=seg_info, rms=rms):
+                    logger.debug("Skipping hallucination segment: %r", seg.text)
                     continue
 
                 valid_texts.append(seg.text.strip())
@@ -245,12 +484,30 @@ class TranscriberWorker(threading.Thread):
             )
             return None
 
+        # Guardrail 3: filter joined text for prompt echoes, hallucinations, or single-word noise
+        summary_info = {
+            "no_speech_prob": max_no_speech_prob,
+            "language_probability": getattr(info, "language_probability", 1.0),
+        }
+        if _is_hallucination(joined, info=summary_info, rms=rms):
+            logger.debug(
+                "Discarded joined hallucination: %s (rms=%.4f, prob=%.2f)",
+                joined,
+                rms,
+                getattr(info, "language_probability", 1.0),
+            )
+            return None
+
         return TranscriptSegment(
             text=joined,
             detected_language=info.language,
             language_probability=info.language_probability,
             inference_latency_ms=latency_ms,
             timestamp=audio_segment.timestamp,
+            source="speaker" if getattr(audio_segment, "track", "you") == "discord" else "user",
+            track=getattr(audio_segment, "track", "you"),
+            speaker_label=getattr(audio_segment, "speaker_label", "YOU"),
+            source_app=getattr(audio_segment, "source_app", "Microphone"),
         )
 
     # ------------------------------------------------------------------
@@ -261,22 +518,102 @@ class TranscriberWorker(threading.Thread):
         """Main loop: pull audio, transcribe, push results."""
         logger.info("TranscriberWorker started.")
         while not self.stop_event.is_set():
-            try:
-                audio_seg: AudioSegment = self.audio_queue.get(timeout=1.0)
-            except queue.Empty:
-                continue
+            audio_seg: Optional[AudioSegment] = None
+
+            # Prioritize speaker queue first to register reference speech for deduplication
+            if self.discord_audio_queue is not None:
+                if not self.discord_audio_queue.empty():
+                    try:
+                        audio_seg = self.discord_audio_queue.get_nowait()
+                    except queue.Empty:
+                        audio_seg = None
+
+                if audio_seg is None and not self.audio_queue.empty():
+                    try:
+                        audio_seg = self.audio_queue.get_nowait()
+                    except queue.Empty:
+                        audio_seg = None
+
+                # If no final segments waiting, poll real-time partial audio snapshot
+                if audio_seg is None and self.partial_audio_queue is not None:
+                    try:
+                        partial_seg = self.partial_audio_queue.get_nowait()
+                        self._transcribe_partial(partial_seg)
+                        continue
+                    except queue.Empty:
+                        pass
+
+                if audio_seg is None:
+                    try:
+                        audio_seg = self.audio_queue.get(timeout=0.15)
+                    except queue.Empty:
+                        continue
+            else:
+                if audio_seg is None and not self.audio_queue.empty():
+                    try:
+                        audio_seg = self.audio_queue.get_nowait()
+                    except queue.Empty:
+                        audio_seg = None
+
+                if audio_seg is None and self.partial_audio_queue is not None:
+                    try:
+                        partial_seg = self.partial_audio_queue.get_nowait()
+                        self._transcribe_partial(partial_seg)
+                        continue
+                    except queue.Empty:
+                        pass
+
+                if audio_seg is None:
+                    try:
+                        audio_seg = self.audio_queue.get(timeout=0.2)
+                    except queue.Empty:
+                        continue
 
             try:
                 result = self._transcribe(audio_seg)
                 if result is not None:
+                    if result.track == "discord":
+                        self.echo_deduplicator.record_speaker_transcript(
+                            result.timestamp, result.text
+                        )
+                    elif result.track == "you":
+                        if self.echo_deduplicator.is_echo_duplicate(
+                            result.timestamp, result.text
+                        ):
+                            logger.info(
+                                "Dropped echo duplicate [YOU]: '%s' overlaps with recent speaker output",
+                                result.text,
+                            )
+                            continue
+
                     self.transcript_queue.put(result)
                     if self.on_transcript is not None:
                         try:
                             self.on_transcript(result)
                         except Exception:
                             logger.exception("on_transcript callback failed")
+
+                    # Clear live streaming ticker for this track
+                    clear_partial = PartialTranscriptSegment(
+                        track=result.track,
+                        speaker_label=result.speaker_label,
+                        text="",
+                        timestamp=result.timestamp,
+                    )
+                    if self.on_partial_transcript is not None:
+                        try:
+                            self.on_partial_transcript(clear_partial)
+                        except Exception:
+                            pass
+                    elif bridge is not None:
+                        try:
+                            bridge.partial_transcript_ready.emit(clear_partial)
+                        except Exception:
+                            pass
+
                     logger.info(
-                        "[%s p=%.2f %.0fms] %s",
+                        "[%s %s p=%.2f %.0fms] %s",
+                        result.speaker_label,
                         result.detected_language,
                         result.language_probability,
                         result.inference_latency_ms,

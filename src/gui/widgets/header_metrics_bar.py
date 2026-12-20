@@ -118,6 +118,40 @@ class HeaderMetricsBar(QFrame):
         layout.addWidget(self.pill_lat)
         self.pill_latency = self.pill_lat  # Backward compatibility alias
 
+        # 4. Coaching Mode Pill
+        self.pill_mode = QFrame()
+        self.pill_mode.setObjectName("MetricPill")
+        self.pill_mode.setFixedHeight(32)
+        pill_mode_lay = QHBoxLayout(self.pill_mode)
+        pill_mode_lay.setContentsMargins(10, 0, 10, 0)
+        pill_mode_lay.setSpacing(6)
+
+        self.icon_mode = QLabel()
+        self.icon_mode.setPixmap(get_icon("fa5s.user-shield", color="#8B5CF6", scale_factor=0.85).pixmap(14, 14))
+        pill_mode_lay.addWidget(self.icon_mode)
+
+        self.lbl_mode = QLabel("MODE: COACH MY VOICE")
+        self.lbl_mode.setStyleSheet(f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 600; color: #8B5CF6;")
+        pill_mode_lay.addWidget(self.lbl_mode)
+        layout.addWidget(self.pill_mode)
+
+        # 5. AEC Echo Cancellation Pill
+        self.pill_aec = QFrame()
+        self.pill_aec.setObjectName("MetricPill")
+        self.pill_aec.setFixedHeight(32)
+        pill_aec_lay = QHBoxLayout(self.pill_aec)
+        pill_aec_lay.setContentsMargins(10, 0, 10, 0)
+        pill_aec_lay.setSpacing(6)
+
+        self.icon_aec = QLabel()
+        self.icon_aec.setPixmap(get_icon("fa5s.shield-alt", color=STATUS_ACTIVE, scale_factor=0.85).pixmap(14, 14))
+        pill_aec_lay.addWidget(self.icon_aec)
+
+        self.lbl_aec = QLabel("AEC: ON")
+        self.lbl_aec.setStyleSheet(f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 600; color: {STATUS_ACTIVE};")
+        pill_aec_lay.addWidget(self.lbl_aec)
+        layout.addWidget(self.pill_aec)
+
     def set_status(self, is_paused: bool) -> None:
         """Update active status indicator dot."""
         self._is_paused = is_paused
@@ -147,3 +181,45 @@ class HeaderMetricsBar(QFrame):
         """Update rolling clean utterance fluency ratio."""
         self._flow_score = score
         self.lbl_flow.setText(f"FLOW SCORE  {score:.1f}%")
+
+    def update_coaching_mode(self, mode: str) -> None:
+        """Update active coaching mode readout and icon."""
+        mode_lower = (mode or "").lower()
+        if "both" in mode_lower:
+            text = "MODE: COACH BOTH"
+            color = "#06B6D4"
+            icon = "fa5s.user-friends"
+        elif "mic_only" in mode_lower or "off" in mode_lower:
+            text = "MODE: MIC ONLY"
+            color = "#F59E0B"
+            icon = "fa5s.microphone"
+        else:
+            text = "MODE: COACH MY VOICE"
+            color = "#8B5CF6"
+            icon = "fa5s.user-shield"
+
+        self.lbl_mode.setText(text)
+        self.lbl_mode.setStyleSheet(f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 600; color: {color};")
+        self.icon_mode.setPixmap(get_icon(icon, color=color, scale_factor=0.85).pixmap(14, 14))
+
+    def update_aec_status(self, enabled: bool) -> None:
+        """Update AEC echo cancellation active indicator."""
+        if enabled:
+            self.lbl_aec.setText("AEC: ON")
+            self.lbl_aec.setStyleSheet(f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 600; color: {STATUS_ACTIVE};")
+            self.icon_aec.setPixmap(get_icon("fa5s.shield-alt", color=STATUS_ACTIVE, scale_factor=0.85).pixmap(14, 14))
+        else:
+            self.lbl_aec.setText("AEC: OFF")
+            self.lbl_aec.setStyleSheet(f"font-family: {FONT_MONO}; font-size: 11px; font-weight: 600; color: #64748B;")
+            self.icon_aec.setPixmap(get_icon("fa5s.shield-alt", color="#64748B", scale_factor=0.85).pixmap(14, 14))
+
+    def update_config(self, cfg: dict) -> None:
+        """Sync header pills from application configuration dictionary."""
+        audio = cfg.get("audio", {})
+        if "coaching_mode" in audio:
+            self.update_coaching_mode(audio["coaching_mode"])
+        elif "coach" in cfg and "coaching_mode" in cfg["coach"]:
+            self.update_coaching_mode(cfg["coach"]["coaching_mode"])
+
+        if "enable_aec" in audio:
+            self.update_aec_status(bool(audio["enable_aec"]))

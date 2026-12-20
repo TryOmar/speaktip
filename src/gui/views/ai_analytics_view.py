@@ -95,13 +95,13 @@ class AIRequestRecord:
 def detect_execution_type(model_name: str, request_type: str = "LLM") -> str:
     """Classify model execution location as LOCAL or REMOTE."""
     name_lower = (model_name or "").lower()
-    if any(k in name_lower for k in ("groq", "cloud", "openai", "claude", "remote", "gpt", "deepseek-api")):
+    if any(k in name_lower for k in ("groq", "cloud", "openai", "claude", "remote", "gpt", "deepseek-api", "allam")):
         return "REMOTE"
     if any(k in name_lower for k in ("ollama", "local", "whisper", "ctranslate2", "gguf", "cuda", "cpu")):
         return "LOCAL"
     if request_type == "STT":
         return "LOCAL"
-    if "llama-3" in name_lower or "versatile" in name_lower:
+    if "llama-3" in name_lower or "versatile" in name_lower or "qwen/" in name_lower:
         return "REMOTE"
     return "LOCAL"
 

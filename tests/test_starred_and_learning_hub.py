@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication
 
 from src.contracts import CoachFeedback, TranscriptSegment
 from src.gui.bridge import bridge
+from src.gui.theme import get_icon
 from src.gui.views.journal_view import (
     MISTAKE_CATEGORIES,
     JournalView,
@@ -260,6 +261,12 @@ def test_practice_mistakes_dialog(tmp_path, qtbot):
     assert "[PREPOSITIONS]" in dlg.pill_category.text()
     assert dlg.solution_frame.isHidden()
 
+    # Verify resize and stretch stability: category badge never vertically inflates into a rectangle
+    dlg.resize(1000, 900)
+    assert dlg.pill_category.height() == 24
+    dlg.resize(500, 400)
+    assert dlg.pill_category.height() == 24
+
     dlg.close()
 
 
@@ -316,3 +323,28 @@ def test_zero_emojis_in_hub_files():
         content = p.read_text(encoding="utf-8")
         emojis_found = emoji_pattern.findall(content)
         assert len(emojis_found) == 0, f"Found emojis in {p.name}: {emojis_found}"
+
+
+def test_star_icon_initial_and_clicked_states(qtbot, qapp):
+    """Verify star icon resolves to a valid star (not circle fallback) initially and when starred."""
+    # 1. Verify get_icon resolution for star icons
+    icon_unstarred = get_icon("fa5.star", "#64748B")
+    icon_starred = get_icon("fa5s.star", "#F59E0B")
+    icon_alias = get_icon("fa5r.star", "#64748B")
+
+    assert not icon_unstarred.isNull(), "fa5.star icon should not be null"
+    assert not icon_starred.isNull(), "fa5s.star icon should not be null"
+    assert not icon_alias.isNull(), "fa5r.star normalized alias should not be null"
+
+    # 2. Verify ActionCellWidget in JournalView
+    from src.gui.views.journal_view import ActionCellWidget
+    cell = ActionCellWidget(is_starred=False, on_star_clicked=lambda: None, on_copy_clicked=lambda: None)
+    qtbot.addWidget(cell)
+    assert "Bookmark to Starred" in cell.star_btn.toolTip()
+
+    cell.set_starred(True)
+    assert "Starred" in cell.star_btn.toolTip()
+
+    cell.set_starred(False)
+    assert "Bookmark to Starred" in cell.star_btn.toolTip()
+

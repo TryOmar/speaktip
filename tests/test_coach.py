@@ -276,3 +276,45 @@ class TestPinpointFeedback:
         assert fb.error_span == "am agree"
         assert fb.corrected_span == "agree"
         assert fb.category == "Grammar"
+
+
+class TestGroqModelFallback:
+    """Verify CoachWorker automatically falls back to secondary Groq models on failure."""
+
+    def test_fallback_on_primary_model_error(self, tmp_path):
+        from unittest.mock import patch, MagicMock
+        from src.config_loader import CoachConfig
+
+        cfg = CoachConfig(backend="groq", groq_model="failing-model")
+        worker = CoachWorker(
+            transcript_queue=MagicMock(),
+            stop_event=MagicMock(),
+            cfg=cfg,
+            notifier=MagicMock(),
+            journal=MagicMock(),
+            groq_api_key="gsk_test_key",
+        )
+
+        success_fb = CoachFeedback(
+            has_error=False,
+            original="Testing sentences",
+            corrected="Testing sentences",
+            reason="",
+            better_native_alternative="Testing sentences",
+        )
+
+        calls = []
+
+        def mock_call_groq(model, text, api_key):
+            calls.append(model)
+            if model == "failing-model":
+                raise RuntimeError("Rate limit reached: 429")
+            return success_fb, "{}"
+
+        with patch("src.coach_engine._call_groq", side_effect=mock_call_groq):
+            fb, raw, latency, model_used = worker.evaluate_with_telemetry("Testing sentences")
+
+        assert fb.has_error is False
+        assert "failing-model" in calls
+        assert "openai/gpt-oss-20b" in calls
+        assert model_used == "groq/openai/gpt-oss-20b"

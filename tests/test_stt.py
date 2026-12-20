@@ -1,4 +1,4 @@
-"""
+r"""
 STT Engine Tests
 ================
 Validates CUDA availability, model loading, transcription pipeline,
@@ -22,7 +22,10 @@ from src.config_loader import STTConfig
 from src.contracts import AudioSegment, TranscriptSegment
 from src.transcriber import (
     HALLUCINATION_STRINGS,
+    SINGLE_WORD_HALLUCINATIONS,
     TranscriberWorker,
+    _is_hallucination,
+    _prepare_audio,
     is_hallucination,
     is_repetition_loop,
     strip_repetition_loop,
@@ -103,7 +106,7 @@ class TestModelLoading:
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="No CUDA GPU")
 class TestTranscription:
-    """End-to-end test: AudioSegment → TranscriberWorker → TranscriptSegment."""
+    """End-to-end test: AudioSegment -> TranscriberWorker -> TranscriptSegment."""
 
     def test_transcribe_synthetic_audio(
         self,
@@ -138,12 +141,12 @@ class TestTranscription:
             assert isinstance(result, TranscriptSegment)
             assert isinstance(result.text, str)
             assert result.inference_latency_ms > 0
-            print(f"\n✓ Got transcript: {result.text!r}")
+            print(f"\n[OK] Got transcript: {result.text!r}")
             print(f"  Language: {result.detected_language} (p={result.language_probability:.2f})")
             print(f"  Latency: {result.inference_latency_ms:.0f} ms")
         else:
             # No speech detected in synthetic audio — that's perfectly fine
-            print("\n✓ Pipeline completed — no speech detected in synthetic audio (expected).")
+            print("\n[OK] Pipeline completed — no speech detected in synthetic audio (expected).")
 
 
 # ---------------------------------------------------------------------------
@@ -202,3 +205,124 @@ class TestRepetitionLoop:
         repeated = "I need to discuss this issue I need to discuss this issue I need to discuss this issue"
         cleaned = strip_repetition_loop(repeated)
         assert cleaned == "I need to discuss this issue"
+
+
+class TestPromptEchoFilter:
+    """Verify prompt-echo strings are suppressed."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Clear conversation in English and Egyptian Arabic.",
+            "clear conversation in english and egyptian arabic",
+            "Clear conversation in English.",
+            "clear conversation in english",
+            "This is a clear conversation in english and egyptian arabic.",
+        ],
+    )
+    def test_prompt_echo_strings_are_caught(self, text: str) -> None:
+        assert is_hallucination(text) is True, f"Prompt echo should be caught: {text!r}"
+        assert _is_hallucination(text) is True, f"_is_hallucination should catch: {text!r}"
+
+
+class TestYoutubeOutroFilter:
+    """Verify youtube outro and subtitle credits are suppressed."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Thanks for watching.",
+            "thanks for watching",
+            "Thank you for watching.",
+            "thank you for watching",
+            "See you in the next video.",
+            "see you in the next video",
+            "Subscribe to the channel.",
+            "subscribe to the channel",
+            "Please subscribe to the channel.",
+            "Subtitles by Amara.org",
+            "amara.org",
+            "Thank you very much.",
+            "thank you very much",
+        ],
+    )
+    def test_youtube_outro_strings_are_caught(self, text: str) -> None:
+        assert is_hallucination(text) is True, f"Outro should be caught: {text!r}"
+        assert _is_hallucination(text) is True, f"_is_hallucination should catch: {text!r}"
+
+
+class TestNoiseAndFillerFilter:
+    """Verify low-energy noise and single-word filler hallucinations are suppressed."""
+
+    @pytest.mark.parametrize(
+        "word",
+        sorted(list(SINGLE_WORD_HALLUCINATIONS)),
+    )
+    def test_single_word_filler_suppressed_at_low_rms(self, word: str) -> None:
+        # rms < 0.020 triggers suppression
+        assert _is_hallucination(word, rms=0.015) is True
+        assert _is_hallucination(word, rms=0.005) is True
+        assert _is_hallucination(word, rms=0.0) is True
+
+    @pytest.mark.parametrize(
+        "word",
+        sorted(list(SINGLE_WORD_HALLUCINATIONS)),
+    )
+    def test_single_word_filler_suppressed_on_high_no_speech_prob(self, word: str) -> None:
+        # segment no_speech_prob > 0.45 triggers suppression even with rms >= 0.020
+        info = {"no_speech_prob": 0.50, "language_probability": 0.95}
+        assert _is_hallucination(word, info=info, rms=0.030) is True
+
+    @pytest.mark.parametrize(
+        "word",
+        sorted(list(SINGLE_WORD_HALLUCINATIONS)),
+    )
+    def test_single_word_filler_suppressed_on_low_language_prob(self, word: str) -> None:
+        # language_probability < 0.78 triggers suppression even with rms >= 0.020
+        info = {"no_speech_prob": 0.10, "language_probability": 0.70}
+        assert _is_hallucination(word, info=info, rms=0.030) is True
+
+    def test_single_word_retained_when_energy_and_confidence_high(self) -> None:
+        # When rms >= 0.020 and confidence is high, valid word is not flagged
+        info = {"no_speech_prob": 0.10, "language_probability": 0.95}
+        assert _is_hallucination("yeah", info=info, rms=0.030) is False
+
+    def test_multi_word_speech_not_suppressed_by_filler_rule(self) -> None:
+        # Sentences with filler words are not suppressed
+        assert _is_hallucination("Yeah, that sounds good to me.", rms=0.015) is False
+        assert _is_hallucination("And we can continue the discussion.", rms=0.015) is False
+
+
+class TestPreSTTPreparation:
+    """Verify audio preprocessing, noise-floor gate, and peak normalization gain cap."""
+
+    def test_discard_below_noise_floor(self) -> None:
+        # RMS < 0.008 should be discarded (empty pcm returned)
+        t = np.linspace(0, 1.0, 16000, dtype=np.float32)
+        quiet_pcm = (0.005 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+        prepared = _prepare_audio(quiet_pcm)
+        assert len(prepared) == 0
+
+    def test_no_normalization_in_intermediate_band(self) -> None:
+        # 0.008 <= RMS < 0.012: DC removed, but NO peak normalization applied
+        # Amplitude 0.014 on sine wave -> RMS approx 0.014 / sqrt(2) ~ 0.0099
+        t = np.linspace(0, 1.0, 16000, dtype=np.float32)
+        pcm = (0.014 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+        prepared = _prepare_audio(pcm)
+        assert len(prepared) == len(pcm)
+        assert np.max(np.abs(prepared)) == pytest.approx(float(np.max(np.abs(pcm))), rel=1e-3)
+
+    def test_gain_cap_at_3_5x(self) -> None:
+        # RMS >= 0.012: peak normalization applied, capped at 3.5x
+        # Amplitude 0.03 on sine wave -> RMS approx 0.0212 >= 0.012
+        t = np.linspace(0, 1.0, 16000, dtype=np.float32)
+        pcm = (0.03 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+        prepared = _prepare_audio(pcm)
+        assert len(prepared) == len(pcm)
+        # Gain should be capped at 3.5x, not 6.0x or 0.70 / 0.03 (which would be ~23x)
+        expected_peak = 0.03 * 3.5
+        assert np.max(np.abs(prepared)) == pytest.approx(expected_peak, rel=1e-2)
+
+    def test_empty_pcm_returns_empty(self) -> None:
+        prepared = _prepare_audio(np.empty(0, dtype=np.float32))
+        assert len(prepared) == 0
