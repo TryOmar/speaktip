@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ExternalLink, Plus, X } from 'lucide-react';
 import type { ProviderLinkMeta } from '../providers/catalog';
 import { maskApiKey, parseKeyInput, type KeyScope } from '../providers/keyStore';
 
@@ -46,11 +47,7 @@ export const KeyPoolField: React.FC<KeyPoolFieldProps> = ({
               title={meta.freeNote || `Open ${meta.label} API keys page`}
             >
               <span>{meta.keyButtonText}</span>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                <polyline points="15 3 21 3 21 9" />
-                <line x1="10" y1="14" x2="21" y2="3" />
-              </svg>
+              <ExternalLink size={12} strokeWidth={2} aria-hidden="true" />
             </a>
           )}
         </div>
@@ -76,7 +73,8 @@ export const KeyPoolField: React.FC<KeyPoolFieldProps> = ({
             disabled={!draft.trim()}
             onClick={handleAdd}
           >
-            Add Key
+            <Plus size={14} strokeWidth={2.1} />
+            <span>Add Key</span>
           </button>
         </div>
 
@@ -96,11 +94,12 @@ export const KeyPoolField: React.FC<KeyPoolFieldProps> = ({
                 </div>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm"
+                  className="icon-btn"
                   aria-label={`Remove key ${idx + 1}`}
+                  title="Remove key"
                   onClick={() => onChangeKeys(keys.filter((item) => item !== k), scope)}
                 >
-                  Remove
+                  <X size={14} strokeWidth={2} />
                 </button>
               </div>
             ))}

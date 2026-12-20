@@ -2,6 +2,9 @@ import type { TTSProviderId } from '../types';
 import type { ConnectionTestResult } from './aiProvider';
 import { classifyHttpStatus, parseRetryAfterMs, ttsKeyBalancer } from './keyStore';
 
+export type AccentCode = 'US' | 'UK' | 'AU' | 'CA' | 'IN' | 'Other';
+export type VoiceTier = 'natural' | 'standard';
+
 export interface TTSConfig {
   provider: TTSProviderId;
   apiKey?: string;
@@ -13,10 +16,12 @@ export interface TTSConfig {
 
 export interface VoiceOption {
   id: string;
-  label: string;
+  displayName: string;
+  rawName: string;
   lang: string;
-  isNatural?: boolean;
-  isLocal?: boolean;
+  accentCode: AccentCode;
+  tier: VoiceTier;
+  isLocal: boolean;
 }
 
 class TtsHttpError extends Error {
@@ -32,6 +37,8 @@ class TtsHttpError extends Error {
 const MAX_CACHE = 30;
 const audioCache = new Map<string, string>();
 let currentAudio: HTMLAudioElement | null = null;
+let playbackGen = 0;
+let activeCancelCb: (() => void) | null = null;
 
 function trimSlash(url: string): string {
   return url.trim().replace(/\/+$/, '');
@@ -67,37 +74,92 @@ export function clearAudioCache(): void {
   audioCache.clear();
 }
 
+export function registerPlaybackStopListener(cb: (() => void) | null): void {
+  activeCancelCb = cb;
+}
+
 export function stopSpeaking(): void {
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  playbackGen += 1;
+  if ('speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore Chromium cancellation edge cases
+    }
+  }
   if (currentAudio) {
-    currentAudio.pause();
-    currentAudio.currentTime = 0;
+    try {
+      currentAudio.pause();
+      currentAudio.currentTime = 0;
+    } catch {
+      // ignore
+    }
     currentAudio = null;
   }
+  if (activeCancelCb) {
+    const cb = activeCancelCb;
+    activeCancelCb = null;
+    cb();
+  }
+}
+
+function parseAccentCode(lang: string, name: string): AccentCode {
+  const l = lang.toLowerCase();
+  if (l.startsWith('en-us') || /\bUS\b|United States/i.test(name)) return 'US';
+  if (l.startsWith('en-gb') || /\bUK\b|United Kingdom|British/i.test(name)) return 'UK';
+  if (l.startsWith('en-au') || /Australia/i.test(name)) return 'AU';
+  if (l.startsWith('en-ca') || /Canada/i.test(name)) return 'CA';
+  if (l.startsWith('en-in') || /India/i.test(name)) return 'IN';
+  return 'Other';
+}
+
+function cleanVoiceDisplayName(rawName: string): string {
+  let clean = rawName.trim();
+  // Microsoft Edge: "Microsoft Aria Online (Natural) - English (United States)"
+  clean = clean.replace(/^Microsoft\s+/i, '');
+  clean = clean.replace(/\s+Online\s*\(Natural\)/i, '');
+  clean = clean.replace(/\s+Multilingual/i, ' (Multi)');
+  clean = clean.replace(/\s*-\s*English\s*\([^)]+\)\s*$/i, '');
+  clean = clean.replace(/\s*Desktop\s*$/i, '');
+  // Apple/macOS: "Daniel (Enhanced)", "Flo (English (US))"
+  clean = clean.replace(/\s*\(English\s*\([^)]+\)\)\s*$/i, '');
+  clean = clean.replace(/\s*\((Enhanced|Premium|Compact)\)\s*$/i, '');
+  // Chrome/Google: "Google US English", "Google UK English Female"
+  if (/^Google\s+/i.test(clean)) {
+    clean = clean.replace(/^Google\s+(US|UK|AU|CA|IN)\s+English\s*/i, (_m, _acc) => 'Google ');
+    clean = clean.replace(/\s+/g, ' ').trim();
+    if (clean === 'Google') clean = 'Google Standard';
+  }
+  return clean.trim() || rawName;
 }
 
 export function rankBrowserVoices(voices: SpeechSynthesisVoice[]): VoiceOption[] {
   const score = (v: SpeechSynthesisVoice): number => {
     let s = 0;
-    if (/Microsoft .* Online \(Natural\)/i.test(v.name)) s += 100;
-    if (/Natural|Neural/i.test(v.name)) s += 60;
-    if (v.lang.toLowerCase().startsWith('en')) s += 25;
-    if (/Aria|Jenny|Guy|Ryan|Sonia/i.test(v.name)) s += 12;
-    if (!navigator.onLine && v.localService) s += 80;
-    else if (v.localService) s += 10;
+    if (/Microsoft .* Online \(Natural\)/i.test(v.name)) s += 120;
+    else if (/Natural|Neural|Premium|Enhanced/i.test(v.name)) s += 70;
+    if (/Aria|Jenny|Guy|Ryan|Sonia|Ava|Andrew|Emma|Brian/i.test(v.name)) s += 18;
+    if (v.lang.toLowerCase().startsWith('en-us') || v.lang.toLowerCase().startsWith('en-gb')) s += 15;
+    if (!navigator.onLine && v.localService) s += 90;
+    else if (v.localService) s += 8;
     return s;
   };
 
   return [...voices]
     .filter((v) => v.lang.toLowerCase().startsWith('en'))
     .sort((a, b) => score(b) - score(a))
-    .map((v) => ({
-      id: v.name,
-      label: v.name,
-      lang: v.lang,
-      isNatural: /Natural|Neural/i.test(v.name),
-      isLocal: v.localService,
-    }));
+    .map((v) => {
+      const isNatural = /Natural|Neural|Premium|Enhanced/i.test(v.name);
+      return {
+        id: v.name,
+        displayName: cleanVoiceDisplayName(v.name),
+        rawName: v.name,
+        lang: v.lang,
+        accentCode: parseAccentCode(v.lang, v.name),
+        tier: isNatural ? 'natural' : 'standard',
+        isLocal: v.localService,
+      };
+    });
 }
 
 function pcm16Base64ToWavBlob(base64Pcm: string, sampleRate = 24000): Blob {
@@ -125,13 +187,18 @@ function pcm16Base64ToWavBlob(base64Pcm: string, sampleRate = 24000): Blob {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
-function speakBrowser(text: string, voiceId: string, rate: number): Promise<void> {
+function speakBrowser(text: string, voiceId: string, rate: number, gen: number): Promise<void> {
   return new Promise((resolve) => {
-    if (!('speechSynthesis' in window)) {
+    if (!('speechSynthesis' in window) || gen !== playbackGen) {
       resolve();
       return;
     }
-    window.speechSynthesis.cancel();
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
     const u = new SpeechSynthesisUtterance(text);
     const voices = window.speechSynthesis.getVoices();
     const chosen =
@@ -145,9 +212,20 @@ function speakBrowser(text: string, voiceId: string, rate: number): Promise<void
       u.lang = 'en-US';
     }
     u.rate = clampRate(rate);
-    u.onend = () => resolve();
-    u.onerror = () => resolve();
-    window.speechSynthesis.speak(u);
+    u.onend = finish;
+    u.onerror = finish;
+    // Safety guard for Chromium dropped onend after cancel()
+    const fallbackMs = Math.min(25_000, Math.max(4_000, text.length * 140));
+    const timer = window.setTimeout(finish, fallbackMs);
+    const origEnd = finish;
+    u.onend = () => { window.clearTimeout(timer); origEnd(); };
+    u.onerror = () => { window.clearTimeout(timer); origEnd(); };
+    try {
+      window.speechSynthesis.speak(u);
+    } catch {
+      window.clearTimeout(timer);
+      finish();
+    }
   });
 }
 
@@ -225,48 +303,65 @@ async function fetchTtsBlobWithKey(text: string, config: TTSConfig, key: string)
   return res.blob();
 }
 
+function playAudioUrl(url: string, gen: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (gen !== playbackGen) {
+      resolve();
+      return;
+    }
+    const audio = new Audio(url);
+    currentAudio = audio;
+    const cleanup = () => {
+      if (currentAudio === audio) currentAudio = null;
+    };
+    audio.onended = () => { cleanup(); resolve(); };
+    audio.onerror = () => { cleanup(); reject(new Error('Audio playback failed')); };
+    audio.play().catch((err) => { cleanup(); reject(err); });
+  });
+}
+
 export async function speakWithFallback(
   text: string,
   config: TTSConfig
-): Promise<{ usedFallback: boolean; error?: string }> {
+): Promise<{ usedFallback: boolean; cancelled?: boolean; error?: string }> {
   stopSpeaking();
+  const gen = playbackGen;
+
   if (config.provider === 'browser' || !navigator.onLine) {
-    await speakBrowser(text, config.voiceId, config.rate);
-    return { usedFallback: config.provider !== 'browser' };
+    await speakBrowser(text, config.voiceId, config.rate, gen);
+    return { usedFallback: config.provider !== 'browser', cancelled: gen !== playbackGen };
   }
 
   const cacheKey = `${config.provider}|${config.voiceId}|${clampRate(config.rate)}|${text}`;
   const cachedUrl = audioCache.get(cacheKey);
   if (cachedUrl) {
     try {
-      const audio = new Audio(cachedUrl);
-      currentAudio = audio;
-      await audio.play();
-      return { usedFallback: false };
+      await playAudioUrl(cachedUrl, gen);
+      return { usedFallback: false, cancelled: gen !== playbackGen };
     } catch {
-      // fall through to browser voice if playback blocked
+      // fall through to browser voice
     }
   }
 
   const pool = resolveKeyPool(config);
   if (pool.length === 0) {
-    await speakBrowser(text, '', config.rate);
-    return { usedFallback: true, error: 'Missing voice API key' };
+    await speakBrowser(text, '', config.rate, gen);
+    return { usedFallback: true, cancelled: gen !== playbackGen, error: 'Missing voice API key' };
   }
 
   const ordered = ttsKeyBalancer.getCandidateOrder(config.provider, pool);
   let lastError = 'Voice provider unavailable';
 
   for (const key of ordered) {
+    if (gen !== playbackGen) return { usedFallback: false, cancelled: true };
     try {
       const blob = await fetchTtsBlobWithKey(text, config, key);
+      if (gen !== playbackGen) return { usedFallback: false, cancelled: true };
       ttsKeyBalancer.markSuccess(config.provider, key);
       const url = URL.createObjectURL(blob);
       putCache(cacheKey, url);
-      const audio = new Audio(url);
-      currentAudio = audio;
-      await audio.play();
-      return { usedFallback: false };
+      await playAudioUrl(url, gen);
+      return { usedFallback: false, cancelled: gen !== playbackGen };
     } catch (err) {
       if (err instanceof TtsHttpError) {
         ttsKeyBalancer.markFailure(config.provider, key, classifyHttpStatus(err.status), err.retryAfterMs);
@@ -278,22 +373,25 @@ export async function speakWithFallback(
     }
   }
 
-  await speakBrowser(text, '', config.rate);
-  return { usedFallback: true, error: lastError };
+  if (gen !== playbackGen) return { usedFallback: false, cancelled: true };
+  await speakBrowser(text, '', config.rate, gen);
+  return { usedFallback: true, cancelled: gen !== playbackGen, error: lastError };
 }
 
 export async function testTTSVoice(config: TTSConfig): Promise<ConnectionTestResult> {
   const t0 = performance.now();
   const sample = 'Hello! This is your SpeakTip coach voice.';
   if (config.provider === 'browser') {
-    await speakBrowser(sample, config.voiceId, config.rate);
-    return { ok: true, latencyMs: Math.round(performance.now() - t0), message: 'Played using browser voice.' };
+    const res = await speakWithFallback(sample, config);
+    if (res.cancelled) return { ok: true, latencyMs: 0, message: 'Preview stopped.' };
+    return { ok: true, latencyMs: Math.round(performance.now() - t0), message: 'Preview complete.' };
   }
   const pool = resolveKeyPool(config);
   if (pool.length === 0) {
     return { ok: false, latencyMs: 0, message: 'Add at least one voice API key first.' };
   }
   const res = await speakWithFallback(sample, config);
+  if (res.cancelled) return { ok: true, latencyMs: 0, message: 'Preview stopped.' };
   const latencyMs = Math.round(performance.now() - t0);
   if (!res.usedFallback) {
     const poolNote = pool.length > 1 ? ` Pool: ${pool.length} balanced keys.` : '';

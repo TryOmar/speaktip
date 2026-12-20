@@ -1,4 +1,4 @@
-const CACHE_NAME = 'speaktip-app-v6';
+const CACHE_NAME = 'speaktip-app-v7';
 const CORE = ['/app/', '/app/index.html', '/app/manifest.webmanifest', '/assets/logo.svg'];
 
 self.addEventListener('install', (event) => {

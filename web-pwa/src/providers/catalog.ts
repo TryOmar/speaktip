@@ -8,6 +8,13 @@ export interface ProviderLinkMeta {
   freeNote?: string;
 }
 
+export interface VoicePreset {
+  id: string;
+  name: string;
+  tone: string;
+  accent?: string;
+}
+
 export const AI_PROVIDER_META: Partial<Record<AIProviderId, ProviderLinkMeta>> = {
   ollama: {
     label: 'Ollama',
@@ -65,4 +72,31 @@ export const TTS_PROVIDER_META: Partial<Record<TTSProviderId, ProviderLinkMeta>>
     keyButtonText: 'Get OpenAI key',
     placeholder: 'sk-...',
   },
+};
+
+export const TTS_VOICE_PRESETS: Partial<Record<TTSProviderId, VoicePreset[]>> = {
+  'gemini-tts': [
+    { id: 'Kore', name: 'Kore', tone: 'Firm & clear' },
+    { id: 'Puck', name: 'Puck', tone: 'Warm & upbeat' },
+    { id: 'Charon', name: 'Charon', tone: 'Calm & steady' },
+    { id: 'Aoede', name: 'Aoede', tone: 'Bright & natural' },
+  ],
+  'google-cloud-tts': [
+    { id: 'en-US-Neural2-F', name: 'Neural2 F', tone: 'Clear studio', accent: 'US' },
+    { id: 'en-US-Neural2-D', name: 'Neural2 D', tone: 'Calm neutral', accent: 'US' },
+    { id: 'en-GB-Neural2-A', name: 'Neural2 A', tone: 'Polished British', accent: 'UK' },
+    { id: 'en-GB-Neural2-B', name: 'Neural2 B', tone: 'Crisp British', accent: 'UK' },
+  ],
+  elevenlabs: [
+    { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Sarah', tone: 'Soft & reassuring', accent: 'US' },
+    { id: '21m00Tcm4TlvDq8ikWAM', name: 'Rachel', tone: 'Calm narration', accent: 'US' },
+    { id: 'pNInz6obpgDQGcFmaJgB', name: 'Adam', tone: 'Clear & resonant', accent: 'US' },
+    { id: 'onwK4e9ZLuTAKqWW03F9', name: 'Daniel', tone: 'Steady presenter', accent: 'UK' },
+  ],
+  'openai-tts': [
+    { id: 'alloy', name: 'Alloy', tone: 'Balanced' },
+    { id: 'nova', name: 'Nova', tone: 'Bright & warm' },
+    { id: 'echo', name: 'Echo', tone: 'Smooth & calm' },
+    { id: 'sage', name: 'Sage', tone: 'Gentle & clear' },
+  ],
 };

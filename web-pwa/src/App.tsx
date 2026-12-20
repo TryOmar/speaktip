@@ -1,12 +1,47 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowUpRight,
+  BookOpen,
+  Bookmark,
+  BookmarkCheck,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  FileText,
+  Headphones,
+  KeyRound,
+  Layers,
+  Loader2,
+  Mic,
+  Moon,
+  Plug,
+  RotateCcw,
+  RotateCw,
+  Settings as SettingsIcon,
+  Square,
+  Sun,
+  ThumbsUp,
+  Trash2,
+  Volume2,
+} from 'lucide-react';
 import { evaluateShadowing, type ShadowingResult } from '@engine/coach/shadowingScorer';
 import { calculateSM2 } from '@engine/coach/srsAlgorithm';
 import { splitIntoAtomicSentences } from '@engine/coach/sentenceSplitter';
 import { runCoachWithFallback, testAIConnection, type ConnectionTestResult } from './providers/aiProvider';
-import { rankBrowserVoices, speakWithFallback, testTTSVoice, type VoiceOption } from './providers/ttsProvider';
-import { AI_PROVIDER_META, TTS_PROVIDER_META } from './providers/catalog';
+import {
+  rankBrowserVoices,
+  registerPlaybackStopListener,
+  speakWithFallback,
+  stopSpeaking,
+  testTTSVoice,
+  type VoiceOption,
+} from './providers/ttsProvider';
+import { AI_PROVIDER_META, TTS_PROVIDER_META, TTS_VOICE_PRESETS } from './providers/catalog';
 import { clearProviderKeys, loadProviderKeys, saveProviderKeys, type KeyScope } from './providers/keyStore';
 import { KeyPoolField } from './components/KeyPoolField';
+import { VoicePicker } from './components/VoicePicker';
+import { AiSetupCard } from './components/AiSetupCard';
 import {
   clearAllStudioData,
   deleteFlashcard,
@@ -33,6 +68,8 @@ import type {
 import { DEFAULT_SETTINGS } from './types';
 
 type TabKey = 'practice' | 'journal' | 'cards' | 'settings';
+
+const DISMISS_SETUP_KEY = 'speaktip.aiSetupDismissed.v1';
 
 interface SpeechRecLike {
   continuous: boolean;
@@ -77,12 +114,18 @@ export const App: React.FC = () => {
   const [aiKeys, setAiKeys] = useState<string[]>([]);
   const [ttsKeys, setTtsKeys] = useState<string[]>([]);
   const [aiTest, setAiTest] = useState<ConnectionTestResult | null>(null);
+  const [aiTesting, setAiTesting] = useState(false);
   const [ttsTest, setTtsTest] = useState<ConnectionTestResult | null>(null);
   const [utterances, setUtterances] = useState<UtteranceRecord[]>([]);
   const [cards, setCards] = useState<FlashcardRecord[]>([]);
   const [storageInfo, setStorageInfo] = useState({ audioBytes: 0, audioCount: 0 });
   const [online, setOnline] = useState(() => navigator.onLine);
   const [browserVoices, setBrowserVoices] = useState<VoiceOption[]>([]);
+  const [voicesLoaded, setVoicesLoaded] = useState(false);
+
+  const [setupDismissed, setSetupDismissed] = useState(() => {
+    try { return localStorage.getItem(DISMISS_SETUP_KEY) === '1'; } catch { return false; }
+  });
 
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -90,6 +133,8 @@ export const App: React.FC = () => {
   const [interim, setInterim] = useState('');
   const [micNote, setMicNote] = useState('');
 
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [shadowTargetId, setShadowTargetId] = useState<string | null>(null);
   const [shadowResults, setShadowResults] = useState<Record<string, ShadowingResult>>({});
   const [journalQuery, setJournalQuery] = useState('');
@@ -98,14 +143,58 @@ export const App: React.FC = () => {
   const [notice, setNotice] = useState('');
 
   const recRef = useRef<SpeechRecLike | null>(null);
+  const shadowRecRef = useRef<SpeechRecLike | null>(null);
   const mediaRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const keepListeningRef = useRef(false);
+  const ownAudioRef = useRef<HTMLAudioElement | null>(null);
+  const ownAudioUrlRef = useRef<string | null>(null);
+  const voiceSectionRef = useRef<HTMLDivElement | null>(null);
 
-  const flashNotice = (msg: string) => {
+  const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
     setTimeout(() => setNotice((cur) => (cur === msg ? '' : cur)), 3200);
-  };
+  }, []);
+
+  const stopMainMic = useCallback(() => {
+    keepListeningRef.current = false;
+    setListening(false);
+    setInterim('');
+    try { recRef.current?.stop(); } catch { /* noop */ }
+    recRef.current = null;
+    try {
+      if (mediaRef.current && mediaRef.current.state !== 'inactive') mediaRef.current.stop();
+    } catch { /* noop */ }
+    mediaRef.current = null;
+  }, []);
+
+  const stopShadowMic = useCallback(() => {
+    try { shadowRecRef.current?.stop(); } catch { /* noop */ }
+    shadowRecRef.current = null;
+    setShadowTargetId(null);
+  }, []);
+
+  const stopOwnAudio = useCallback(() => {
+    if (ownAudioRef.current) {
+      try {
+        ownAudioRef.current.pause();
+        ownAudioRef.current.currentTime = 0;
+      } catch { /* noop */ }
+      ownAudioRef.current = null;
+    }
+    if (ownAudioUrlRef.current) {
+      URL.revokeObjectURL(ownAudioUrlRef.current);
+      ownAudioUrlRef.current = null;
+    }
+  }, []);
+
+  const stopAllMedia = useCallback(() => {
+    stopMainMic();
+    stopShadowMic();
+    stopOwnAudio();
+    stopSpeaking();
+    setPlayingId(null);
+  }, [stopMainMic, stopShadowMic, stopOwnAudio]);
 
   useEffect(() => {
     (async () => {
@@ -128,7 +217,10 @@ export const App: React.FC = () => {
       setCards(c);
       setStorageInfo(st);
     })();
-  }, []);
+    return () => {
+      stopAllMedia();
+    };
+  }, [stopAllMedia]);
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -142,10 +234,23 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!('speechSynthesis' in window)) return;
-    const syncVoices = () => setBrowserVoices(rankBrowserVoices(window.speechSynthesis.getVoices()));
+    if (!('speechSynthesis' in window)) {
+      setVoicesLoaded(true);
+      return;
+    }
+    const syncVoices = () => {
+      const raw = window.speechSynthesis.getVoices();
+      const ranked = rankBrowserVoices(raw);
+      setBrowserVoices(ranked);
+      if (raw.length > 0) setVoicesLoaded(true);
+    };
     syncVoices();
-    window.speechSynthesis.onvoiceschanged = syncVoices;
+    window.speechSynthesis.addEventListener('voiceschanged', syncVoices);
+    const fallbackTimer = window.setTimeout(() => setVoicesLoaded(true), 1200);
+    return () => {
+      window.speechSynthesis.removeEventListener('voiceschanged', syncVoices);
+      window.clearTimeout(fallbackTimer);
+    };
   }, [online]);
 
   const persistSettings = useCallback((patch: Partial<StudioSettings>) => {
@@ -161,18 +266,60 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  const speakText = useCallback(async (text: string) => {
+  const hasAiConfigured = useMemo(() => {
+    if (settings.aiProvider === 'offline') return false;
+    if (settings.aiProvider === 'ollama') return true;
+    return aiKeys.length > 0;
+  }, [settings.aiProvider, aiKeys.length]);
+
+  const aiPillLabel = useMemo(() => {
+    if (settings.aiProvider === 'offline') return 'Basic Check · Add AI key';
+    if (settings.aiProvider === 'ollama') return 'Ollama Local';
+    const name = AI_PROVIDER_META[settings.aiProvider]?.label || settings.aiProvider;
+    if (aiKeys.length === 0) return `${name} · Add key`;
+    return aiKeys.length > 1 ? `${name} · ${aiKeys.length} keys` : `${name} Ready`;
+  }, [settings.aiProvider, aiKeys.length]);
+
+  const voicePillLabel = useMemo(() => {
+    if (settings.ttsProvider === 'browser') {
+      const chosen = browserVoices.find((v) => v.id === settings.ttsVoiceId) || browserVoices[0];
+      if (!chosen) return 'Browser Voice';
+      const tier = chosen.tier === 'natural' ? ' Natural' : '';
+      return `${chosen.displayName} · ${chosen.accentCode}${tier}`;
+    }
+    const presets = TTS_VOICE_PRESETS[settings.ttsProvider] || [];
+    const preset = presets.find((p) => p.id === settings.ttsVoiceId) || presets[0];
+    const providerName = TTS_PROVIDER_META[settings.ttsProvider]?.label || settings.ttsProvider;
+    return preset ? `${providerName} · ${preset.name}` : providerName;
+  }, [settings.ttsProvider, settings.ttsVoiceId, browserVoices]);
+
+  const jumpToVoiceSettings = useCallback(() => {
+    setTab('settings');
+    window.setTimeout(() => {
+      voiceSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  }, []);
+
+  const speakText = useCallback(async (text: string, id: string, overrideVoiceId?: string) => {
+    if (playingId === id) {
+      stopAllMedia();
+      return;
+    }
+    stopAllMedia();
+    setPlayingId(id);
+    registerPlaybackStopListener(() => setPlayingId((cur) => (cur === id ? null : cur)));
     const res = await speakWithFallback(text, {
-      provider: settings.ttsProvider,
+      provider: overrideVoiceId !== undefined ? 'browser' : settings.ttsProvider,
       apiKeys: ttsKeys,
       baseUrl: settings.ttsBaseUrl,
-      voiceId: settings.ttsVoiceId,
+      voiceId: overrideVoiceId !== undefined ? overrideVoiceId : settings.ttsVoiceId,
       rate: settings.ttsRate,
     });
-    if (res.usedFallback && settings.ttsProvider !== 'browser') {
+    setPlayingId((cur) => (cur === id ? null : cur));
+    if (res.usedFallback && !res.cancelled && overrideVoiceId === undefined && settings.ttsProvider !== 'browser') {
       flashNotice('Voice provider unavailable. Played with your free browser voice.');
     }
-  }, [settings, ttsKeys]);
+  }, [playingId, settings, ttsKeys, stopAllMedia, flashNotice]);
 
   const evaluateText = useCallback(async (raw: string, audioBlob?: Blob | null) => {
     const parts = splitIntoAtomicSentences(raw, 22);
@@ -212,22 +359,13 @@ export const App: React.FC = () => {
     }
   }, [settings, aiKeys]);
 
-  const stopMainMic = useCallback(() => {
-    keepListeningRef.current = false;
-    setListening(false);
-    setInterim('');
-    try { recRef.current?.stop(); } catch { /* noop */ }
-    try {
-      if (mediaRef.current && mediaRef.current.state !== 'inactive') mediaRef.current.stop();
-    } catch { /* noop */ }
-  }, []);
-
   const startMainMic = useCallback(async () => {
     const Ctor = getSpeechRecCtor();
     if (!Ctor) {
-      setMicNote('Live speech recognition works best in Microsoft Edge or Chrome. You can still type or paste sentences offline below.');
+      setMicNote('Live speech recognition works best in Microsoft Edge or Chrome. You can still type or paste sentences below.');
       return;
     }
+    stopAllMedia();
     setMicNote('');
     keepListeningRef.current = true;
     setListening(true);
@@ -268,7 +406,7 @@ export const App: React.FC = () => {
     };
     rec.onerror = (ev) => {
       if (ev.error === 'network') {
-        setMicNote('Offline right now: live captions need internet. Type or paste any sentence below to keep practicing offline.');
+        setMicNote('Offline right now: live captions need internet. Type or paste any sentence below.');
         stopMainMic();
       }
     };
@@ -279,12 +417,16 @@ export const App: React.FC = () => {
     };
     recRef.current = rec;
     try { rec.start(); } catch { stopMainMic(); }
-  }, [evaluateText, stopMainMic]);
+  }, [evaluateText, stopMainMic, stopAllMedia]);
 
   const runShadow = useCallback((u: UtteranceRecord) => {
+    if (shadowTargetId === u.id) {
+      stopShadowMic();
+      return;
+    }
     const Ctor = getSpeechRecCtor();
     if (!Ctor) { flashNotice('Shadow mic works best in Microsoft Edge or Chrome.'); return; }
-    stopMainMic();
+    stopAllMedia();
     setShadowTargetId(u.id);
     const rec = new Ctor();
     rec.continuous = false;
@@ -295,23 +437,58 @@ export const App: React.FC = () => {
       const res = evaluateShadowing(u.nativeUpgrade || u.correctedText, spoken);
       setShadowResults((prev) => ({ ...prev, [u.id]: res }));
       setShadowTargetId(null);
+      shadowRecRef.current = null;
     };
-    rec.onerror = () => { setShadowTargetId(null); flashNotice('Could not hear that take. Check mic access.'); };
-    rec.onend = () => setShadowTargetId(null);
-    rec.start();
-  }, [stopMainMic]);
+    rec.onerror = () => {
+      setShadowTargetId(null);
+      shadowRecRef.current = null;
+      flashNotice('Could not hear that take. Check mic access.');
+    };
+    rec.onend = () => {
+      setShadowTargetId(null);
+      shadowRecRef.current = null;
+    };
+    shadowRecRef.current = rec;
+    try { rec.start(); } catch { stopShadowMic(); }
+  }, [shadowTargetId, stopAllMedia, stopShadowMic, flashNotice]);
 
   const playOwnAudio = useCallback(async (id: string) => {
+    const playKey = `own-${id}`;
+    if (playingId === playKey) {
+      stopAllMedia();
+      return;
+    }
+    stopAllMedia();
     const blob = await getAudioBlob(id);
     if (!blob) { flashNotice('No local recording saved for this sentence.'); return; }
     const url = URL.createObjectURL(blob);
+    ownAudioUrlRef.current = url;
     const a = new Audio(url);
-    a.onended = () => URL.revokeObjectURL(url);
-    a.play().catch(() => {});
-  }, []);
+    ownAudioRef.current = a;
+    setPlayingId(playKey);
+    const cleanup = () => {
+      setPlayingId((cur) => (cur === playKey ? null : cur));
+      stopOwnAudio();
+    };
+    a.onended = cleanup;
+    a.onerror = cleanup;
+    a.play().catch(cleanup);
+  }, [playingId, stopAllMedia, stopOwnAudio, flashNotice]);
+
+  const copySentence = useCallback(async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1500);
+    } catch {
+      flashNotice('Could not copy text.');
+    }
+  }, [flashNotice]);
+
+  const savedCardIds = useMemo(() => new Set(cards.map((c) => c.utteranceId)), [cards]);
 
   const addFlashcard = useCallback(async (u: UtteranceRecord) => {
-    if (cards.some((c) => c.utteranceId === u.id)) { flashNotice('Already saved in Flashcards.'); return; }
+    if (savedCardIds.has(u.id)) { flashNotice('Already saved in Cards.'); return; }
     const card: FlashcardRecord = {
       id: `fc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       utteranceId: u.id,
@@ -325,8 +502,8 @@ export const App: React.FC = () => {
     };
     await saveFlashcard(card);
     setCards((prev) => [card, ...prev]);
-    flashNotice('Saved to Flashcards.');
-  }, [cards]);
+    flashNotice('Saved to Cards.');
+  }, [savedCardIds, flashNotice]);
 
   const gradeCard = useCallback(async (card: FlashcardRecord, quality: number) => {
     const next = calculateSM2({
@@ -369,6 +546,12 @@ export const App: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  const renderBadgeClass = (u: UtteranceRecord) => {
+    if (!u.isAccurate) return 'badge-fix';
+    if (u.tierUsed === 'offline' && u.category === 'Basic Check') return 'badge-neutral';
+    return 'badge-ok';
+  };
+
   return (
     <div className="app-shell">
       <header className="studio-bar">
@@ -379,13 +562,15 @@ export const App: React.FC = () => {
 
         <nav className="tabs" aria-label="Studio views">
           {([
-            ['practice', 'Practice'],
-            ['journal', `Journal (${utterances.length})`],
-            ['cards', `Cards (${dueCards.length})`],
-            ['settings', 'Settings'],
-          ] as Array<[TabKey, string]>).map(([k, label]) => (
+            ['practice', 'Practice', Mic],
+            ['journal', `Journal`, BookOpen, utterances.length],
+            ['cards', `Cards`, Layers, dueCards.length],
+            ['settings', 'Settings', SettingsIcon],
+          ] as Array<[TabKey, string, React.FC<{ size?: number; strokeWidth?: number }>, number?]>).map(([k, label, Icon, count]) => (
             <button key={k} type="button" className={`tab-btn ${tab === k ? 'is-active' : ''}`} onClick={() => setTab(k)}>
-              {label}
+              <Icon size={14} strokeWidth={1.85} />
+              <span>{label}</span>
+              {typeof count === 'number' && count > 0 && <span className="tab-count mono">{count}</span>}
             </button>
           ))}
         </nav>
@@ -393,14 +578,16 @@ export const App: React.FC = () => {
         <div className="bar-right">
           <span className="pill-status" title="All notes stay on your device">
             <span className={`lamp ${listening ? 'lamp-rec' : ''}`} />
-            {listening ? 'Listening' : online ? 'Offline Ready' : 'Offline Mode'}
+            <span>{listening ? 'Listening' : online ? 'Local Ready' : 'Offline'}</span>
           </span>
           <button
             type="button"
-            className="btn btn-paper btn-sm"
+            className="icon-btn icon-btn-bordered"
+            aria-label={settings.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={settings.theme === 'dark' ? 'Light mode' : 'Dark mode'}
             onClick={() => persistSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}
           >
-            {settings.theme === 'dark' ? 'Light' : 'Dark'}
+            {settings.theme === 'dark' ? <Sun size={16} strokeWidth={1.85} /> : <Moon size={16} strokeWidth={1.85} />}
           </button>
         </div>
       </header>
@@ -409,26 +596,59 @@ export const App: React.FC = () => {
 
       {tab === 'practice' && (
         <div className="view-enter">
+          {!hasAiConfigured && !setupDismissed && (
+            <AiSetupCard
+              register={settings.register}
+              sessionOnly={settings.aiSessionOnly}
+              onConnected={(provider, savedKeys) => {
+                persistSettings({ aiProvider: provider });
+                setAiKeys(savedKeys);
+                flashNotice(`Connected ${AI_PROVIDER_META[provider]?.label || provider} AI coach.`);
+              }}
+              onOpenSettings={() => setTab('settings')}
+              onDismiss={() => {
+                setSetupDismissed(true);
+                try { localStorage.setItem(DISMISS_SETUP_KEY, '1'); } catch { /* noop */ }
+              }}
+            />
+          )}
+
           <section className="panel">
             <div className="panel-head">
               <div>
                 <h1>Practice Studio</h1>
-                <p className="muted" style={{ margin: '4px 0 0' }}>
-                  Speak or type. Coach: <strong>{settings.aiProvider === 'offline' ? 'Built-In Offline' : settings.aiProvider}</strong>.
-                </p>
+                <div className="setup-strip">
+                  <button
+                    type="button"
+                    className={`status-chip ${hasAiConfigured ? 'status-chip-ok' : 'status-chip-warn'}`}
+                    onClick={() => setTab('settings')}
+                  >
+                    <KeyRound size={12} strokeWidth={2} />
+                    <span>{aiPillLabel}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="status-chip"
+                    onClick={jumpToVoiceSettings}
+                  >
+                    <Volume2 size={12} strokeWidth={2} />
+                    <span>{voicePillLabel}</span>
+                  </button>
+                </div>
               </div>
               <button
                 type="button"
                 className={`btn ${listening ? 'btn-danger' : 'btn-signal'}`}
                 onClick={listening ? stopMainMic : startMainMic}
               >
-                {listening ? 'Stop Listening' : 'Start Microphone'}
+                {listening ? <Square size={14} fill="currentColor" strokeWidth={0} /> : <Mic size={16} strokeWidth={2} />}
+                <span>{listening ? 'Stop' : 'Speak'}</span>
               </button>
             </div>
 
             <div className="composer">
               <textarea
-                placeholder="Type or paste any sentence to practice completely offline..."
+                placeholder="Type or paste a sentence to check..."
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
@@ -462,7 +682,8 @@ export const App: React.FC = () => {
                     evaluateText(text);
                   }}
                 >
-                  {busy ? 'Checking...' : 'Check Sentence'}
+                  {busy ? <Loader2 size={14} className="spin" /> : hasAiConfigured ? <ArrowUpRight size={15} strokeWidth={2.2} /> : <Check size={15} strokeWidth={2.2} />}
+                  <span>{busy ? 'Checking...' : 'Check'}</span>
                 </button>
               </div>
             </div>
@@ -473,40 +694,117 @@ export const App: React.FC = () => {
             <div className="sample-row">
               {QUICK_SAMPLES.map((s) => (
                 <button key={s} type="button" className="chip" onClick={() => evaluateText(s)}>
-                  Try: &quot;{s}&quot;
+                  {s}
                 </button>
               ))}
             </div>
           </section>
 
           {utterances.length === 0 ? (
-            <section className="panel" style={{ textAlign: 'center', padding: '44px 24px' }}>
+            <section className="panel" style={{ textAlign: 'center', padding: '40px 24px' }}>
               <h2 className="serif" style={{ margin: '0 0 8px' }}>Ready when you are.</h2>
-              <p className="muted" style={{ margin: 0 }}>Tap a sample, type above, or start the mic.</p>
+              <p className="muted" style={{ margin: 0 }}>Tap a sample, type above, or press Speak.</p>
             </section>
           ) : (
             utterances.slice(0, 12).map((u) => {
               const sr = shadowResults[u.id];
+              const isPlaying = playingId === `tts-${u.id}`;
+              const isOwnPlaying = playingId === `own-${u.id}`;
+              const isSaved = savedCardIds.has(u.id);
+              const isCopied = copiedId === u.id;
+              const isShadowing = shadowTargetId === u.id;
+              const targetText = u.nativeUpgrade || u.correctedText;
+
               return (
                 <article className="card" key={u.id}>
                   <div className="card-meta">
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <span className={`badge ${u.isAccurate ? 'badge-ok' : 'badge-fix'}`}>{u.category}</span>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <span className={`badge ${renderBadgeClass(u)}`}>{u.category}</span>
                       <span className="mono">{new Date(u.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                      <span className="mono">{u.tierUsed}</span>
+                      <span className="mono">{u.tierUsed === 'offline' ? 'basic-rules' : u.tierUsed}</span>
                     </div>
                   </div>
                   <p className="spoken">{renderHighlighted(u.rawText, u.diffs)}</p>
-                  {!u.isAccurate && <div className="fluent-box">{u.nativeUpgrade || u.correctedText}</div>}
+                  {!u.isAccurate && <div className="fluent-box">{targetText}</div>}
                   <div className="tip-line">{u.tip}</div>
-                  <div className="card-actions">
-                    <button type="button" className="btn btn-paper btn-sm" onClick={() => speakText(u.nativeUpgrade || u.correctedText)}>Hear it</button>
-                    <button type="button" className="btn btn-paper btn-sm" onClick={() => runShadow(u)}>
-                      {shadowTargetId === u.id ? 'Listening...' : 'Shadow it'}
-                    </button>
-                    {u.hasAudio && <button type="button" className="btn btn-paper btn-sm" onClick={() => playOwnAudio(u.id)}>Play my voice</button>}
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => addFlashcard(u)}>Save card</button>
+
+                  <div className="card-actions-bar">
+                    <div className="card-actions-primary">
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${isPlaying ? 'btn-active-play' : 'btn-paper'}`}
+                        onClick={() => speakText(targetText, `tts-${u.id}`)}
+                      >
+                        {isPlaying ? (
+                          <>
+                            <span className="mini-eq" aria-hidden="true"><i /><i /><i /></span>
+                            <Square size={12} fill="currentColor" strokeWidth={0} />
+                            <span>Stop</span>
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 size={14} strokeWidth={1.85} />
+                            <span>Listen</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${isShadowing ? 'btn-danger' : 'btn-paper'}`}
+                        onClick={() => runShadow(u)}
+                      >
+                        {isShadowing ? <Square size={12} fill="currentColor" strokeWidth={0} /> : <Mic size={14} strokeWidth={1.85} />}
+                        <span>{isShadowing ? 'Listening...' : 'Shadow'}</span>
+                      </button>
+
+                      {u.hasAudio && (
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${isOwnPlaying ? 'btn-active-play' : 'btn-paper'}`}
+                          onClick={() => playOwnAudio(u.id)}
+                        >
+                          {isOwnPlaying ? <Square size={12} fill="currentColor" strokeWidth={0} /> : <Headphones size={14} strokeWidth={1.85} />}
+                          <span>My Take</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${isSaved ? 'btn-saved' : 'btn-ghost'}`}
+                        onClick={() => addFlashcard(u)}
+                      >
+                        {isSaved ? <BookmarkCheck size={14} strokeWidth={2} /> : <Bookmark size={14} strokeWidth={1.85} />}
+                        <span>{isSaved ? 'Saved' : 'Save'}</span>
+                      </button>
+                    </div>
+
+                    <div className="card-actions-util">
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label="Copy phrasing"
+                        title={isCopied ? 'Copied' : 'Copy'}
+                        onClick={() => copySentence(u.id, targetText)}
+                      >
+                        {isCopied ? <Check size={15} strokeWidth={2.2} style={{ color: 'var(--accent-fluent)' }} /> : <Copy size={15} strokeWidth={1.8} />}
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label="Delete entry"
+                        title="Delete"
+                        onClick={async () => {
+                          await deleteUtterance(u.id);
+                          setUtterances((p) => p.filter((x) => x.id !== u.id));
+                          setStorageInfo(await getStorageStats());
+                        }}
+                      >
+                        <Trash2 size={15} strokeWidth={1.8} />
+                      </button>
+                    </div>
                   </div>
+
                   {sr && (
                     <div className="shadow-result">
                       <strong className="mono" style={{ color: sr.isPassed ? 'var(--accent-fluent)' : 'var(--accent-brass)' }}>
@@ -539,14 +837,16 @@ export const App: React.FC = () => {
                 className="btn btn-paper btn-sm"
                 onClick={() => downloadFile(`speaktip-journal-${new Date().toISOString().slice(0, 10)}.md`, exportJournalMarkdown(utterances), 'text/markdown')}
               >
-                Export Markdown
+                <FileText size={14} strokeWidth={1.85} />
+                <span>Markdown</span>
               </button>
               <button
                 type="button"
                 className="btn btn-paper btn-sm"
                 onClick={() => downloadFile(`speaktip-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ utterances, flashcards: cards }, null, 2), 'application/json')}
               >
-                Backup JSON
+                <Download size={14} strokeWidth={1.85} />
+                <span>Backup JSON</span>
               </button>
             </div>
           </div>
@@ -554,7 +854,7 @@ export const App: React.FC = () => {
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 18 }}>
             <input className="search-input" type="search" placeholder="Search your journal..." value={journalQuery} onChange={(e) => setJournalQuery(e.target.value)} />
             <div className="dial">
-              {([['all', 'All'], ['fix', 'Tips'], ['ok', 'Fluent']] as const).map(([k, l]) => (
+              {([['all', 'All'], ['fix', 'Tips'], ['ok', 'Checked']] as const).map(([k, l]) => (
                 <button key={k} type="button" className={journalFilter === k ? 'is-active' : ''} onClick={() => setJournalFilter(k)}>{l}</button>
               ))}
             </div>
@@ -566,19 +866,21 @@ export const App: React.FC = () => {
             filteredJournal.map((u) => (
               <article className="card" key={u.id}>
                 <div className="card-meta">
-                  <span className={`badge ${u.isAccurate ? 'badge-ok' : 'badge-fix'}`}>{u.category}</span>
+                  <span className={`badge ${renderBadgeClass(u)}`}>{u.category}</span>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                     <span className="mono">{new Date(u.createdAt).toLocaleString()}</span>
                     <button
                       type="button"
-                      className="btn btn-ghost btn-sm"
+                      className="icon-btn"
+                      aria-label="Delete entry"
+                      title="Delete"
                       onClick={async () => {
                         await deleteUtterance(u.id);
                         setUtterances((p) => p.filter((x) => x.id !== u.id));
                         setStorageInfo(await getStorageStats());
                       }}
                     >
-                      Delete
+                      <Trash2 size={14} strokeWidth={1.8} />
                     </button>
                   </div>
                 </div>
@@ -602,8 +904,8 @@ export const App: React.FC = () => {
 
           {!activeCard ? (
             <div className="flashcard-stage" style={{ cursor: 'default' }}>
-              <h3>All caught up!</h3>
-              <p className="muted" style={{ margin: 0 }}>Click &quot;Save card&quot; on any sentence in Practice to add more review cards.</p>
+              <h3>All caught up.</h3>
+              <p className="muted" style={{ margin: 0 }}>Click Save on any sentence in Practice to build your deck.</p>
             </div>
           ) : (
             <div className="flashcard-wrap">
@@ -614,27 +916,46 @@ export const App: React.FC = () => {
                 onClick={() => setFlippedCardId((id) => (id === activeCard.id ? null : activeCard.id))}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setFlippedCardId((id) => (id === activeCard.id ? null : activeCard.id)); }}
               >
-                <span className={`badge ${flippedCardId === activeCard.id ? 'badge-ok' : 'badge-up'}`} style={{ margin: '0 auto' }}>
-                  {flippedCardId === activeCard.id ? 'Natural phrasing' : 'Tap card to reveal natural phrasing'}
+                <span className={`badge ${flippedCardId === activeCard.id ? 'badge-ok' : 'badge-up'}`} style={{ margin: '0 auto', gap: 6 }}>
+                  <RotateCw size={12} strokeWidth={2} />
+                  <span>{flippedCardId === activeCard.id ? 'Natural phrasing' : 'Tap to reveal'}</span>
                 </span>
                 <h3>{flippedCardId === activeCard.id ? activeCard.targetPhrase : activeCard.prompt}</h3>
                 {flippedCardId === activeCard.id && <p className="muted" style={{ margin: 0 }}>{activeCard.tip}</p>}
               </div>
 
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginTop: 18 }}>
-                <button type="button" className="btn btn-paper btn-sm" onClick={() => speakText(activeCard.targetPhrase)}>Hear it</button>
-                <button type="button" className="btn btn-danger btn-sm" onClick={() => gradeCard(activeCard, 1)}>Again</button>
-                <button type="button" className="btn btn-paper btn-sm" onClick={() => gradeCard(activeCard, 4)}>Good</button>
-                <button type="button" className="btn btn-signal btn-sm" onClick={() => gradeCard(activeCard, 5)}>Easy</button>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm"
+                  className={`btn btn-sm ${playingId === `card-${activeCard.id}` ? 'btn-active-play' : 'btn-paper'}`}
+                  onClick={() => speakText(activeCard.targetPhrase, `card-${activeCard.id}`)}
+                >
+                  {playingId === `card-${activeCard.id}` ? <Square size={12} fill="currentColor" strokeWidth={0} /> : <Volume2 size={14} strokeWidth={1.85} />}
+                  <span>{playingId === `card-${activeCard.id}` ? 'Stop' : 'Listen'}</span>
+                </button>
+                <button type="button" className="btn btn-danger btn-sm" onClick={() => gradeCard(activeCard, 1)}>
+                  <RotateCcw size={14} strokeWidth={1.85} />
+                  <span>Again</span>
+                </button>
+                <button type="button" className="btn btn-paper btn-sm" onClick={() => gradeCard(activeCard, 4)}>
+                  <ThumbsUp size={14} strokeWidth={1.85} />
+                  <span>Good</span>
+                </button>
+                <button type="button" className="btn btn-signal btn-sm" onClick={() => gradeCard(activeCard, 5)}>
+                  <Check size={14} strokeWidth={2.2} />
+                  <span>Easy</span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Remove card"
+                  title="Remove card"
                   onClick={async () => {
                     await deleteFlashcard(activeCard.id);
                     setCards((p) => p.filter((c) => c.id !== activeCard.id));
                   }}
                 >
-                  Remove
+                  <Trash2 size={15} strokeWidth={1.8} />
                 </button>
               </div>
             </div>
@@ -663,13 +984,19 @@ export const App: React.FC = () => {
                   setAiTest(null);
                 }}
               >
-                <option value="offline">Built-In Offline Coach (Free, Zero Key)</option>
+                <option value="offline">Basic Check (Offline, 27 phrases only)</option>
+                <option value="groq">Groq (Recommended, Free AI Key)</option>
+                <option value="gemini">Google Gemini (Free AI Key)</option>
                 <option value="ollama">Local Ollama (On this computer)</option>
-                <option value="groq">Groq (Bring your own key)</option>
-                <option value="gemini">Google Gemini (Bring your own key)</option>
                 <option value="openai-compatible">Custom OpenAI-Compatible</option>
               </select>
             </div>
+
+            {settings.aiProvider === 'offline' && (
+              <div className="tip-line" style={{ marginTop: 0, marginBottom: 14 }}>
+                Basic Check only catches 27 common phrase patterns. Choose Groq or Google Gemini above for real grammar coaching.
+              </div>
+            )}
 
             {settings.aiProvider === 'ollama' && (
               <>
@@ -678,11 +1005,7 @@ export const App: React.FC = () => {
                     <label htmlFor="ollamaUrl">Ollama URL</label>
                     <a className="get-key-btn" href={AI_PROVIDER_META.ollama!.keyUrl} target="_blank" rel="noopener noreferrer">
                       <span>{AI_PROVIDER_META.ollama!.keyButtonText}</span>
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                        <polyline points="15 3 21 3 21 9" />
-                        <line x1="10" y1="14" x2="21" y2="3" />
-                      </svg>
+                      <ExternalLink size={12} strokeWidth={2} />
                     </a>
                   </div>
                   <input id="ollamaUrl" type="url" value={settings.ollamaUrl} onChange={(e) => persistSettings({ ollamaUrl: e.target.value })} />
@@ -691,7 +1014,7 @@ export const App: React.FC = () => {
                   <label htmlFor="aiModel">Model name</label>
                   <input id="aiModel" type="text" placeholder="llama3.2:3b" value={settings.aiModel} onChange={(e) => persistSettings({ aiModel: e.target.value })} />
                 </div>
-                <div className="tip-line">
+                <div className="tip-line" style={{ marginTop: 0, marginBottom: 14 }}>
                   Run Ollama with <code className="mono">OLLAMA_ORIGINS=&quot;https://speaktip.vercel.app&quot; ollama serve</code>.
                 </div>
               </>
@@ -738,19 +1061,26 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className="btn btn-paper btn-sm"
+                disabled={aiTesting}
                 onClick={async () => {
                   setAiTest(null);
-                  const r = await testAIConnection({
-                    provider: settings.aiProvider,
-                    apiKeys: aiKeys,
-                    baseUrl: settings.aiProvider === 'ollama' ? settings.ollamaUrl : settings.aiBaseUrl,
-                    model: settings.aiModel || undefined,
-                    register: settings.register,
-                  });
-                  setAiTest(r);
+                  setAiTesting(true);
+                  try {
+                    const r = await testAIConnection({
+                      provider: settings.aiProvider,
+                      apiKeys: aiKeys,
+                      baseUrl: settings.aiProvider === 'ollama' ? settings.ollamaUrl : settings.aiBaseUrl,
+                      model: settings.aiModel || undefined,
+                      register: settings.register,
+                    });
+                    setAiTest(r);
+                  } finally {
+                    setAiTesting(false);
+                  }
                 }}
               >
-                Test Connection
+                {aiTesting ? <Loader2 size={14} className="spin" /> : <Plug size={14} strokeWidth={1.85} />}
+                <span>{aiTesting ? 'Testing...' : 'Test Connection'}</span>
               </button>
               {settings.aiProvider !== 'offline' && settings.aiProvider !== 'ollama' && aiKeys.length > 0 && (
                 <button
@@ -762,7 +1092,8 @@ export const App: React.FC = () => {
                     setAiTest(null);
                   }}
                 >
-                  {aiKeys.length > 1 ? 'Clear all keys' : 'Clear key'}
+                  <Trash2 size={14} strokeWidth={1.8} />
+                  <span>{aiKeys.length > 1 ? 'Clear all keys' : 'Clear key'}</span>
                 </button>
               )}
               {aiTest && <span className={aiTest.ok ? 'status-ok' : 'status-err'}>{aiTest.message}</span>}
@@ -770,7 +1101,7 @@ export const App: React.FC = () => {
           </div>
 
           {/* 2. Coach Voice (TTS) */}
-          <div className="settings-group">
+          <div className="settings-group" ref={voiceSectionRef}>
             <h3>Coach Voice</h3>
             <div className="field">
               <label htmlFor="ttsProvider">Voice Provider</label>
@@ -779,70 +1110,75 @@ export const App: React.FC = () => {
                 value={settings.ttsProvider}
                 onChange={(e) => {
                   const id = e.target.value as TTSProviderId;
+                  stopAllMedia();
                   persistSettings({ ttsProvider: id, ttsVoiceId: '' });
                   setTtsKeys(loadProviderKeys(`tts.${id}`).keys);
                   setTtsTest(null);
                 }}
               >
                 <option value="browser">Free Browser &amp; Edge Natural Voices</option>
-                <option value="gemini-tts">Google Gemini Voice (Bring your own key)</option>
-                <option value="google-cloud-tts">Google Cloud Voice (Bring your own key)</option>
-                <option value="elevenlabs">ElevenLabs (Bring your own key)</option>
-                <option value="openai-tts">OpenAI Voice (Bring your own key)</option>
+                <option value="gemini-tts">Google Gemini Voice (Free Key)</option>
+                <option value="google-cloud-tts">Google Cloud Voice (BYO Key)</option>
+                <option value="elevenlabs">ElevenLabs (BYO Key)</option>
+                <option value="openai-tts">OpenAI Voice (BYO Key)</option>
               </select>
             </div>
 
-            {settings.ttsProvider === 'browser' ? (
+            {settings.ttsProvider === 'openai-tts' && (
               <div className="field">
-                <label htmlFor="voiceSel">Voice (Edge Natural first)</label>
-                <select id="voiceSel" value={settings.ttsVoiceId} onChange={(e) => persistSettings({ ttsVoiceId: e.target.value })}>
-                  <option value="">Auto-pick best English voice</option>
-                  {browserVoices.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.isNatural ? '[Natural] ' : ''}{v.label} ({v.lang})
-                    </option>
-                  ))}
-                </select>
+                <label htmlFor="ttsBase">Base URL</label>
+                <input id="ttsBase" type="url" value={settings.ttsBaseUrl} onChange={(e) => persistSettings({ ttsBaseUrl: e.target.value })} />
               </div>
-            ) : (
-              <>
-                {settings.ttsProvider === 'openai-tts' && (
-                  <div className="field">
-                    <label htmlFor="ttsBase">Base URL</label>
-                    <input id="ttsBase" type="url" value={settings.ttsBaseUrl} onChange={(e) => persistSettings({ ttsBaseUrl: e.target.value })} />
-                  </div>
-                )}
-                <div className="field">
-                  <label htmlFor="ttsVoice">Voice Name / ID (optional)</label>
-                  <input
-                    id="ttsVoice"
-                    type="text"
-                    placeholder={settings.ttsProvider === 'gemini-tts' ? 'Kore' : settings.ttsProvider === 'google-cloud-tts' ? 'en-US-Neural2-F' : settings.ttsProvider === 'elevenlabs' ? 'EXAVITQu4vr4xnSDxMaL' : 'alloy'}
-                    value={settings.ttsVoiceId}
-                    onChange={(e) => persistSettings({ ttsVoiceId: e.target.value })}
-                  />
-                </div>
-                <KeyPoolField
-                  inputId="ttsKeyInput"
-                  label="Voice API Keys (saved in browser)"
-                  meta={TTS_PROVIDER_META[settings.ttsProvider]}
-                  keys={ttsKeys}
-                  sessionOnly={settings.ttsSessionOnly}
-                  onChangeKeys={(nextKeys, scope: KeyScope) => {
-                    const saved = saveProviderKeys(`tts.${settings.ttsProvider}`, nextKeys, scope);
-                    setTtsKeys(saved);
-                    setTtsTest(null);
-                  }}
-                  onToggleSessionOnly={(checked) => {
-                    persistSettings({ ttsSessionOnly: checked });
-                    saveProviderKeys(`tts.${settings.ttsProvider}`, ttsKeys, checked ? 'session' : 'local');
-                  }}
-                />
-              </>
+            )}
+
+            <VoicePicker
+              provider={settings.ttsProvider}
+              voices={browserVoices}
+              voicesLoaded={voicesLoaded}
+              selectedVoiceId={settings.ttsVoiceId}
+              previewingId={playingId?.startsWith('preview-') ? playingId.slice(8) : null}
+              onSelectVoice={(voiceId) => persistSettings({ ttsVoiceId: voiceId })}
+              onPreviewVoice={(voiceId) => {
+                speakText('Hello! This is your SpeakTip coach voice.', `preview-${voiceId}`, voiceId);
+              }}
+              onStopPreview={stopAllMedia}
+            />
+
+            {settings.ttsProvider !== 'browser' && (
+              <KeyPoolField
+                inputId="ttsKeyInput"
+                label="Voice API Keys (saved in browser)"
+                meta={TTS_PROVIDER_META[settings.ttsProvider]}
+                keys={ttsKeys}
+                sessionOnly={settings.ttsSessionOnly}
+                onChangeKeys={(nextKeys, scope: KeyScope) => {
+                  const saved = saveProviderKeys(`tts.${settings.ttsProvider}`, nextKeys, scope);
+                  setTtsKeys(saved);
+                  setTtsTest(null);
+                }}
+                onToggleSessionOnly={(checked) => {
+                  persistSettings({ ttsSessionOnly: checked });
+                  saveProviderKeys(`tts.${settings.ttsProvider}`, ttsKeys, checked ? 'session' : 'local');
+                }}
+              />
             )}
 
             <div className="field">
-              <label htmlFor="rateSlider">Speaking Speed: <span className="mono">{settings.ttsRate.toFixed(2)}x</span></label>
+              <div className="field-label-row">
+                <label htmlFor="rateSlider">Speaking Speed: <span className="mono">{settings.ttsRate.toFixed(2)}x</span></label>
+                <div className="speed-chips">
+                  {[0.85, 1, 1.15].map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      className={`accent-pill ${Math.abs(settings.ttsRate - r) < 0.01 ? 'is-active' : ''}`}
+                      onClick={() => persistSettings({ ttsRate: r })}
+                    >
+                      {r.toFixed(2).replace(/\.00$/, '.0')}x
+                    </button>
+                  ))}
+                </div>
+              </div>
               <input
                 id="rateSlider"
                 type="range"
@@ -857,9 +1193,16 @@ export const App: React.FC = () => {
             <div className="test-row">
               <button
                 type="button"
-                className="btn btn-paper btn-sm"
+                className={`btn btn-sm ${playingId === 'test-voice' ? 'btn-active-play' : 'btn-paper'}`}
                 onClick={async () => {
+                  if (playingId === 'test-voice') {
+                    stopAllMedia();
+                    return;
+                  }
+                  stopAllMedia();
                   setTtsTest(null);
+                  setPlayingId('test-voice');
+                  registerPlaybackStopListener(() => setPlayingId((cur) => (cur === 'test-voice' ? null : cur)));
                   const r = await testTTSVoice({
                     provider: settings.ttsProvider,
                     apiKeys: ttsKeys,
@@ -867,10 +1210,22 @@ export const App: React.FC = () => {
                     voiceId: settings.ttsVoiceId,
                     rate: settings.ttsRate,
                   });
+                  setPlayingId((cur) => (cur === 'test-voice' ? null : cur));
                   setTtsTest(r);
                 }}
               >
-                Test Voice
+                {playingId === 'test-voice' ? (
+                  <>
+                    <span className="mini-eq" aria-hidden="true"><i /><i /><i /></span>
+                    <Square size={12} fill="currentColor" strokeWidth={0} />
+                    <span>Stop</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 size={14} strokeWidth={1.85} />
+                    <span>Test Voice</span>
+                  </>
+                )}
               </button>
               {settings.ttsProvider !== 'browser' && ttsKeys.length > 0 && (
                 <button
@@ -882,7 +1237,8 @@ export const App: React.FC = () => {
                     setTtsTest(null);
                   }}
                 >
-                  {ttsKeys.length > 1 ? 'Clear all keys' : 'Clear key'}
+                  <Trash2 size={14} strokeWidth={1.8} />
+                  <span>{ttsKeys.length > 1 ? 'Clear all keys' : 'Clear key'}</span>
                 </button>
               )}
               {ttsTest && <span className={ttsTest.ok ? 'status-ok' : 'status-err'}>{ttsTest.message}</span>}
@@ -920,7 +1276,8 @@ export const App: React.FC = () => {
                 flashNotice('All local studio data cleared.');
               }}
             >
-              Clear all local data
+              <Trash2 size={14} strokeWidth={1.85} />
+              <span>Clear all local data</span>
             </button>
           </div>
         </section>

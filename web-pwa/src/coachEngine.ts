@@ -271,16 +271,18 @@ export function analyzeOffline(rawText: string, register: RegisterMode): Coachin
   const isAccurate = diffs.length === 0 || isPunctuationOnlyDiff(trimmed, corrected);
   const nativeUpgrade = polishNative(corrected, register);
   const firstDiff = diffs[0];
-  let tip = firstDiff ? firstDiff.why : 'Clear and natural delivery.';
+  let tip = firstDiff
+    ? firstDiff.why
+    : 'No common pattern matched. Connect a free Groq or Gemini key for full grammar coaching.';
   if (isAccurate && fillerCount >= 2) {
-    tip = `Clean grammar. Watch for filler words (${fillerCount} noticed) and pause briefly instead.`;
+    tip = `No common pattern matched, and ${fillerCount} filler words noticed. Pause briefly instead.`;
   }
 
   return {
     isAccurate,
     correctedText: isAccurate ? trimmed : corrected,
     nativeUpgrade: isAccurate ? (nativeUpgrade !== trimmed ? nativeUpgrade : corrected) : nativeUpgrade,
-    category: firstDiff ? firstDiff.category : fillerCount >= 2 ? 'Pacing' : 'Fluent',
+    category: firstDiff ? firstDiff.category : fillerCount >= 2 ? 'Pacing' : 'Basic Check',
     tip,
     diffs: isAccurate ? [] : diffs,
     tierUsed: 'offline',
