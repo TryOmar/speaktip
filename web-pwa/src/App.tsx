@@ -412,7 +412,7 @@ export const App: React.FC = () => {
               <div>
                 <h1>Practice Studio</h1>
                 <p className="muted" style={{ margin: '4px 0 0' }}>
-                  Speak out loud or type a sentence. Coach: <strong>{settings.aiProvider === 'offline' ? 'Built-In Offline' : settings.aiProvider}</strong>.
+                  Speak or type. Coach: <strong>{settings.aiProvider === 'offline' ? 'Built-In Offline' : settings.aiProvider}</strong>.
                 </p>
               </div>
               <button
@@ -480,7 +480,7 @@ export const App: React.FC = () => {
           {utterances.length === 0 ? (
             <section className="panel" style={{ textAlign: 'center', padding: '44px 24px' }}>
               <h2 className="serif" style={{ margin: '0 0 8px' }}>Ready when you are.</h2>
-              <p className="muted" style={{ margin: 0 }}>Tap a sample sentence above, type your own, or press Start Microphone. Best voice quality is in Microsoft Edge.</p>
+              <p className="muted" style={{ margin: 0 }}>Tap a sample, type above, or start the mic.</p>
             </section>
           ) : (
             utterances.slice(0, 12).map((u) => {
@@ -529,7 +529,7 @@ export const App: React.FC = () => {
           <div className="panel-head">
             <div>
               <h2>Speaking Journal</h2>
-              <p className="muted" style={{ margin: '4px 0 0' }}>Saved privately on this device. API keys are never included in backups.</p>
+              <p className="muted" style={{ margin: '4px 0 0' }}>Saved locally. Keys are never backed up.</p>
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <button
@@ -680,7 +680,7 @@ export const App: React.FC = () => {
                   <input id="aiModel" type="text" placeholder="llama3.2:3b" value={settings.aiModel} onChange={(e) => persistSettings({ aiModel: e.target.value })} />
                 </div>
                 <div className="tip-line">
-                  If Ollama cannot connect, start it with <code className="mono">OLLAMA_ORIGINS=&quot;https://speaktip.vercel.app&quot; ollama serve</code> so your browser is allowed to talk to it.
+                  Run Ollama with <code className="mono">OLLAMA_ORIGINS=&quot;https://speaktip.vercel.app&quot; ollama serve</code>.
                 </div>
               </>
             )}
@@ -704,7 +704,7 @@ export const App: React.FC = () => {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="aiKeyInput">API Key (stored strictly in your browser)</label>
+                  <label htmlFor="aiKeyInput">API Key (saved in browser)</label>
                   <input
                     id="aiKeyInput"
                     type="password"
@@ -792,7 +792,7 @@ export const App: React.FC = () => {
 
             {settings.ttsProvider === 'browser' ? (
               <div className="field">
-                <label htmlFor="voiceSel">Voice (Edge Natural voices ranked first)</label>
+                <label htmlFor="voiceSel">Voice (Edge Natural first)</label>
                 <select id="voiceSel" value={settings.ttsVoiceId} onChange={(e) => persistSettings({ ttsVoiceId: e.target.value })}>
                   <option value="">Auto-pick best English voice</option>
                   {browserVoices.map((v) => (
@@ -821,7 +821,7 @@ export const App: React.FC = () => {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="ttsKeyInput">Voice API Key (stored strictly in your browser)</label>
+                  <label htmlFor="ttsKeyInput">Voice API Key (saved in browser)</label>
                   <input
                     id="ttsKeyInput"
                     type="password"
@@ -938,7 +938,7 @@ export const App: React.FC = () => {
         <a href="/">Home</a>
         <a href="/privacy">Privacy</a>
         <a href="https://discord.gg/g299X7QjFk" target="_blank" rel="noopener noreferrer">Discord</a>
-        <a href="https://buymeacoffee.com/tryomar" target="_blank" rel="noopener noreferrer">Even $1 helps keep SpeakTip free</a>
+        <a href="https://buymeacoffee.com/tryomar" target="_blank" rel="noopener noreferrer">Donate</a>
       </footer>
     </div>
   );
